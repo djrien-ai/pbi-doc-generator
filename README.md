@@ -2,19 +2,14 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/pbi-doc-generator?color=025DA4&label=PyPI)](https://pypi.org/project/pbi-doc-generator/)
 [![CI](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/djrien-ai/pbi-doc-generator?label=Latest%20Release&color=0284c7)](https://github.com/djrien-ai/pbi-doc-generator/releases/latest)
-[![GitHub Stars](https://img.shields.io/github/stars/djrien-ai/pbi-doc-generator?style=flat&logo=github&label=Stars&color=0f172a)](https://github.com/djrien-ai/pbi-doc-generator/stargazers)
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.2_Portal-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
+[![Latest Release](https://img.shields.io/github/v/release/djrien-ai/pbi-doc-generator?label=Release&color=0284c7)](https://github.com/djrien-ai/pbi-doc-generator/releases/latest)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.2-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
-[![100% Local & Read-Only](https://img.shields.io/badge/Privacy-100%25_Local_%26_Read--Only-0f766e.svg)](SECURITY.md)
 [![djrien-ai/pbi-doc-generator MCP server](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator/badges/score.svg)](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-Rien_Scheerlinck-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/rienscheerlinck/)
-[![Support on Ko-fi](https://img.shields.io/badge/Support_on_Ko--fi-Buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/rienscheerlinck)
 
-[**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Built for Both Worlds**](#built-for-both-worlds) &bull; [**Security**](SECURITY.md) &bull; [**Roadmap**](ROADMAP.md)
+[**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Security**](SECURITY.md) &bull; [**Roadmap**](ROADMAP.md)
 
-Turn **Power BI Pro / Premium**, **Microsoft Fabric** (Direct Lake, Dataflow Gen2, PySpark/SQL Notebooks), and local **`.pbix` / `.pbip` / `.xlsx`** files into an offline interactive architecture portal with **16:9 Report X-Ray**, **Live End-to-End Lineage**, and **Governance Audits**. Connect the built-in **14-tool local MCP server** to **VS Code Copilot, Claude, and Cursor** so your AI assistant can trace KPIs to SQL, diff `DEV` vs. `PROD`, and generate safe Tabular Editor `.csx` cleanup scripts 100% locally.
+**100% local, read-only Power BI & Microsoft Fabric auditing, lineage, and 16:9 Report X-Ray.** Catch workspace Contributors silently bypassing RLS, surface hidden hardcoded report filters and unused columns with 1-click Tabular Editor `.csx` cleanup, trace end-to-end lineage from SQL/Dataflows/Fabric Notebooks to exact visuals, diff `DEV` vs. `PROD`, or query your estate locally through the built-in **14-tool MCP server** (`Copilot`, `Claude`, `Cursor`).
 
 ![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](docs/media/v1_2_showcase_walkthrough.gif)
 
@@ -206,20 +201,11 @@ pbi-doc-generator mcp
 
 ---
 
-## Enterprise Integrations & Architecture Audits
-
-The core of `pbi-doc-generator` is and remains 100% free and open-source under the MIT License. Organizations looking for custom enterprise integrations (automated CI/CD lineage publishing to SharePoint, Confluence, or Microsoft Purview, historical semantic-model drift monitoring, or white-label governance portals) or an independent **Power BI Estate & Semantic Model Architecture Audit** can connect with **Rien Scheerlinck** ([LinkedIn](https://www.linkedin.com/in/rienscheerlinck/) | **Bohan VOF**):
-
-[![Connect on LinkedIn](https://img.shields.io/badge/LinkedIn-Rien_Scheerlinck-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/rienscheerlinck/)
-[![Inquire via Email - Bohan VOF](https://img.shields.io/badge/Enterprise_&_Advisory_Inquiries-Email_Bohan_VOF-0b63ce?logo=gmail&logoColor=white)](mailto:dj.rien@gmail.com?subject=Power%20BI%20Enterprise%20%26%20Architecture%20Inquiry)
-
----
-
 ## Community & Support
 
 Created and maintained by [Rien Scheerlinck](https://www.linkedin.com/in/rienscheerlinck/) (`@djrien-ai`), with thanks to community contributors `@andreasfelder` (PR #19 contributions toward #13/#14 Dataflow Gen1, thin-report parsing & single-file SharePoint export), `@jakubpokusa` (PR #10 relationship viewer), `@okiyuki99` (PR #11 Xpress9 `pbixray` support), and `@nblankes` (Issue #12 TMDL table doc-comment report).
 
-If `pbi-doc-generator` saves your BI team hours of manual documentation or impact analysis, consider starring the repository or [**supporting ongoing open-source development on Ko-fi**](https://ko-fi.com/rienscheerlinck).
+If `pbi-doc-generator` saves your BI team hours of manual documentation or impact analysis, consider starring the repository, connecting on [LinkedIn](https://www.linkedin.com/in/rienscheerlinck/), or [supporting ongoing open-source development on Ko-fi](https://ko-fi.com/rienscheerlinck). For enterprise Power BI architecture reviews or custom CI/CD integrations, feel free to reach out via [LinkedIn](https://www.linkedin.com/in/rienscheerlinck/).
 
 ## License
 

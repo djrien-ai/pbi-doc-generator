@@ -45,7 +45,7 @@ pbi-doc-generator/
 ├── extract.py                   # Standalone single-file extractor (.pbip, .pbix, .xlsx)
 ├── pbip_adapter.py              # Local PBIP / TMDL directory adapter
 ├── tmdl_parser.py               # Standalone TMDL parser
-├── dax_parser.py                # DAX lexer, SQLBI-style formatter & dependency analyzer
+├── dax_parser.py                # DAX lexer, multi-line DAX formatter & dependency analyzer
 ├── excel_extractor.py           # Excel Power Query & PowerPivot DataModel extractor
 ├── html_template.py             # Standalone single-file HTML renderer
 └── tests/

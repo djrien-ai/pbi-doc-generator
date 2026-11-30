@@ -1291,7 +1291,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         else:
             shutil.copy2(item, dest)
 
-    og_img = "https://djrien-ai.github.io/pbi-doc-generator/media/v1_1_social_preview.png"
+    og_img = "https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png"
     index_meta = (
         '  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal v1.2: 16:9 Report X-Ray, Medallion Bronze-to-Gold Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, and 14-Tool MCP Server.">\n'
         '  <link rel="canonical" href="https://djrien-ai.github.io/pbi-doc-generator/">\n'

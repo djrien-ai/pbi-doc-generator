@@ -15,9 +15,9 @@
   <meta property="og:title" content="Regional Vendor Spend Tracker - Semantic Model Documentation">
   <meta property="og:description" content="Interactive Power BI &amp; Fabric Semantic Model Blueprint v1.2: SVG Star-Schema Explorer, DAX lineage, Power Query steps, .csx cleanup &amp; A4 PDF export.">
   <meta property="og:url" content="https://djrien-ai.github.io/pbi-doc-generator/models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html">
-  <meta property="og:image" content="https://djrien-ai.github.io/pbi-doc-generator/media/v1_1_social_preview.png">
+  <meta property="og:image" content="https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://djrien-ai.github.io/pbi-doc-generator/media/v1_1_social_preview.png">
+  <meta name="twitter:image" content="https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png">
   <style>@media print { .demo-tour-bar { display: none !important; } }</style>
 </head>
 <body>
@@ -97,7 +97,7 @@
         <div class="kpi-card"><div class="val">1</div><div class="lbl">Bound Reports</div></div>
       </div>
 
-      <div class="finding-list"><div class="finding bad"><div><strong>Last scheduled refresh failed</strong><span>Last attempt ended 2026-11-13T23:10:00Z. Downstream reports may show stale figures.</span></div></div><div class="finding bad"><div><strong>Connected to non-production source endpoint</strong><span>Detected non-prod identifier in: sql-procurement-dev.northwind.internal.</span></div></div><div class="finding bad"><div><strong>Reads from local or mapped network drive</strong><span>Tables (Dim Vendor) reference a file path that breaks cloud refresh without a personal gateway.</span></div></div><div class="finding warn"><div><strong>1 embedded native SQL query</strong><span>Embedded SQL breaks query folding diagnostics and requires attention during database schema changes.</span></div></div><div class="finding warn"><div><strong>1 bidirectional relationship(s)</strong><span>Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.</span></div></div><div class="finding bad"><div><strong>1 broken visual field reference(s) in 1 bound report(s)</strong><span>Reports (Vendor Rebate &amp; Spend Variance) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.</span></div></div></div>
+      <div class="finding-list"><div class="finding bad"><div><strong>Last scheduled refresh failed</strong><span>Last attempt ended 2026-11-13T23:10:00Z. Downstream reports may show stale figures.</span></div></div><div class="finding bad"><div><strong>Connected to non-production source endpoint</strong><span>Detected non-prod identifier in: sql-procurement-dev.northwind.internal.</span></div></div><div class="finding bad"><div><strong>Reads from local or mapped network drive</strong><span>Tables (Dim Vendor) reference a file path that breaks cloud refresh without a personal gateway.</span></div></div><div class="finding warn"><div><strong>1 embedded native SQL query</strong><span>Embedded native SQL requires manual impact checks during database schema changes; confirm EnableFolding=true if downstream Power Query steps rely on query folding.</span></div></div><div class="finding warn"><div><strong>1 bidirectional relationship(s)</strong><span>Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.</span></div></div><div class="finding bad"><div><strong>1 broken visual field reference(s) in 1 bound report(s)</strong><span>Reports (Vendor Rebate &amp; Spend Variance) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.</span></div></div></div>
     </section>
 
     <section class="section" id="sec-schema">
@@ -148,7 +148,7 @@
       <div class="section-header">
         <div>
           <h2>4. DAX Measure Catalog</h2>
-          <div class="hint">Auto-formatted in SQLBI style &bull; Organized by Table &rarr; Collapsible Display Folder &rarr; Base vs. Derived KPIs</div>
+          <div class="hint">Auto-formatted multi-line DAX &bull; Organized by Table &rarr; Collapsible Display Folder &rarr; Base vs. Derived KPIs</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="view-toggle" role="group" aria-label="Filter measures by model and report usage"><button type="button" class="view-btn active" data-dax-usage="all">All Measures (1)</button><button type="button" class="view-btn" data-dax-usage="used">Used (1)</button><button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused (0)</button></div><div class="view-toggle"><button type="button" class="view-btn active" data-dax-view="list">Compact Table</button><button type="button" class="view-btn" data-dax-view="cards">Formatted Cards</button></div><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="1">Expand All</button><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="0">Collapse All</button></div>
       </div>

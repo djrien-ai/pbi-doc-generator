@@ -61,7 +61,7 @@ MULTILINE_DAX_FUNCS = {
 
 def format_dax_pretty(expr: str) -> str:
     """
-    Auto-format single-line or inconsistently spaced DAX into clean, SQLBI-style multi-line DAX,
+    Auto-format single-line or inconsistently spaced DAX into clean multi-line DAX,
     while preserving expressions that the model author already indented across multiple lines.
     """
     raw = (expr or "").replace("\r\n", "\n").strip()
@@ -4340,7 +4340,7 @@ def render_model_html(
             )
         expr_html = f'<div class="card" style="margin-top:16px"><h3 style="margin-top:0;font-size:15px">Shared Power Query Parameters &amp; Functions ({len(parsed["expressions"])})</h3>{"".join(expr_items)}</div>'
 
-    # 4. Structured DAX Library (100% SQLBI-Style Formatted + Consistent Display Folders!)
+    # 4. Structured DAX Library (Auto-Formatted Multi-Line DAX + Consistent Display Folders)
     lin_measures = analysis["lineage"] or {}
     depths = _compute_measure_depths(lin_measures)
     consistent_folder_open = " open" if stats["measures"] <= 30 else ""
@@ -4730,7 +4730,7 @@ def render_model_html(
       <div class="section-header">
         <div>
           <h2>4. DAX Measure Catalog</h2>
-          <div class="hint">Auto-formatted in SQLBI style &bull; Organized by Table &rarr; Collapsible Display Folder &rarr; Base vs. Derived KPIs</div>
+          <div class="hint">Auto-formatted multi-line DAX &bull; Organized by Table &rarr; Collapsible Display Folder &rarr; Base vs. Derived KPIs</div>
         </div>
         {('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + dax_usage_pills_html + '<div class="view-toggle"><button type="button" class="view-btn active" data-dax-view="list">Compact Table</button><button type="button" class="view-btn" data-dax-view="cards">Formatted Cards</button></div><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="1">Expand All</button><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="0">Collapse All</button></div>') if stats['measures'] > 0 else ''}
       </div>

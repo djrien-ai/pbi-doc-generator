@@ -626,7 +626,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
       <p style="margin:0 0 12px 0;color:var(--fg-muted);font-size:13px">
-        <b>Full Blueprint included by default:</b> Semantic Models (TMDL), Star-Schema diagrams, SQLBI-formatted DAX, Slide-Over Report X-Ray wireframes, Dataflow Gen1/Gen2 pipelines &amp; Live Lineage.
+        <b>Full Blueprint included by default:</b> Semantic Models (TMDL), Star-Schema diagrams, auto-formatted DAX, Slide-Over Report X-Ray wireframes, Dataflow Gen1/Gen2 pipelines &amp; Live Lineage.
       </p>
 
       <details class="subtle" id="advScanDetails" style="margin-top:0;margin-bottom:16px">

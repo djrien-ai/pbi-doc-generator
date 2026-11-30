@@ -948,7 +948,7 @@ def analyze_full_model(
                 "severity": "warn",
                 "category": "architecture",
                 "title": f"{native_query_count} embedded native SQL quer{'ies' if native_query_count > 1 else 'y'}",
-                "detail": "Embedded SQL breaks query folding diagnostics and requires attention during database schema changes.",
+                "detail": "Embedded native SQL requires manual impact checks during database schema changes; confirm EnableFolding=true if downstream Power Query steps rely on query folding.",
             }
         )
     bi_rels = [r for r in parsed["relationships"] if r["bidirectional"]]
@@ -961,12 +961,12 @@ def analyze_full_model(
                 "detail": "Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.",
             }
         )
-    if len(auto_dates) > 1:
+    if len(auto_dates) >= 1:
         findings.append(
             {
                 "severity": "warn",
                 "category": "architecture",
-                "title": f"{len(auto_dates)} hidden Auto Date/Time tables",
+                "title": f"{len(auto_dates)} hidden Auto Date/Time table{'s' if len(auto_dates) != 1 else ''}",
                 "detail": "Switching off 'Auto date/time' and using one shared Calendar dimension reduces memory footprint.",
             }
         )
