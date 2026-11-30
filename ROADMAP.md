@@ -1,6 +1,16 @@
 # Roadmap
 
-## Delivered in `v1.1.0` (Latest Stable - `main`)
+## Delivered in `v1.2.0` (Latest Stable)
+
+- **Fabric PySpark / Spark SQL Notebook & Standalone Lakehouse/Warehouse Table Lineage ([#18](https://github.com/djrien-ai/pbi-doc-generator/issues/18)):** Pure-Python AST and CTE-aware Spark SQL / Warehouse DDL parser tracing Medallion `Bronze -> Silver -> Gold` lineage across `notebook-content.py` / `.ipynb` (`spark.read.table`, `saveAsTable`, `DeltaTable.forName().merge()`, `MERGE INTO`), local Fabric Git workspace folder import, standalone Lakehouse/Warehouse Delta tables, and Auto Vertical Swimlanes for 6+ lineage layers.
+- **Advanced Report & RLS-Bypass Security Governance Rules ([#17](https://github.com/djrien-ai/pbi-doc-generator/issues/17)):** RLS-Bypass Security Radar (cross-checking RLS models against workspace `Admin`/`Member`/`Contributor` roles with anonymous redaction), hidden/locked hardcoded filter & stale bookmark detection, implicit measure & page visual overload (`>15`) flags, third-party Custom Visuals inventory, Governance category filter chips, and Report X-Ray Drawer badges.
+- **Granular MCP Table Inspection, `.csx` Cleanup Scripts, `DEV` vs. `PROD` Diffs & Bundled `SKILL.md` ([#15](https://github.com/djrien-ai/pbi-doc-generator/issues/15)):** Expanded to 14 canonical Glama-hardened MCP tools (`pbi_inspect_table`, `pbi_find_unused_fields`, `pbi_generate_cleanup_script`, `pbi_diff_model`), 4 built-in MCP Slash Prompts, CLI `pbi-doc-generator diff`, 1-click portal `.csx` cleanup export, Studio Mode 3 (`Ask AI (MCP)`), and bundled `SKILL.md`.
+- **Opt-In REST `.pbix` Export Fallback for Restricted Pro Models ([#16](https://github.com/djrien-ai/pbi-doc-generator/issues/16)):** Optional `--pro-export-fallback` bridge via read-only `Export?downloadType=IncludeModel` when tenant switches or legacy Pro metadata block `getDefinition`, with immediate temp-file cleanup.
+- **Direct PyPI Publication (`pip install pbi-doc-generator`):** Official package installation from [PyPI](https://pypi.org/project/pbi-doc-generator/) alongside the zero-Python Windows Portable `.zip`.
+
+---
+
+## Delivered in `v1.1.0`
 
 - **10x-15x Faster Parallel Enterprise Scanner + Live ETA:** Concurrent workspace inventory, semantic model TMDL extraction, and report layout retrieval with a real-time 5-stage progress bar, percentage, ETA, and automatic `v1.0 -> v1.1` cache upgrade detection.
 - **Slide-Over Report & Dataflow X-Ray Inspector ([#14](https://github.com/djrien-ai/pbi-doc-generator/issues/14)):** Cloud `PBIR` and legacy `report.json` extraction, interactive `16:9` SVG page wireframes, thin-report local DAX measures (`reportExtensions.json`), and a 1-click **Broken Visual Binding Stepper**.
@@ -20,13 +30,11 @@
 
 ---
 
-## Planned for `v1.2` ([Vote on GitHub Issues](https://github.com/djrien-ai/pbi-doc-generator/milestone/3))
+## Exploring for `v1.3`
 
-1. **Fabric PySpark / Spark SQL Notebook & Standalone Lakehouse/Warehouse Table Lineage ([#18](https://github.com/djrien-ai/pbi-doc-generator/issues/18)):** Trace Medallion `Bronze -> Silver -> Gold` transformations across `notebook-content.py` / `.ipynb` (`spark.read.table`, `saveAsTable`, `MERGE INTO`) and inventory standalone Lakehouse/Warehouse Delta tables.
-2. **Advanced Report & RLS-Bypass Security Governance Rules ([#17](https://github.com/djrien-ai/pbi-doc-generator/issues/17)):** Flag hidden/locked hardcoded filters & stale bookmarks, cross-check RLS models against workspace `Admin`/`Member`/`Contributor` roles that bypass RLS, flag implicit column aggregations, and inventory third-party Custom Visuals.
-3. **Granular MCP Table Inspection, `.csx` Cleanup Scripts, `DEV` vs. `PROD` Diffs & Bundled `SKILL.md` ([#15](https://github.com/djrien-ai/pbi-doc-generator/issues/15)):** Add `pbi_inspect_table`, Tabular Editor `.csx` unused-field cleanup scripts, `pbi_diff_model` environment comparisons, built-in MCP `Prompts`, and a ready-to-install agent `SKILL.md`.
-4. **Opt-In REST `.pbix` Export Fallback for Restricted Pro Models ([#16](https://github.com/djrien-ai/pbi-doc-generator/issues/16)):** Optional `--pro-export-fallback` bridge via `Export?downloadType=IncludeModel` when tenant switches or legacy metadata block `getDefinition`.
-5. **Direct PyPI Publication (`pip install pbi-doc-generator`):** Official signed wheel publication on `pypi.org` alongside the zero-Python Windows Portable `.zip`.
+- **Fabric Data Pipeline & Copy Activity Lineage:** Trace Fabric Data Factory pipeline Copy/Notebook activities into the Medallion graph alongside Notebooks and Dataflows Gen2.
+- **Historical Drift Snapshots & CI/CD Diff Gates:** Optional GitHub Action / Azure DevOps PR summary comment powered by `pbi-doc-generator diff` for automated breaking-change review before deployment.
+- **Paginated Reports (`.rdl`) & Analyze in Excel Telemetry Hints:** Surface additional downstream consumer references alongside Power BI thin reports.
 
 ---
 

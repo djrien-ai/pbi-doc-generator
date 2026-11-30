@@ -467,6 +467,55 @@
         var item = registry[activeItemId];
         if (!item) return;
 
+        if (item.kind === "notebook") {
+            var nbLang = String(item.language || "pyspark").toLowerCase();
+            var nbLangLbl = nbLang === "sql" ? "Fabric Notebook (Spark SQL)" : "Fabric Notebook (PySpark)";
+            var defLhBadge = item.default_lakehouse
+                ? '<span class="badge badge-accent">Default Lakehouse: ' + escHtml(item.default_lakehouse) + '</span>'
+                : '';
+            var readsArr = item.reads || [];
+            var writesArr = item.writes || [];
+            var readsHtml = readsArr.length
+                ? readsArr.map(function (r) {
+                    var q = r.qualified || r.table || r.raw || "";
+                    return '<span class="dep-chip">' + escHtml(q) + '</span>';
+                }).join("")
+                : '<span style="color:var(--fg-muted);font-size:12px">No upstream Delta tables detected</span>';
+            var writesHtml = writesArr.length
+                ? writesArr.map(function (w) {
+                    var q = w.qualified || w.table || w.raw || "";
+                    return '<span class="dep-chip" style="border-color:var(--accent);color:var(--accent)">' + escHtml(q) + '</span>';
+                }).join("")
+                : '<span style="color:var(--fg-muted);font-size:12px">No target Delta table writes detected</span>';
+            var codeBodyHtml = item.code_html
+                ? '<div class="code-block"><button type="button" class="copy-btn" data-copy="1">Copy Code</button><pre>' + item.code_html + '</pre></div>'
+                : (item.code_preview
+                    ? '<div class="code-block"><button type="button" class="copy-btn" data-copy="1">Copy Code</button><pre>' + escHtml(item.code_preview) + '</pre></div>'
+                    : '<p style="margin:0;color:var(--fg-muted);font-size:12.5px">No notebook code preview stored.</p>');
+
+            drawerEl.innerHTML =
+                '<div class="xray-header">' +
+                  '<div>' +
+                    '<div class="model-meta"><span class="badge badge-dim">' + escHtml(nbLangLbl) + '</span><span class="badge">Workspace: ' + escHtml(item.workspace || "Fabric") + '</span>' + defLhBadge + '</div>' +
+                    '<h3>' + escHtml(item.name) + '</h3>' +
+                  '</div>' +
+                  '<div class="xray-header-controls">' +
+                    '<button type="button" class="lin-btn" data-xray-close="1">Close (Esc)</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="xray-body">' +
+                  '<div class="card" style="padding:14px 16px;display:grid;gap:10px">' +
+                    '<div><div style="font-size:11.5px;font-weight:700;color:var(--fg-muted);margin-bottom:5px">Reads From (' + readsArr.length + ')</div><div class="lin-list">' + readsHtml + '</div></div>' +
+                    '<div><div style="font-size:11.5px;font-weight:700;color:var(--fg-muted);margin-bottom:5px">Writes To (' + writesArr.length + ')</div><div class="lin-list">' + writesHtml + '</div></div>' +
+                  '</div>' +
+                  '<div class="card" style="padding:14px 16px">' +
+                    '<div style="font-size:12.5px;font-weight:700;margin-bottom:8px">Notebook Code Preview (' + escHtml(nbLang.toUpperCase()) + ')</div>' +
+                    codeBodyHtml +
+                  '</div>' +
+                '</div>';
+            return;
+        }
+
         if (item.kind === "dataflow") {
             var genLbl = String(item.generation || "Gen1").replace(/^Gen/i, "");
             var genBadgeTxt = genLbl === "2" ? "Fabric Dataflow Gen2" : "Power BI Dataflow Gen1";
@@ -529,9 +578,16 @@
                 var flds = selVis.fields || [];
                 var fldsHtml = flds.length
                     ? flds.map(function (f) {
-                        var statusPill = f.broken
-                            ? '<span class="badge badge-bad">Missing in Model</span>'
-                            : (f.is_report_measure ? '<span class="badge badge-warn">Report-Level DAX</span>' : '');
+                        var pillParts = [];
+                        if (f.broken) {
+                            pillParts.push('<span class="badge badge-bad">Missing in Model</span>');
+                        } else if (f.is_report_measure) {
+                            pillParts.push('<span class="badge badge-warn">Report-Level DAX</span>');
+                        }
+                        if (f.is_implicit_measure) {
+                            pillParts.push('<span class="badge badge-warn" title="Column aggregated directly on visual instead of explicit DAX measure">Implicit Agg</span>');
+                        }
+                        var statusPill = pillParts.length ? '<span style="display:inline-flex;gap:4px;flex-wrap:wrap">' + pillParts.join("") + '</span>' : '';
                         var btnRow = [];
                         if (!f.broken && f.anchor_href) {
                             btnRow.push('<button type="button" class="lin-btn" style="padding:2px 7px;font-size:10.5px" data-xray-jump-anchor="' + escHtml(f.anchor_href) + '">View in Model &rarr;</button>');
@@ -567,18 +623,59 @@
                 }
 
                 var seenFlt = {};
-                var allFilters = [];
-                (selVis.filters || []).forEach(function (x) { var lbl = "Visual: " + x; if (!seenFlt[lbl]) { seenFlt[lbl] = 1; allFilters.push(lbl); } });
-                (pg.filters || []).forEach(function (x) { var lbl = "Page: " + x; if (!seenFlt[lbl]) { seenFlt[lbl] = 1; allFilters.push(lbl); } });
-                (item.report_filters || []).forEach(function (x) { var lbl = "Report: " + x; if (!seenFlt[lbl]) { seenFlt[lbl] = 1; allFilters.push(lbl); } });
-                var filtHtml = allFilters.length
+                var filterChips = [];
+                function addHiddenFilters(arr, prefix) {
+                    (arr || []).forEach(function (hf) {
+                        var refPart = hf.ref || "";
+                        var condPart = hf.condition || (hf.values && hf.values.length ? ("= " + hf.values.join(", ")) : "");
+                        var bodyTxt = refPart && condPart && condPart.indexOf(refPart) === -1 ? (refPart + " " + condPart) : (condPart || refPart);
+                        if (!bodyTxt) return;
+                        var key = (prefix + ":" + bodyTxt).toLowerCase();
+                        if (seenFlt[key]) return;
+                        seenFlt[key] = 1;
+                        seenFlt[(prefix + ": " + refPart).toLowerCase()] = 1;
+                        var tag = (hf.hidden && hf.locked) ? "[Hidden/Locked]" : (hf.hidden ? "[Hidden]" : "[Locked]");
+                        filterChips.push('<span class="dep-chip xray-filter-hidden" title="Hardcoded hidden or locked filter restricting viewer figures">' + escHtml(prefix + " " + tag + ": " + bodyTxt) + '</span>');
+                    });
+                }
+                addHiddenFilters(selVis.hidden_hardcoded_filters, "Visual");
+                addHiddenFilters(pg.hidden_hardcoded_filters, "Page");
+                addHiddenFilters(item.hidden_hardcoded_filters, "Report");
+
+                (selVis.filters || []).forEach(function (x) {
+                    var lbl = "Visual: " + x;
+                    var lk = lbl.toLowerCase();
+                    if (!seenFlt[lk]) { seenFlt[lk] = 1; filterChips.push('<span class="dep-chip">' + escHtml(lbl) + '</span>'); }
+                });
+                (pg.filters || []).forEach(function (x) {
+                    var lbl = "Page: " + x;
+                    var lk = lbl.toLowerCase();
+                    if (!seenFlt[lk]) { seenFlt[lk] = 1; filterChips.push('<span class="dep-chip">' + escHtml(lbl) + '</span>'); }
+                });
+                (item.report_filters || []).forEach(function (x) {
+                    var lbl = "Report: " + x;
+                    var lk = lbl.toLowerCase();
+                    if (!seenFlt[lk]) { seenFlt[lk] = 1; filterChips.push('<span class="dep-chip">' + escHtml(lbl) + '</span>'); }
+                });
+                var filtHtml = filterChips.length
                     ? '<div style="margin-top:6px"><b style="font-size:11px;color:var(--fg-muted)">Active Visual, Page &amp; Report Filters:</b><div class="lin-list" style="margin-top:4px">' +
-                      allFilters.map(function (flt) { return '<span class="dep-chip">' + escHtml(flt) + '</span>'; }).join("") + '</div></div>'
+                      filterChips.join("") + '</div></div>'
                     : '';
+
+                var staleBmHtml = "";
+                if (item.stale_bookmarks && item.stale_bookmarks.length) {
+                    var bmNames = item.stale_bookmarks.map(function (b) { return b.display_name || b.name || "Bookmark"; });
+                    staleBmHtml =
+                        '<div class="xray-stale-bm-note">' +
+                          '<b>Filter-Restoring / Stale Bookmark' + (bmNames.length === 1 ? '' : 's') + ' (' + bmNames.length + '):</b> ' +
+                          escHtml(bmNames.slice(0, 4).join(", ")) + (bmNames.length > 4 ? (' +' + (bmNames.length - 4) + ' more') : '') +
+                        '</div>';
+                }
 
                 inspHtml =
                     '<div style="display:flex;gap:5px;flex-wrap:wrap">' +
                       '<span class="badge badge-accent">' + escHtml(selVis.type_label) + '</span>' +
+                      (selVis.is_custom_visual ? '<span class="badge badge-warn">Custom Visual</span>' : '') +
                       (selVis.hidden ? '<span class="badge badge-warn">Hidden</span>' : '') +
                       (selVis.parent ? '<span class="badge">In group</span>' : '') +
                     '</div>' +
@@ -588,12 +685,16 @@
                     selMarkup +
                     '<div style="font-weight:650;font-size:11.5px;margin-top:4px">Bound Fields (' + flds.length + ')</div>' +
                     fldsHtml +
-                    filtHtml;
+                    filtHtml +
+                    staleBmHtml;
             } else {
                 inspHtml = '<div style="color:var(--fg-muted)">No visible visuals on this page.</div>';
             }
 
             var singlePage = pages.length <= 1;
+            var overloadedBadge = pg.is_overloaded
+                ? ' <span class="badge badge-warn">High visual count (' + (pg.data_visuals_count || visuals.length) + ')</span>'
+                : '';
             bodyInner =
                 '<div class="xray-explorer' + (singlePage ? ' single-page' : '') + '">' +
                   (singlePage ? '' : (
@@ -607,7 +708,7 @@
                   )) +
                   '<div class="xray-canvas-pane">' +
                     '<div class="xray-canvas-caption">' +
-                      '<span>Page: <b>' + escHtml(pg.name) + '</b> (' + Math.round(pg.width || 1280) + '&times;' + Math.round(pg.height || 720) + 'px)</span>' +
+                      '<span>Page: <b>' + escHtml(pg.name) + '</b> (' + Math.round(pg.width || 1280) + '&times;' + Math.round(pg.height || 720) + 'px)' + overloadedBadge + '</span>' +
                       '<div style="display:flex;align-items:center;gap:8px">' +
                         '<span>Click any visual to inspect bindings</span>' +
                         hidToggleHtml +

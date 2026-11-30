@@ -224,6 +224,159 @@ class PowerBiReadOnlyClient:
             return resp
         raise RuntimeError(f"Exhausted retries for {url}")
 
+    def _request_urllib_bytes(self, method: str, url: str, token: str) -> tuple[int, dict[str, str], bytes]:
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+        }
+        body_bytes: bytes | None = None
+        if method.upper() == "POST":
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = "0"
+            body_bytes = b""
+
+        if not self._proxies:
+            parsed = urllib.parse.urlsplit(url)
+            scheme = (parsed.scheme or "https").lower()
+            host = parsed.hostname or ""
+            port = parsed.port or (443 if scheme == "https" else 80)
+            target = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+            if host and scheme in ("https", "http"):
+                for conn_try in range(2):
+                    conn = self._get_persistent_conn(scheme, host, port)
+                    try:
+                        conn.request(method.upper(), target, body=body_bytes, headers=headers)
+                        resp = conn.getresponse()
+                        raw = resp.read()
+                        hdrs = {k.lower(): v for k, v in resp.getheaders()}
+                        if hdrs.get("connection", "").lower() == "close":
+                            self._drop_persistent_conn(scheme, host, port)
+                        return resp.status, hdrs, raw
+                    except (http.client.HTTPException, OSError, EOFError) as exc:
+                        self._drop_persistent_conn(scheme, host, port)
+                        if conn_try == 1:
+                            raise urllib.error.URLError(exc) from exc
+
+        req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method.upper())
+        try:
+            with urllib.request.urlopen(req, timeout=240, context=self._ssl_ctx) as resp:
+                hdrs = {k.lower(): v for k, v in resp.headers.items()}
+                return resp.status, hdrs, resp.read()
+        except urllib.error.HTTPError as err:
+            hdrs = {k.lower(): v for k, v in (err.headers.items() if err.headers else [])}
+            raw = err.read() if err.fp else b""
+            return err.code, hdrs, raw
+
+    def _request_curl_bytes(self, method: str, url: str, token: str) -> tuple[int, dict[str, str], bytes]:
+        if not self._curl_bin:
+            raise RuntimeError("curl is not available for proxy fallback.")
+        with tempfile.NamedTemporaryFile(delete=False, mode="w+", encoding="utf-8") as hdr_tmp:
+            hdr_path = Path(hdr_tmp.name)
+        with tempfile.NamedTemporaryFile(delete=False) as out_tmp:
+            out_path = Path(out_tmp.name)
+        try:
+            args = [
+                self._curl_bin,
+                "-s",
+                "-S",
+                "--max-time",
+                "240",
+                "-H",
+                "@-",
+                "-D",
+                str(hdr_path),
+                "-o",
+                str(out_path),
+                "-w",
+                "%{http_code}",
+            ]
+            if method.upper() == "POST":
+                args += ["-X", "POST", "-H", "Content-Type: application/json", "--data", ""]
+            args.append(url)
+            res = subprocess.run(
+                args,
+                input=f"Authorization: Bearer {token}\n",
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=260,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"curl transport error ({res.returncode}): {(res.stderr or res.stdout or '').strip()}")
+            code_txt = (res.stdout or "").strip().splitlines()
+            status = int(code_txt[-1].strip()) if code_txt else 0
+            raw = out_path.read_bytes() if out_path.exists() else b""
+            headers: dict[str, str] = {}
+            if hdr_path.exists():
+                for line in hdr_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if ":" in line:
+                        k, _, v = line.partition(":")
+                        headers[k.strip().lower()] = v.strip()
+            return status, headers, raw
+        finally:
+            hdr_path.unlink(missing_ok=True)
+            out_path.unlink(missing_ok=True)
+
+    def request_bytes(self, method: str, url: str, max_retries: int = 4) -> tuple[int, dict[str, str], bytes]:
+        """Binary-safe read-only HTTP request supporting corporate proxies, 401 refresh, and 429 retry."""
+        self._assert_readonly(method, url)
+        for attempt in range(1, max_retries + 1):
+            token = self.token_provider.get_token()
+            try:
+                if self.prefer_curl:
+                    status, hdrs, raw = self._request_curl_bytes(method, url, token)
+                else:
+                    try:
+                        status, hdrs, raw = self._request_urllib_bytes(method, url, token)
+                    except urllib.error.URLError:
+                        if not self._curl_bin:
+                            raise
+                        self.prefer_curl = True
+                        if self.log_fn:
+                            self.log_fn("Switched HTTP transport to system curl for corporate proxy compatibility.")
+                        status, hdrs, raw = self._request_curl_bytes(method, url, token)
+            except Exception:
+                if attempt == max_retries:
+                    raise
+                time.sleep(2 * attempt)
+                continue
+
+            if status == 401 and attempt == 1 and hasattr(self.token_provider, "refresh_on_unauthorized"):
+                try:
+                    if self.log_fn:
+                        self.log_fn("Session token expired during binary download; refreshing token automatically...")
+                    self.token_provider.refresh_on_unauthorized()
+                    continue
+                except Exception:
+                    pass
+
+            if status == 429 and attempt < max_retries:
+                wait_sec = max(5, int(hdrs.get("retry-after") or 30))
+                if self.log_fn:
+                    self.log_fn(f"API rate-limited (429), waiting {wait_sec}s...")
+                time.sleep(wait_sec)
+                continue
+            return status, hdrs, raw
+        raise RuntimeError(f"Exhausted retries for {url}")
+
+    def export_report_pbix(self, workspace_id: str, report_id: str, dest_path: str | Path) -> Path:
+        """Opt-in read-only `.pbix` export (IncludeModel) for restricted Pro workspaces lacking Fabric getDefinition."""
+        url = f"{PBI_BASE}groups/{workspace_id}/reports/{report_id}/Export?downloadType=IncludeModel"
+        status, _hdrs, raw = self.request_bytes("GET", url)
+        if status != 200:
+            snippet = raw.decode("utf-8", errors="replace").replace("\n", " ")[:240]
+            raise RuntimeError(
+                f"HTTP {status} exporting report PBIX ({report_id}): {snippet} "
+                "(Common causes: incremental refresh enabled, DirectQuery-only model, model >1GB, "
+                "live-connected thin report without model, or tenant 'Download reports' setting disabled)"
+            )
+        out = Path(dest_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(raw)
+        return out
+
     def pbi_get_list(self, relative_path: str) -> list[dict]:
         resp = self.request("GET", PBI_BASE + relative_path.lstrip("/"))
         if resp.status != 200:
@@ -337,3 +490,42 @@ class PowerBiReadOnlyClient:
         if resp.status == 200:
             return list(resp.json().get("value") or [])
         return []
+
+    def get_fabric_notebook_definition(self, workspace_id: str, notebook_id: str) -> dict[str, str]:
+        """Fetch Fabric Notebook definition parts (`notebook-content.py` / `.ipynb` / `.platform`) via getDefinition."""
+        url = f"{FABRIC_BASE}workspaces/{workspace_id}/notebooks/{notebook_id}/getDefinition"
+        return self._fetch_fabric_definition_parts(url)
+
+    def get_fabric_lakehouse_tables(self, workspace_id: str, lakehouse_id: str) -> list[dict]:
+        """List Delta tables inside a Fabric Lakehouse (handles continuationToken / continuationUri up to 20 pages)."""
+        base_url = f"{FABRIC_BASE}workspaces/{workspace_id}/lakehouses/{lakehouse_id}/tables"
+        url = base_url
+        tables: list[dict] = []
+        seen_urls: set[str] = set()
+        for _ in range(20):
+            if not url or url in seen_urls:
+                break
+            seen_urls.add(url)
+            try:
+                resp = self.request("GET", url)
+            except Exception:
+                return tables
+            if resp.status != 200:
+                return tables
+            try:
+                payload = resp.json()
+            except ValueError:
+                return tables
+            page_items = payload.get("data") or payload.get("value") or []
+            if isinstance(page_items, list):
+                tables.extend(item for item in page_items if isinstance(item, dict))
+            next_uri = str(payload.get("continuationUri") or "").strip()
+            next_tok = str(payload.get("continuationToken") or "").strip()
+            if next_uri and next_uri.lower().startswith(("https://", "http://")):
+                url = next_uri
+            elif next_tok:
+                sep = "&" if "?" in base_url else "?"
+                url = f"{base_url}{sep}continuationToken={urllib.parse.quote(next_tok, safe='')}"
+            else:
+                break
+        return tables

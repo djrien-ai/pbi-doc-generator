@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from pbi_catalog.fabric_notebooks import parse_notebook_content
 from pbi_catalog.portal import generate_portal
 from pbi_catalog.store import CatalogStore
 
@@ -85,6 +86,19 @@ def build_demo(out_dir: Path) -> Path:
                 ],
                 "last_scanned": "2026-11-14T20:30:00Z",
             },
+            "ws-sc-dev": {
+                "id": "ws-sc-dev",
+                "name": "Supply Chain - DEV",
+                "type": "Workspace",
+                "capacity_sku": "Shared (Pro)",
+                "is_dedicated": False,
+                "is_read_only": False,
+                "users": [
+                    {"displayName": "Clara Vance", "principalType": "User", "groupUserAccessRight": "Admin"},
+                    {"displayName": "Regional Supply Planners", "principalType": "Group", "groupUserAccessRight": "Contributor"},
+                ],
+                "last_scanned": "2026-11-14T20:30:00Z",
+            },
         },
         "models": {
             "ds-otif": {
@@ -95,8 +109,27 @@ def build_demo(out_dir: Path) -> Path:
                 "configured_by": "clara.vance@northwind-global.example",
                 "last_refresh": {"status": "Completed", "end_time": "2026-11-14T06:12:00Z"},
                 "permissions": core_principals,
+                "workspace_users": [
+                    {"displayName": "Regional Supply Planners", "principalType": "Group", "groupUserAccessRight": "Contributor"},
+                    {"displayName": "BI Platform Engineering", "principalType": "Group", "groupUserAccessRight": "Admin"},
+                    {"displayName": "Executive SteerCo Viewers", "principalType": "Group", "groupUserAccessRight": "Viewer"},
+                ],
+                "definition_status": "ok",
+            },
+            "ds-otif-dev": {
+                "id": "ds-otif-dev",
+                "name": "Global Supply Chain & OTIF Core (DEV)",
+                "workspace_id": "ws-sc-dev",
+                "workspace": "Supply Chain - DEV",
+                "configured_by": "clara.vance@northwind-global.example",
+                "target_storage_mode": "Power BI Pro (PBIX Fallback)",
+                "last_refresh": {"status": "Completed", "end_time": "2026-11-14T18:05:00Z"},
+                "permissions": [
+                    {"displayName": "Clara Vance", "principalType": "User", "datasetUserAccessRight": "Admin"},
+                ],
                 "workspace_users": [],
                 "definition_status": "ok",
+                "definition_source": "pro_pbix_export",
             },
             "ds-fin": {
                 "id": "ds-fin",
@@ -192,6 +225,22 @@ def build_demo(out_dir: Path) -> Path:
             },
         },
         "fabric_items": {
+            "lh-sc-bronze": {
+                "id": "lh-sc-bronze",
+                "name": "lh_supply_chain_bronze",
+                "type": "Lakehouse",
+                "description": "Raw OneLake landing zone for ERP deliveries and WMS stock feeds.",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+            },
+            "lh-sc-silver": {
+                "id": "lh-sc-silver",
+                "name": "lh_supply_chain_silver",
+                "type": "Lakehouse",
+                "description": "Conformed Silver Delta tables deduplicated by PySpark ETL.",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+            },
             "lh-sc-gold": {
                 "id": "lh-sc-gold",
                 "name": "lh_supply_chain_gold",
@@ -199,14 +248,180 @@ def build_demo(out_dir: Path) -> Path:
                 "description": "Curated OneLake Delta tables for daily warehouse inventory snapshots.",
                 "workspace_id": "ws-core",
                 "workspace": "Enterprise Core Semantic Models",
-            }
+            },
+            "wh-fin-gold": {
+                "id": "wh-fin-gold",
+                "name": "wh_finance_gold",
+                "type": "Warehouse",
+                "description": "Gold Finance Fabric Warehouse serving consolidated GL margin views.",
+                "workspace_id": "ws-fin",
+                "workspace": "Corporate Finance & FP&A",
+            },
+            "nb-01-bronze-silver": {
+                "id": "nb-01-bronze-silver",
+                "name": "nb_01_bronze_to_silver_deliveries",
+                "type": "Notebook",
+                "description": "PySpark cleansing notebook from Bronze ERP & WMS landing tables to Silver Delta.",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+            },
+            "nb-02-silver-gold": {
+                "id": "nb-02-silver-gold",
+                "name": "nb_02_silver_to_gold_otif",
+                "type": "Notebook",
+                "description": "Spark SQL MERGE INTO notebook publishing Gold Direct Lake inventory snapshots.",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+            },
         },
+        "lakehouse_tables": {
+            "lh-sc-bronze:raw_wms_inventory": {
+                "id": "lh-sc-bronze:raw_wms_inventory",
+                "name": "raw_wms_inventory",
+                "schema": "bronze",
+                "lakehouse_id": "lh-sc-bronze",
+                "lakehouse_name": "lh_supply_chain_bronze",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+                "item_type": "Lakehouse",
+                "format": "Delta",
+                "location": "Tables/bronze/raw_wms_inventory",
+            },
+            "lh-sc-bronze:raw_erp_deliveries": {
+                "id": "lh-sc-bronze:raw_erp_deliveries",
+                "name": "raw_erp_deliveries",
+                "schema": "bronze",
+                "lakehouse_id": "lh-sc-bronze",
+                "lakehouse_name": "lh_supply_chain_bronze",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+                "item_type": "Lakehouse",
+                "format": "Delta",
+                "location": "Tables/bronze/raw_erp_deliveries",
+            },
+            "lh-sc-silver:clean_inventory_snapshots": {
+                "id": "lh-sc-silver:clean_inventory_snapshots",
+                "name": "clean_inventory_snapshots",
+                "schema": "silver",
+                "lakehouse_id": "lh-sc-silver",
+                "lakehouse_name": "lh_supply_chain_silver",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+                "item_type": "Lakehouse",
+                "format": "Delta",
+                "location": "Tables/silver/clean_inventory_snapshots",
+            },
+            "lh-sc-silver:clean_deliveries": {
+                "id": "lh-sc-silver:clean_deliveries",
+                "name": "clean_deliveries",
+                "schema": "silver",
+                "lakehouse_id": "lh-sc-silver",
+                "lakehouse_name": "lh_supply_chain_silver",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+                "item_type": "Lakehouse",
+                "format": "Delta",
+                "location": "Tables/silver/clean_deliveries",
+            },
+            "lh-sc-gold:fact_inventory_daily": {
+                "id": "lh-sc-gold:fact_inventory_daily",
+                "name": "fact_inventory_daily",
+                "schema": "gold",
+                "lakehouse_id": "lh-sc-gold",
+                "lakehouse_name": "lh_supply_chain_gold",
+                "workspace_id": "ws-core",
+                "workspace": "Enterprise Core Semantic Models",
+                "item_type": "Lakehouse",
+                "format": "Delta",
+                "location": "Tables/gold/fact_inventory_daily",
+            },
+            "wh-fin-gold:v_fact_gl_margin": {
+                "id": "wh-fin-gold:v_fact_gl_margin",
+                "name": "v_fact_gl_margin",
+                "schema": "mart",
+                "lakehouse_id": "wh-fin-gold",
+                "lakehouse_name": "wh_finance_gold",
+                "workspace_id": "ws-fin",
+                "workspace": "Corporate Finance & FP&A",
+                "item_type": "Warehouse",
+                "format": "SQL View",
+                "location": "mart.v_fact_gl_margin",
+            },
+        },
+        "fabric_notebooks": {},
         "dataset_dataflow_links": {
             "ds-otif": [
                 {"dataflow_id": "df-1", "workspace_id": "ws-core"},
             ],
         },
         "errors": [],
+    }
+
+    # Parse 2 realistic Fabric Notebooks (Bronze -> Silver PySpark + Silver -> Gold Spark SQL MERGE)
+    nb1_source = (
+        "# Fabric notebook source\n"
+        "# METADATA ********************\n"
+        "# META {\n"
+        '# META   "kernel_info": {"name": "synapse_pyspark"},\n'
+        '# META   "dependencies": {"lakehouse": {"default_lakehouse_name": "lh_supply_chain_silver", "default_lakehouse": "lh-sc-silver"}}\n'
+        "# META }\n"
+        "# CELL ********************\n"
+        "from pyspark.sql import functions as F\n\n"
+        'df_raw_inv = spark.read.table("lh_supply_chain_bronze.raw_wms_inventory")\n'
+        'df_raw_del = spark.read.table("lh_supply_chain_bronze.raw_erp_deliveries")\n\n'
+        "df_clean_inv = (\n"
+        '    df_raw_inv.filter(F.col("StockQty") >= 0)\n'
+        '    .dropDuplicates(["SnapshotDate", "PlantCode", "MaterialKey"])\n'
+        ")\n"
+        'df_clean_inv.write.format("delta").mode("overwrite").saveAsTable("lh_supply_chain_silver.clean_inventory_snapshots")\n\n'
+        'df_clean_del = df_raw_del.filter(F.col("DeliveryStatus") == "C")\n'
+        'df_clean_del.write.format("delta").mode("overwrite").saveAsTable("lh_supply_chain_silver.clean_deliveries")\n'
+    )
+    nb2_source = (
+        "# Fabric notebook source\n"
+        "# METADATA ********************\n"
+        "# META {\n"
+        '# META   "kernel_info": {"name": "synapse_pyspark"},\n'
+        '# META   "dependencies": {"lakehouse": {"default_lakehouse_name": "lh_supply_chain_gold", "default_lakehouse": "lh-sc-gold"}}\n'
+        "# META }\n"
+        "# CELL ********************\n"
+        "# MAGIC %%sql\n"
+        "# MAGIC MERGE INTO lh_supply_chain_gold.fact_inventory_daily AS tgt\n"
+        "# MAGIC USING (\n"
+        "# MAGIC     SELECT\n"
+        "# MAGIC         inv.SnapshotDate,\n"
+        "# MAGIC         inv.PlantCode,\n"
+        "# MAGIC         inv.MaterialKey,\n"
+        "# MAGIC         inv.StockQty,\n"
+        "# MAGIC         inv.StockValueEUR\n"
+        "# MAGIC     FROM lh_supply_chain_silver.clean_inventory_snapshots AS inv\n"
+        "# MAGIC     LEFT JOIN lh_supply_chain_silver.clean_deliveries AS del\n"
+        "# MAGIC         ON inv.PlantCode = del.PlantCode AND inv.MaterialKey = del.MaterialKey\n"
+        "# MAGIC ) AS src\n"
+        "# MAGIC ON tgt.SnapshotDate = src.SnapshotDate\n"
+        "# MAGIC    AND tgt.PlantCode = src.PlantCode\n"
+        "# MAGIC    AND tgt.MaterialKey = src.MaterialKey\n"
+        "# MAGIC WHEN MATCHED THEN UPDATE SET *\n"
+        "# MAGIC WHEN NOT MATCHED THEN INSERT *;\n"
+    )
+    nb1_parsed = parse_notebook_content({"notebook-content.py": nb1_source}, notebook_name="nb_01_bronze_to_silver_deliveries")
+    nb2_parsed = parse_notebook_content({"notebook-content.py": nb2_source}, notebook_name="nb_02_silver_to_gold_otif")
+    nb2_parsed["language"] = "sql"
+    state["fabric_notebooks"]["nb-01-bronze-silver"] = {
+        "id": "nb-01-bronze-silver",
+        "name": "nb_01_bronze_to_silver_deliveries",
+        "workspace_id": "ws-core",
+        "workspace": "Enterprise Core Semantic Models",
+        **{k: nb1_parsed[k] for k in ("language", "default_lakehouse", "default_lakehouse_id", "reads", "writes", "code_preview", "cell_count")},
+        "definition_status": "ok",
+    }
+    state["fabric_notebooks"]["nb-02-silver-gold"] = {
+        "id": "nb-02-silver-gold",
+        "name": "nb_02_silver_to_gold_otif",
+        "workspace_id": "ws-core",
+        "workspace": "Enterprise Core Semantic Models",
+        **{k: nb2_parsed[k] for k in ("language", "default_lakehouse", "default_lakehouse_id", "reads", "writes", "code_preview", "cell_count")},
+        "definition_status": "ok",
     }
     store.save(state)
 
@@ -449,6 +664,12 @@ def build_demo(out_dir: Path) -> Path:
                 "\t/// Historical experimental scoring measure no longer bound to active reports.\n"
                 "\tmeasure 'Legacy Buffer Safety Score' = DIVIDE(SUM('Fact Deliveries'[DeliveredQty]), COUNTROWS('Fact Deliveries'), 0)\n"
                 "\t\tformatString: 0.00\n\t\tdisplayFolder: 04. Experimental & Legacy\n"
+                "\t/// Retired transit average replaced by carrier scorecard metric.\n"
+                "\tmeasure 'Legacy Transit Days Avg' = AVERAGE('Fact Deliveries'[IsOnTime])\n"
+                "\t\tformatString: 0.0\n\t\tdisplayFolder: 04. Experimental & Legacy\n"
+                "\t/// Unused composite buffer index left over from FY24 pilot.\n"
+                "\tmeasure 'Deprecated SLA Buffer Index' = DIVIDE([Legacy Buffer Safety Score], 100, 0)\n"
+                "\t\tformatString: 0.00\n\t\tdisplayFolder: 04. Experimental & Legacy\n"
                 "\tcolumn DeliveryDate\n\t\tdataType: dateTime\n\t\tsourceColumn: DeliveryDate\n"
                 "\tcolumn CustomerKey\n\t\tdataType: int64\n\t\tsourceColumn: CustomerKey\n"
                 "\tcolumn PlantCode\n\t\tdataType: string\n\t\tsourceColumn: PlantCode\n"
@@ -457,6 +678,10 @@ def build_demo(out_dir: Path) -> Path:
                 "\tcolumn NetValueEUR\n\t\tdataType: decimal\n\t\tsourceColumn: NetValueEUR\n"
                 "\tcolumn IsOnTime\n\t\tdataType: int64\n\t\tsourceColumn: IsOnTime\n"
                 "\tcolumn IsInFull\n\t\tdataType: int64\n\t\tsourceColumn: IsInFull\n"
+                "\tcolumn RawSapBatchId\n\t\tdataType: string\n\t\tsourceColumn: RawSapBatchId\n\t\tdescription: Technical SAP IDoc batch identifier not used in reporting\n"
+                "\tcolumn TempMigrationFlag\n\t\tdataType: int64\n\t\tsourceColumn: TempMigrationFlag\n\t\tdescription: Temporary S/4HANA cutover flag retained after migration\n"
+                "\tcolumn OldRegionCode\n\t\tdataType: string\n\t\tsourceColumn: OldRegionCode\n\t\tdescription: Superseded legacy region code replaced by Dim Plant[Region]\n"
+                "\tcolumn StagingLoadTimestamp\n\t\tdataType: dateTime\n\t\tsourceColumn: StagingLoadTimestamp\n\t\tdescription: Internal ETL audit load timestamp\n"
                 "\tcolumn LegacyCarrierMemo\n\t\tdataType: string\n\t\tsourceColumn: LegacyCarrierMemo\n\t\tdescription: Deprecated SAP delivery note text column retained from legacy extractor\n"
                 "\tpartition 'Fact Deliveries' = m\n\t\tmode: import\n\t\tsource =\n"
                 "\t\t\tlet\n"
@@ -484,6 +709,107 @@ def build_demo(out_dir: Path) -> Path:
                 "\t\t\tentityName: fact_inventory_daily\n"
                 "\t\t\tschemaName: gold\n"
                 "\t\t\texpressionSource: DatabaseQuery\n"
+            ),
+        },
+    )
+
+    # Model 1b: Global Supply Chain & OTIF Core (DEV) in Power BI Pro workspace (3 realistic diffs vs PROD)
+    store.write_tmdl_bundle(
+        "Global Supply Chain & OTIF Core (DEV)",
+        "ds-otif-dev",
+        {
+            "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+            "definition/relationships.tmdl": (
+                "relationship r_cal\n\tfromColumn: 'Fact Deliveries'.DeliveryDate\n\ttoColumn: 'Dim Calendar'.Date\n"
+                "relationship r_cust\n\tfromColumn: 'Fact Deliveries'.CustomerKey\n\ttoColumn: 'Dim Customer'.CustomerKey\n"
+                "relationship r_plant\n\tfromColumn: 'Fact Deliveries'.SiteCode\n\ttoColumn: 'Dim Plant'.SiteCode\n"
+                "relationship r_mat\n\tfromColumn: 'Fact Deliveries'.MaterialKey\n\ttoColumn: 'Dim Material'.MaterialKey\n"
+            ),
+            "definition/tables/DimCalendar.tmdl": (
+                "/// Shared corporate fiscal & ISO calendar dimension (2022-2028).\n"
+                "table 'Dim Calendar'\n"
+                "\tcolumn Date\n\t\tdataType: dateTime\n\t\tformatString: yyyy-mm-dd\n\t\tsourceColumn: Date\n"
+                "\tcolumn FiscalYear\n\t\tdataType: string\n\t\tsourceColumn: FiscalYear\n"
+                "\tcolumn YearMonth\n\t\tdataType: string\n\t\tsourceColumn: YearMonth\n"
+                "\tpartition 'Dim Calendar' = m\n\t\tmode: import\n\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = Snowflake.Databases(\"northwind.eu-central-1.snowflakecomputing.com\", \"WH_ENTERPRISE\"),\n"
+                "\t\t\t\tDatabase = Source{[Name=\"EDW_CORE\"]}[Data],\n"
+                "\t\t\t\t#\"Selected View\" = Database{[Name=\"DIM_CALENDAR_ISO\"]}[Data]\n"
+                "\t\t\tin\n"
+                "\t\t\t\t#\"Selected View\"\n"
+            ),
+            "definition/tables/DimCustomer.tmdl": (
+                "table 'Dim Customer'\n"
+                "\tcolumn CustomerKey\n\t\tdataType: int64\n\t\tsourceColumn: CustomerKey\n"
+                "\tcolumn CustomerName\n\t\tdataType: string\n\t\tsourceColumn: CustomerName\n"
+                "\tcolumn ServiceTier\n\t\tdataType: string\n\t\tsourceColumn: ServiceTier\n"
+                "\tcolumn Country\n\t\tdataType: string\n\t\tsourceColumn: Country\n"
+                "\tpartition 'Dim Customer' = m\n\t\tmode: import\n\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = Snowflake.Databases(\"northwind.eu-central-1.snowflakecomputing.com\", \"WH_ENTERPRISE\"),\n"
+                "\t\t\t\tView = Source{[Name=\"DIM_CUSTOMER_MDM\"]}[Data]\n"
+                "\t\t\tin\n"
+                "\t\t\t\tView\n"
+            ),
+            "definition/tables/DimPlant.tmdl": (
+                "/// Manufacturing plants and distribution hubs (DEV rename: PlantCode -> SiteCode).\n"
+                "table 'Dim Plant'\n"
+                "\tcolumn SiteCode\n\t\tdataType: string\n\t\tsourceColumn: SiteCode\n"
+                "\tcolumn PlantName\n\t\tdataType: string\n\t\tsourceColumn: PlantName\n"
+                "\tcolumn Region\n\t\tdataType: string\n\t\tsourceColumn: Region\n"
+                "\tpartition 'Dim Plant' = m\n\t\tmode: import\n\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = SapHana.Database(\"hana-ent-prod.northwind.internal:30015\"),\n"
+                "\t\t\t\tView = Source{[Name=\"CV_MD_PLANT_NETWORK\"]}[Data]\n"
+                "\t\t\tin\n"
+                "\t\t\t\tView\n"
+            ),
+            "definition/tables/DimMaterial.tmdl": (
+                "table 'Dim Material'\n"
+                "\tcolumn MaterialKey\n\t\tdataType: string\n\t\tsourceColumn: MaterialKey\n"
+                "\tcolumn MaterialDescription\n\t\tdataType: string\n\t\tsourceColumn: MaterialDescription\n"
+                "\tcolumn ProductFamily\n\t\tdataType: string\n\t\tsourceColumn: ProductFamily\n"
+                "\tpartition 'Dim Material' = m\n\t\tmode: import\n\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = SapHana.Database(\"hana-ent-prod.northwind.internal:30015\"),\n"
+                "\t\t\t\tView = Source{[Name=\"CV_MD_MATERIAL\"]}[Data]\n"
+                "\t\t\tin\n"
+                "\t\t\t\tView\n"
+            ),
+            "definition/tables/FactDeliveries.tmdl": (
+                "/// DEV candidate release: modified OTIF %, renamed PlantCode -> SiteCode, new OTIF Target Variance.\n"
+                "table 'Fact Deliveries'\n"
+                "\tmeasure 'Delivery Lines' = COUNTROWS('Fact Deliveries')\n"
+                "\t\tformatString: #,##0\n\t\tdisplayFolder: 01. Base Volumes\n"
+                "\tmeasure 'Shipped Quantity' = SUM('Fact Deliveries'[DeliveredQty])\n"
+                "\t\tformatString: #,##0\n\t\tdisplayFolder: 01. Base Volumes\n"
+                "\tmeasure 'Shipped Net Value' = SUM('Fact Deliveries'[NetValueEUR])\n"
+                "\t\tformatString: #,##0.00 \"EUR\"\n\t\tdisplayFolder: 01. Base Volumes\n"
+                "\tmeasure 'OTIF Lines' = CALCULATE([Delivery Lines], 'Fact Deliveries'[IsOnTime] = 1, 'Fact Deliveries'[IsInFull] = 1)\n"
+                "\t\tformatString: #,##0\n\t\tdisplayFolder: 02. Service Level KPIs\n"
+                "\t/// Modified in DEV: uses COALESCE to treat empty periods as 0.0%.\n"
+                "\tmeasure 'OTIF %' = COALESCE(DIVIDE([OTIF Lines], [Delivery Lines]), 0)\n"
+                "\t\tformatString: 0.0%\n\t\tdisplayFolder: 02. Service Level KPIs\n"
+                "\t/// Added in DEV: variance against 95.0% corporate OTIF SLA target.\n"
+                "\tmeasure 'OTIF Target Variance' = [OTIF %] - 0.95\n"
+                "\t\tformatString: +0.0%;-0.0%;0.0%\n\t\tdisplayFolder: 02. Service Level KPIs\n"
+                "\tmeasure 'Late Lines' = CALCULATE([Delivery Lines], 'Fact Deliveries'[IsOnTime] = 0)\n"
+                "\t\tformatString: #,##0\n\t\tdisplayFolder: 02. Service Level KPIs\n"
+                "\tcolumn DeliveryDate\n\t\tdataType: dateTime\n\t\tsourceColumn: DeliveryDate\n"
+                "\tcolumn CustomerKey\n\t\tdataType: int64\n\t\tsourceColumn: CustomerKey\n"
+                "\tcolumn SiteCode\n\t\tdataType: string\n\t\tsourceColumn: SiteCode\n"
+                "\tcolumn MaterialKey\n\t\tdataType: string\n\t\tsourceColumn: MaterialKey\n"
+                "\tcolumn DeliveredQty\n\t\tdataType: double\n\t\tsourceColumn: DeliveredQty\n"
+                "\tcolumn NetValueEUR\n\t\tdataType: decimal\n\t\tsourceColumn: NetValueEUR\n"
+                "\tcolumn IsOnTime\n\t\tdataType: int64\n\t\tsourceColumn: IsOnTime\n"
+                "\tcolumn IsInFull\n\t\tdataType: int64\n\t\tsourceColumn: IsInFull\n"
+                "\tpartition 'Fact Deliveries' = m\n\t\tmode: import\n\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = SapHana.Database(\"hana-ent-prod.northwind.internal:30015\"),\n"
+                "\t\t\t\tNavigation = Source{[Name=\"CV_SD_DELIVERY_OTIF\"]}[Data]\n"
+                "\t\t\tin\n"
+                "\t\t\t\tNavigation\n"
             ),
         },
     )
@@ -555,7 +881,33 @@ def build_demo(out_dir: Path) -> Path:
         "r-1",
         {
             "format": "PBIR",
-            "report_filters": ["Dim Calendar[FiscalYear]"],
+            "report_filters": ["Dim Calendar[FiscalYear]", "Dim Customer[Country] <> 'Test'"],
+            "report_filter_items": [
+                {
+                    "level": "report",
+                    "ref": "Dim Customer[Country]",
+                    "condition": "Dim Customer[Country] <> 'Test'",
+                    "values": ["Test"],
+                    "hidden": True,
+                    "locked": True,
+                    "is_hidden_or_locked_hardcoded": True,
+                }
+            ],
+            "bookmarks": [
+                {
+                    "name": "bm_fy24_emea_freeze",
+                    "display_name": "FY24 EMEA Board Snapshot",
+                    "captures_data": True,
+                    "active_section": "p-exec",
+                    "filter_conditions": ["Dim Calendar[FiscalYear] = 'FY24'", "Dim Plant[Region] = 'EMEA'"],
+                    "filter_values": ["FY24", "EMEA"],
+                    "referenced_fields": [
+                        {"kind": "column", "entity": "Dim Calendar", "property": "FiscalYear", "ref": "Dim Calendar[FiscalYear]"},
+                        {"kind": "column", "entity": "Dim Plant", "property": "Region", "ref": "Dim Plant[Region]"},
+                    ],
+                    "has_hardcoded_filters": True,
+                }
+            ],
             "report_measures": [
                 {
                     "table": "Fact Deliveries",
@@ -727,16 +1079,34 @@ def build_demo(out_dir: Path) -> Path:
                             "decorative": False,
                             "x": 24,
                             "y": 24,
-                            "width": 1232,
+                            "width": 740,
                             "height": 672,
                             "fields": [
                                 {"role": "Rows", "kind": "column", "entity": "Dim Customer", "property": "CustomerName", "ref": "Dim Customer[CustomerName]", "display": "CustomerName"},
                                 {"role": "Columns", "kind": "column", "entity": "Dim Material", "property": "ProductFamily", "ref": "Dim Material[ProductFamily]", "display": "ProductFamily"},
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "Shipped Quantity", "ref": "Fact Deliveries[Shipped Quantity]", "display": "Shipped Quantity"},
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF %", "ref": "Fact Deliveries[OTIF %]", "display": "OTIF %"},
+                                {"role": "Values", "kind": "column", "entity": "Fact Deliveries", "property": "NetValueEUR", "agg": "Sum", "is_implicit_measure": True, "ref": "Sum(Fact Deliveries[NetValueEUR])", "display": "Sum of NetValueEUR"},
                             ],
                             "filters": [],
-                        }
+                        },
+                        {
+                            "id": "v8",
+                            "type": "DenebVegaLiteVisual",
+                            "type_label": "Deneb Vega-Lite Visual",
+                            "is_custom_visual": True,
+                            "title": "OTIF Distribution Violin Plot",
+                            "decorative": False,
+                            "x": 784,
+                            "y": 24,
+                            "width": 472,
+                            "height": 672,
+                            "fields": [
+                                {"role": "Dataset", "kind": "column", "entity": "Dim Plant", "property": "Region", "ref": "Dim Plant[Region]", "display": "Region"},
+                                {"role": "Dataset", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF %", "ref": "Fact Deliveries[OTIF %]", "display": "OTIF %"},
+                            ],
+                            "filters": [],
+                        },
                     ],
                 },
             ],
@@ -885,7 +1255,7 @@ def build_demo(out_dir: Path) -> Path:
                             "id": "b2",
                             "type": "tableEx",
                             "type_label": "Table",
-                            "title": "Rebate Accrual Breakdown (Broken Field Example)",
+                            "title": "Rebate Accrual Breakdown",
                             "decorative": False,
                             "x": 648,
                             "y": 24,
@@ -923,38 +1293,137 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
 
     og_img = "https://djrien-ai.github.io/pbi-doc-generator/media/v1_1_social_preview.png"
     index_meta = (
-        '  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal: 16:9 Report X-Ray, Broken Visual Audit, Dataflow Gen1/Gen2 to SQL Lineage, Star Schema &amp; PDF/SharePoint Export.">\n'
+        '  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal v1.2: 16:9 Report X-Ray, Medallion Bronze-to-Gold Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, and 14-Tool MCP Server.">\n'
         '  <link rel="canonical" href="https://djrien-ai.github.io/pbi-doc-generator/">\n'
         '  <meta property="og:type" content="website">\n'
-        '  <meta property="og:site_name" content="Power BI Doc Generator (Open-Source MIT)">\n'
-        '  <meta property="og:title" content="Power BI &amp; Fabric Live Demo - 16:9 Report X-Ray, Dataflow-to-SQL Lineage &amp; Star Schema">\n'
-        '  <meta property="og:description" content="Click through a live generated catalog: inspect 16:9 report layouts, jump to broken visual bindings, trace DAX KPIs back to Dataflows &amp; SQL, and preview print-ready PDFs. 100% local &amp; MIT open-source.">\n'
+        '  <meta property="og:site_name" content="Power BI Doc Generator v1.2 (Open-Source MIT)">\n'
+        '  <meta property="og:title" content="Power BI &amp; Fabric Live v1.2 Demo - Report X-Ray, Medallion Lineage, RLS-Bypass &amp; MCP">\n'
+        '  <meta property="og:description" content="Click through a live generated v1.2 catalog: inspect 16:9 report layouts, hidden filters &amp; RLS bypasses, trace Bronze-to-Gold Fabric Notebooks to Direct Lake, export Tabular Editor .csx cleanup scripts, and connect AI via 14-tool MCP.">\n'
         '  <meta property="og:url" content="https://djrien-ai.github.io/pbi-doc-generator/">\n'
         f'  <meta property="og:image" content="{og_img}">\n'
         '  <meta property="og:image:width" content="1280">\n'
         '  <meta property="og:image:height" content="640">\n'
         '  <meta name="twitter:card" content="summary_large_image">\n'
-        '  <meta name="twitter:title" content="Power BI &amp; Fabric Live Demo - Report X-Ray &amp; Visual-to-SQL Lineage">\n'
-        '  <meta name="twitter:description" content="Interactive generated Power BI &amp; Fabric catalog: 16:9 Report X-Ray, Dataflow Gen1/Gen2 lineage, Star-Schema blueprints &amp; 10-tool MCP server.">\n'
+        '  <meta name="twitter:title" content="Power BI &amp; Fabric Live v1.2 Demo - Report X-Ray, Medallion Lineage &amp; 14-Tool MCP">\n'
+        '  <meta name="twitter:description" content="Interactive generated Power BI &amp; Fabric catalog: 16:9 Report X-Ray, Fabric Notebook Medallion lineage, RLS-bypass &amp; hidden filter audit, .csx cleanup &amp; 14-tool MCP server.">\n'
         f'  <meta name="twitter:image" content="{og_img}">\n'
-        '  <style>@media print { .demo-tour-bar, .demo-gh-links { display: none !important; } }</style>\n'
+        '  <style>@media print { .demo-tour-bar, .demo-gh-links, #demoMcpModal { display: none !important; } }</style>\n'
     )
 
     tour_bar = (
-        '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:9px 24px;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
-        '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">\n'
-        '    <span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:11px;letter-spacing:0.03em">LIVE v1.1 DEMO</span>\n'
-        '    <span style="color:#cbd5e1">1-click tour:</span>\n'
-        '    <button type="button" data-open-xray="rep:r-1" style="background:#1e293b;color:#93c5fd;border:1px solid #3b82f6;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;cursor:pointer">16:9 Report X-Ray &rarr;</button>\n'
-        '    <button type="button" data-open-xray="rep:r-4" data-xray-jump-broken="0" style="background:#450a0a;color:#fca5a5;border:1px solid #dc2626;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;cursor:pointer">! Broken Visual Audit &rarr;</button>\n'
-        '    <button type="button" data-open-xray="df:df-raw-erp" style="background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;cursor:pointer">Dataflow &rarr; Native SQL</button>\n'
-        '    <a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html" style="background:#1e293b;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:600;text-decoration:none">Star-Schema Blueprint &rarr;</a>\n'
+        '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:7px 20px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
+        '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">\n'
+        '    <span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;letter-spacing:0.03em;white-space:nowrap">LIVE v1.2 DEMO</span>\n'
+        '    <button type="button" data-open-xray="rep:r-1" style="background:#1e293b;color:#93c5fd;border:1px solid #3b82f6;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">Report X-Ray &rarr;</button>\n'
+        '    <button type="button" data-open-xray="rep:r-4" data-xray-jump-broken="0" style="background:#450a0a;color:#fca5a5;border:1px solid #dc2626;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">! Broken + Filter &rarr;</button>\n'
+        '    <button type="button" id="demoTourMedallionBtn" style="background:#1e293b;color:#6ee7b7;border:1px solid #059669;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">Medallion &rarr;</button>\n'
+        '    <button type="button" id="demoTourGovBtn" style="background:#1e293b;color:#fcd34d;border:1px solid #d97706;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">RLS &amp; .csx &rarr;</button>\n'
+        '    <button type="button" id="demoTourMcpBtn" style="background:#172554;color:#bfdbfe;border:1px solid #60a5fa;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">Ask AI (MCP) &rarr;</button>\n'
         '  </div>\n'
-        '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">\n'
-        '    <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="background:transparent;color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;text-decoration:none">&#9733; Star on GitHub (MIT)</a>\n'
-        '    <a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable .zip (no Python required)" style="background:#2563eb;color:#fff;border:1px solid #3b82f6;border-radius:6px;padding:4px 11px;font-size:12px;font-weight:700;text-decoration:none">&#11015; Download v1.1 (.zip)</a>\n'
+        '  <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">\n'
+        '    <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" title="Star pbi-doc-generator on GitHub (MIT)" style="background:transparent;color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap">&#9733; Star</a>\n'
+        '    <a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable v1.2 .zip (no Python required)" style="background:#2563eb;color:#fff;border:1px solid #3b82f6;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap">&#11015; Download (.zip)</a>\n'
         '  </div>\n'
         '</div>\n'
+    )
+
+    demo_mcp_modal = (
+        '<div id="demoMcpModal" class="pbi-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="demoMcpTitle">\n'
+        '  <div class="pbi-modal">\n'
+        '    <div class="pbi-modal-hdr">\n'
+        '      <div>\n'
+        '        <h3 id="demoMcpTitle">Ask Your AI About Power BI &amp; Fabric (14-Tool MCP Server)</h3>\n'
+        '        <div style="font-size:12px;color:var(--fg-muted);margin-top:2px">100% local, read-only stdio MCP server with automatic secret masking</div>\n'
+        '      </div>\n'
+        '      <button type="button" class="lin-btn" id="demoMcpCloseBtn">Close (Esc)</button>\n'
+        '    </div>\n'
+        '    <div class="pbi-modal-body" style="display:grid;gap:12px">\n'
+        '      <div style="padding:10px 12px;border-radius:9px;background:var(--surface-alt);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">\n'
+        '        <span style="font-size:12.5px"><b>1. Install via PyPI:</b> <code>pip install pbi-doc-generator</code></span>\n'
+        '        <button type="button" class="lin-btn" data-demo-copy="pip install pbi-doc-generator">Copy Install</button>\n'
+        '      </div>\n'
+        '      <div>\n'
+        '        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">\n'
+        '          <div class="view-toggle" role="group" aria-label="Choose MCP client schema">\n'
+        '            <button type="button" class="view-btn active" data-demo-mcp-tab="vscode">VS Code Copilot (.vscode/mcp.json)</button>\n'
+        '            <button type="button" class="view-btn" data-demo-mcp-tab="claude">Claude Desktop / Cursor / Antigravity</button>\n'
+        '          </div>\n'
+        '          <button type="button" class="lin-btn" id="demoMcpCopyCfgBtn">Copy JSON</button>\n'
+        '        </div>\n'
+        '        <div class="code-block" style="padding:10px 14px"><pre id="demoMcpCfgPre" style="margin:0;font-size:11.5px"></pre></div>\n'
+        '      </div>\n'
+        '      <div>\n'
+        '        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">Try Asking Your AI (Click to Copy):</div>\n'
+        '        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px">\n'
+        '          <div style="padding:9px 11px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:6px"><b>1. Breaking-Change Blast Radius</b><span style="color:var(--fg-muted)">If we rename PlantCode to SiteCode in SQL/Dataflow, trace every affected table, DAX measure, and report visual.</span><div><button type="button" class="lin-btn" data-demo-copy="If we rename PlantCode to SiteCode in SQL/Dataflow, trace every affected table, DAX measure, and report visual.">Copy Prompt</button></div></div>\n'
+        '          <div style="padding:9px 11px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:6px"><b>2. Unused Bloat + .csx Cleanup</b><span style="color:var(--fg-muted)">Find all unused columns and measures in Global Supply Chain &amp; OTIF Core and generate a safe hide-first Tabular Editor (.csx) script.</span><div><button type="button" class="lin-btn" data-demo-copy="Find all unused columns and measures in Global Supply Chain & OTIF Core and generate a safe hide-first Tabular Editor (.csx) script.">Copy Prompt</button></div></div>\n'
+        '          <div style="padding:9px 11px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:6px"><b>3. Pre-Release DEV vs. PROD Diff</b><span style="color:var(--fg-muted)">Diff Global Supply Chain &amp; OTIF Core (PROD vs DEV) and flag every PROD report visual that would break on deploy.</span><div><button type="button" class="lin-btn" data-demo-copy="Diff Global Supply Chain & OTIF Core (PROD vs DEV) and flag every PROD report visual that would break on deploy.">Copy Prompt</button></div></div>\n'
+        '          <div style="padding:9px 11px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:6px"><b>4. Silent RLS-Bypass &amp; Hidden Filters</b><span style="color:var(--fg-muted)">Audit the catalog for silent RLS bypasses, hidden or locked hardcoded report filters, and stale bookmarks.</span><div><button type="button" class="lin-btn" data-demo-copy="Audit the catalog for silent RLS bypasses, hidden or locked hardcoded report filters, and stale bookmarks.">Copy Prompt</button></div></div>\n'
+        '          <div style="padding:9px 11px;border-radius:8px;background:var(--surface-alt);border:1px solid var(--border);font-size:11.5px;display:flex;flex-direction:column;gap:6px"><b>5. End-to-End KPI Markdown Spec</b><span style="color:var(--fg-muted)">Generate an end-to-end Markdown lineage spec for Stock On Hand Value from Bronze Lakehouse &amp; Fabric Notebooks to Power BI visuals.</span><div><button type="button" class="lin-btn" data-demo-copy="Generate an end-to-end Markdown lineage spec for Stock On Hand Value from Bronze Lakehouse & Fabric Notebooks to Power BI visuals.">Copy Prompt</button></div></div>\n'
+        '        </div>\n'
+        '      </div>\n'
+        '    </div>\n'
+        '  </div>\n'
+        '</div>\n'
+    )
+
+    demo_tour_script = (
+        "<script>\n"
+        "(function(){\n"
+        "  document.addEventListener('DOMContentLoaded',function(){\n"
+        "    var s=document.getElementById('catalogSort');\n"
+        "    if(s&&s.value==='measures'){s.dispatchEvent(new Event('change'));}\n"
+        "    var mcpSnippets={\n"
+        "      vscode: JSON.stringify({servers:{'pbi-doc-generator':{type:'stdio',command:'pbi-doc-generator',args:['mcp']}}}, null, 2),\n"
+        "      claude: JSON.stringify({mcpServers:{'pbi-doc-generator':{command:'pbi-doc-generator',args:['mcp']}}}, null, 2)\n"
+        "    };\n"
+        "    var modal=document.getElementById('demoMcpModal');\n"
+        "    var pre=document.getElementById('demoMcpCfgPre');\n"
+        "    if(pre){pre.textContent=mcpSnippets.vscode;}\n"
+        "    var medBtn=document.getElementById('demoTourMedallionBtn');\n"
+        "    if(medBtn){medBtn.addEventListener('click',function(){\n"
+        "      if(window.PbiFocusLineage){window.PbiFocusLineage('nb:nb-02-silver-gold');}\n"
+        "      else{var tb=document.querySelector('.top-tab[data-tab=\"tab-lineage\"]');if(tb)tb.click();}\n"
+        "    });}\n"
+        "    var govBtn=document.getElementById('demoTourGovBtn');\n"
+        "    if(govBtn){govBtn.addEventListener('click',function(){\n"
+        "      var tb=document.querySelector('.top-tab[data-tab=\"tab-health\"]');if(tb)tb.click();\n"
+        "      var rlsChip=document.querySelector('[data-health-cat-chip=\"rls_bypass\"]');\n"
+        "      if(rlsChip&&!rlsChip.classList.contains('active'))rlsChip.click();\n"
+        "    });}\n"
+        "    var mcpBtn=document.getElementById('demoTourMcpBtn');\n"
+        "    if(mcpBtn&&modal){mcpBtn.addEventListener('click',function(){modal.classList.add('is-open');});}\n"
+        "    var closeBtn=document.getElementById('demoMcpCloseBtn');\n"
+        "    if(closeBtn&&modal){closeBtn.addEventListener('click',function(){modal.classList.remove('is-open');});}\n"
+        "    if(modal){\n"
+        "      modal.addEventListener('click',function(e){\n"
+        "        if(e.target===modal){modal.classList.remove('is-open');return;}\n"
+        "        var tab=e.target.closest('[data-demo-mcp-tab]');\n"
+        "        if(tab&&pre){\n"
+        "          var k=tab.getAttribute('data-demo-mcp-tab');\n"
+        "          modal.querySelectorAll('[data-demo-mcp-tab]').forEach(function(b){b.classList.toggle('active',b===tab);});\n"
+        "          pre.textContent=mcpSnippets[k]||mcpSnippets.vscode;\n"
+        "          return;\n"
+        "        }\n"
+        "        var cpCfg=e.target.closest('#demoMcpCopyCfgBtn');\n"
+        "        if(cpCfg&&pre&&navigator.clipboard){\n"
+        "          navigator.clipboard.writeText(pre.textContent||'');\n"
+        "          var old=cpCfg.textContent;cpCfg.textContent='Copied!';\n"
+        "          setTimeout(function(){cpCfg.textContent=old;},1400);\n"
+        "          return;\n"
+        "        }\n"
+        "        var cpBtn=e.target.closest('[data-demo-copy]');\n"
+        "        if(cpBtn&&navigator.clipboard){\n"
+        "          navigator.clipboard.writeText(cpBtn.getAttribute('data-demo-copy')||'');\n"
+        "          var o2=cpBtn.textContent;cpBtn.textContent='Copied!';\n"
+        "          setTimeout(function(){cpBtn.textContent=o2;},1400);\n"
+        "        }\n"
+        "      });\n"
+        "      document.addEventListener('keydown',function(e){if(e.key==='Escape'&&modal.classList.contains('is-open'))modal.classList.remove('is-open');});\n"
+        "    }\n"
+        "  });\n"
+        "})();\n"
+        "</script>\n"
     )
 
     idx_file = docs_dir / "index.html"
@@ -967,11 +1436,11 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         '<option value="measures" selected>Sort: Most DAX Measures</option>',
         1,
     )
-    # Open Tab 2 accordions in the compact 3-workspace demo so visitors immediately see X-Ray & Dataflows
+    # Open Tab 2 accordions in the compact demo so visitors immediately see X-Ray, Dataflows & Fabric Notebooks
     idx_html = idx_html.replace('<details class="section-accordion">', '<details class="section-accordion" open>')
     idx_html = idx_html.replace(
         "</body>",
-        "<script>document.addEventListener('DOMContentLoaded',function(){var s=document.getElementById('catalogSort');if(s&&s.value==='measures'){s.dispatchEvent(new Event('change'));}});</script>\n</body>",
+        demo_mcp_modal + demo_tour_script + "</body>",
         1,
     )
     idx_file.write_text(idx_html, encoding="utf-8")
@@ -985,11 +1454,11 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
             page_title = t_match.group(1).strip() if t_match else "Semantic Model Blueprint - PBI Doc Generator"
             model_url = f"https://djrien-ai.github.io/pbi-doc-generator/models/{mf.name}"
             model_meta = (
-                f'  <meta name="description" content="{page_title} - Interactive Star Schema, SQLBI-formatted DAX, Power Query M, Native SQL &amp; Visual Lineage.">\n'
+                f'  <meta name="description" content="{page_title} - Interactive Star Schema, SQLBI-formatted DAX, Power Query M, Fabric Medallion Lineage &amp; Tabular Editor .csx Cleanup.">\n'
                 f'  <link rel="canonical" href="{model_url}">\n'
                 '  <meta property="og:type" content="website">\n'
                 f'  <meta property="og:title" content="{page_title}">\n'
-                '  <meta property="og:description" content="Interactive Power BI &amp; Fabric Semantic Model Blueprint: SVG Star-Schema Explorer, DAX lineage, Power Query steps &amp; A4 PDF export.">\n'
+                '  <meta property="og:description" content="Interactive Power BI &amp; Fabric Semantic Model Blueprint v1.2: SVG Star-Schema Explorer, DAX lineage, Power Query steps, .csx cleanup &amp; A4 PDF export.">\n'
                 f'  <meta property="og:url" content="{model_url}">\n'
                 f'  <meta property="og:image" content="{og_img}">\n'
                 '  <meta name="twitter:card" content="summary_large_image">\n'
@@ -998,13 +1467,11 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
             )
             model_bar = (
                 '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:7px 24px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
-                '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.1 DEMO</span><a href="../index.html" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Full Multi-Workspace Catalog &amp; Report X-Ray</a></div>\n'
-                '  <div style="display:flex;align-items:center;gap:8px"><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.1 (.zip)</a></div>\n'
+                '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.2 DEMO</span><a href="../index.html" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Full Multi-Workspace Catalog &amp; Report X-Ray</a></div>\n'
+                '  <div style="display:flex;align-items:center;gap:8px"><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.2 (.zip)</a></div>\n'
                 '</div>\n'
             )
             mhtml = mhtml.replace("</head>", model_meta + "</head>", 1)
-            mhtml = mhtml.replace("<body", "<body", 1)
-            # Insert right after opening <body...>
             mhtml = re.sub(r"(<body[^>]*>)", r"\1\n" + model_bar, mhtml, count=1)
             mf.write_text(mhtml, encoding="utf-8")
 
@@ -1013,6 +1480,6 @@ if __name__ == "__main__":
     demo_dir = ROOT / "demo_catalog"
     idx = build_demo(demo_dir)
     print(f"Demo portal generated at: {idx}")
-    if "--publish-docs" in sys.argv:
+    if "--no-publish-docs" not in sys.argv:
         publish_to_docs(idx.parent, ROOT / "docs")
-        print(f"Published enriched Live Demo with OpenGraph & Tour Bar to: {ROOT / 'docs'}")
+        print(f"Published enriched Live v1.2 Demo with OpenGraph & Tour Bar to: {ROOT / 'docs'}")

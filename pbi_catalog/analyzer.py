@@ -872,6 +872,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "bad",
+                "category": "refresh",
                 "title": "Last scheduled refresh failed",
                 "detail": f"Last attempt ended {refresh_info.get('end_time', 'recently')}. Downstream reports may show stale figures.",
             }
@@ -880,19 +881,26 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "bad",
+                "category": "refresh",
                 "title": f"Stale model (not refreshed for {age_days} days)",
                 "detail": "Strong candidate for decommissioning or schedule review.",
             }
         )
     elif ref_status == "Disabled":
         findings.append(
-            {"severity": "warn", "title": "Scheduled refresh is disabled", "detail": "Model is not refreshed automatically."}
+            {
+                "severity": "warn",
+                "category": "refresh",
+                "title": "Scheduled refresh is disabled",
+                "detail": "Model is not refreshed automatically.",
+            }
         )
 
     if non_prod_targets:
         findings.append(
             {
                 "severity": "bad",
+                "category": "architecture",
                 "title": "Connected to non-production source endpoint",
                 "detail": f"Detected non-prod identifier in: {', '.join(sorted(non_prod_targets))}.",
             }
@@ -901,6 +909,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "bad",
+                "category": "architecture",
                 "title": "Reads from local or mapped network drive",
                 "detail": f"Tables ({', '.join(sorted(set(local_drive_tables)))}) reference a file path that breaks cloud refresh without a personal gateway.",
             }
@@ -910,6 +919,7 @@ def analyze_full_model(
             findings.append(
                 {
                     "severity": "warn",
+                    "category": "architecture",
                     "title": f"{len(children)} tables split off from query '{parent_q}'",
                     "detail": "Duplicating and filtering one base query into multiple Power BI tables reloads the source repeatedly.",
                 }
@@ -918,6 +928,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"Heavy Power Query ETL ({total_merges} merges)",
                 "detail": "Complex joins inside Power Query slow down refreshes and belong upstream in SQL / Warehouse / Lakehouse views.",
             }
@@ -926,6 +937,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{len(manual_tables)} manually entered static table(s)",
                 "detail": f"Hardcoded data inside Power BI ({', '.join(manual_tables)}) bypasses source governance.",
             }
@@ -934,6 +946,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{native_query_count} embedded native SQL quer{'ies' if native_query_count > 1 else 'y'}",
                 "detail": "Embedded SQL breaks query folding diagnostics and requires attention during database schema changes.",
             }
@@ -943,6 +956,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{len(bi_rels)} bidirectional relationship(s)",
                 "detail": "Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.",
             }
@@ -951,6 +965,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{len(auto_dates)} hidden Auto Date/Time tables",
                 "detail": "Switching off 'Auto date/time' and using one shared Calendar dimension reduces memory footprint.",
             }
@@ -960,10 +975,48 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": "Broad model access without Row-Level Security (RLS)",
                 "detail": f"{len(perms)} principals hold direct permissions while 0 RLS roles are defined.",
             }
         )
+
+    workspace_users = model_meta.get("workspace_users") or []
+    rls_bypass_principals: list[dict] = []
+    if parsed["roles"] and workspace_users:
+        for wu in workspace_users:
+            if not isinstance(wu, dict):
+                continue
+            raw_role = str(wu.get("groupUserAccessRight") or wu.get("role") or "").strip()
+            if raw_role.lower() in {"admin", "member", "contributor"}:
+                disp_nm = str(wu.get("displayName") or wu.get("display_name") or wu.get("name") or "").strip()
+                email_addr = str(wu.get("emailAddress") or wu.get("email") or "").strip()
+                ident = str(wu.get("identifier") or wu.get("graphId") or "").strip()
+                ptype = str(wu.get("principalType") or wu.get("principal_type") or "").strip()
+                label = disp_nm or email_addr or ident or "Principal"
+                rls_bypass_principals.append(
+                    {
+                        "displayName": label,
+                        "emailAddress": email_addr,
+                        "identifier": ident,
+                        "principalType": ptype,
+                        "role": raw_role,
+                    }
+                )
+        if rls_bypass_principals:
+            sample_txt = ", ".join(f"{p['displayName']} ({p['role']})" for p in rls_bypass_principals[:5])
+            extra_txt = f" and {len(rls_bypass_principals) - 5} more" if len(rls_bypass_principals) > 5 else ""
+            findings.append(
+                {
+                    "severity": "bad",
+                    "category": "rls_bypass",
+                    "title": f"RLS bypass risk: {len(rls_bypass_principals)} workspace Admin/Member/Contributor principal(s) bypass {len(parsed['roles'])} RLS role(s)",
+                    "detail": (
+                        f"Workspace roles Admin, Member, and Contributor silently bypass Power BI Row-Level Security "
+                        f"({sample_txt}{extra_txt}). Move report consumers to the Viewer role or distribute via a Power BI App."
+                    ),
+                }
+            )
 
     measures_total = sum(len(t["measures"]) for t in data_tables)
     calc_cols_total = sum(sum(1 for c in t["columns"] if c["expr"]) for t in data_tables)
@@ -1215,6 +1268,8 @@ def analyze_full_model(
             if opair in col_canon_by_low:
                 rls_cols_low.add(opair)
 
+    from .report_parser import is_custom_visual_type
+
     auto_date_levels = {"year", "quarter", "month", "day", "date"}
     measure_report_usage: dict[str, list[dict]] = collections.defaultdict(list)
     visual_ref_counts: dict[tuple[str, str], int] = collections.Counter()
@@ -1226,6 +1281,15 @@ def analyze_full_model(
     broken_report_names: list[str] = []
     total_report_measures = 0
     shadow_report_names: list[str] = []
+    total_hidden_hardcoded_filters = 0
+    hidden_filter_report_names: list[str] = []
+    total_stale_bookmarks = 0
+    stale_bookmark_report_names: list[str] = []
+    stale_bookmark_labels: list[str] = []
+    total_implicit_measures = 0
+    implicit_measure_report_names: list[str] = []
+    overloaded_pages: list[dict] = []
+    custom_vis_map: dict[str, dict] = {}
 
     filter_str_re = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_ .&-]*?)\[([^\]]+)\]")
 
@@ -1274,10 +1338,70 @@ def analyze_full_model(
                 shadow_report_names.append(rep_label)
 
             rep_broken: list[dict] = []
+            rep_hidden_filters: list[dict] = []
+            rep_stale_bookmarks: list[dict] = []
+            rep_implicit_measures = 0
+            rep_overloaded_pages = 0
+            rep_custom_visuals_count = 0
             rep_used_m_pages: dict[str, set[str]] = collections.defaultdict(set)
             rep_used_m_vis_cnt: dict[str, int] = collections.defaultdict(int)
             broken_rep_meas_map: dict[str, list[str]] = {}
             projected_rep_meas: set[str] = set()
+
+            def _is_hidden_hardcoded(fi: object) -> bool:
+                if not isinstance(fi, dict):
+                    return False
+                if "is_hidden_or_locked_hardcoded" in fi:
+                    return bool(fi["is_hidden_or_locked_hardcoded"])
+                return bool((fi.get("hidden") or fi.get("locked")) and (fi.get("values") or fi.get("condition")))
+
+            def _make_hidden_filter_rec(fi: dict, lvl: str, scope_pg: str, scope_vis: str) -> dict:
+                return {
+                    "level": lvl,
+                    "page": scope_pg,
+                    "visual": scope_vis,
+                    "ref": fi.get("ref") or "",
+                    "condition": fi.get("condition") or "",
+                    "values": list(fi.get("values") or []),
+                    "hidden": bool(fi.get("hidden")),
+                    "locked": bool(fi.get("locked")),
+                }
+
+            def _find_broken_bookmark_refs(bm_fields: list[dict]) -> list[str]:
+                bm_broken_out: list[str] = []
+                for bf in bm_fields or []:
+                    if not isinstance(bf, dict):
+                        continue
+                    ent = (bf.get("entity") or "").strip()
+                    prop = (bf.get("property") or "").strip()
+                    kind = (bf.get("kind") or "column").lower()
+                    if not prop:
+                        continue
+                    ent_l = ent.lower()
+                    prop_l = prop.lower()
+                    if kind == "measure" or (not ent_l and kind != "column" and (prop_l in measure_key_by_low or prop_l in rep_meas_names)):
+                        m_key = (measure_by_qual_low.get((ent_l, prop_l)) if ent_l else None) or measure_key_by_low.get(prop_l)
+                        if m_key or prop_l in rep_meas_names:
+                            continue
+                        b_txt = bf.get("ref") or (f"{ent}[{prop}]" if ent else f"[{prop}]")
+                        if b_txt not in bm_broken_out:
+                            bm_broken_out.append(b_txt)
+                        continue
+                    is_ok = (
+                        (ent_l, prop_l) in col_canon_by_low
+                        or (ent_l, prop_l) in hierarchy_levels_by_low
+                        or (ent_l, prop_l) in level_alias_to_col_low
+                        or (ent_l, prop_l) in measure_by_qual_low
+                        or (ent_l, prop_l) in valid_cols
+                        or (not ent_l and (prop_l in valid_col_names or prop_l in measure_key_by_low or prop_l in rep_meas_names))
+                        or ent_l.startswith(("localdatetable_", "datetabletemplate_"))
+                        or (kind == "hierarchy" and bool(bf.get("level")) and prop_l in auto_date_levels and not ent_l)
+                    )
+                    if not is_ok:
+                        b_txt = bf.get("ref") or (f"{ent}[{prop}]" if ent else prop)
+                        if b_txt not in bm_broken_out:
+                            bm_broken_out.append(b_txt)
+                return bm_broken_out
 
             # Report-level measures can reference both model measures and model columns
             for rm in rep_meas:
@@ -1364,19 +1488,93 @@ def analyze_full_model(
             for rf in _extract_filter_candidates(layout.get("report_filter_fields"), layout.get("report_filters")):
                 _validate_and_record_filter(rf, "Report Filters", "Report Filter")
 
+            report_lvl_hidden_filters: list[dict] = []
+            for rfi in layout.get("report_filter_items") or []:
+                if _is_hidden_hardcoded(rfi):
+                    rec = _make_hidden_filter_rec(rfi, "report", "Report Filters", "Report Filter")
+                    report_lvl_hidden_filters.append(rec)
+                    rep_hidden_filters.append(rec)
+            layout["hidden_hardcoded_filters"] = report_lvl_hidden_filters
+
+            for bm in layout.get("bookmarks") or []:
+                if not isinstance(bm, dict):
+                    continue
+                bm_broken = _find_broken_bookmark_refs(bm.get("referenced_fields") or [])
+                has_bm_hc = bool(bm.get("has_hardcoded_filters"))
+                bm["broken_refs"] = bm_broken
+                bm["is_stale"] = bool(has_bm_hc or bm_broken)
+                if bm["is_stale"]:
+                    bm_disp = str(bm.get("display_name") or bm.get("name") or "Bookmark")
+                    rep_stale_bookmarks.append(
+                        {
+                            "name": str(bm.get("name") or ""),
+                            "display_name": bm_disp,
+                            "has_hardcoded_filters": has_bm_hc,
+                            "broken_refs": bm_broken,
+                            "filter_conditions_count": len(bm.get("filter_conditions") or []),
+                            "active_section": str(bm.get("active_section") or ""),
+                        }
+                    )
+                    stale_bookmark_labels.append(f"{rep_label}: {bm_disp}")
+
             for pg in layout.get("pages", []):
                 pg_name = pg.get("name", "Page")
                 for pf in _extract_filter_candidates(pg.get("filter_fields"), pg.get("filters")):
                     _validate_and_record_filter(pf, pg_name, "Page Filter")
 
+                pg_hidden_filters: list[dict] = []
+                for pfi in pg.get("filter_items") or []:
+                    if _is_hidden_hardcoded(pfi):
+                        rec = _make_hidden_filter_rec(pfi, "page", pg_name, "Page Filter")
+                        pg_hidden_filters.append(rec)
+                        rep_hidden_filters.append(rec)
+
+                pg_data_visuals_count = 0
                 for vis in pg.get("visuals", []):
                     vis_broken: list[str] = []
+                    vis_implicit_cnt = 0
+                    vtype = str(vis.get("type") or "")
+                    is_cv = bool(vis.get("is_custom_visual")) if "is_custom_visual" in vis else is_custom_visual_type(vtype)
+                    vis["is_custom_visual"] = is_cv
+                    if is_cv:
+                        rep_custom_visuals_count += 1
+                        cv_key = vtype.lower()
+                        if cv_key not in custom_vis_map:
+                            custom_vis_map[cv_key] = {
+                                "visual_type": vtype,
+                                "reports": set(),
+                                "visual_count": 0,
+                                "workspaces": set(),
+                            }
+                        custom_vis_map[cv_key]["reports"].add(rep_label)
+                        custom_vis_map[cv_key]["visual_count"] += 1
+                        ws_lbl = str(rep_copy.get("workspace") or model_meta.get("workspace") or "").strip()
+                        if ws_lbl:
+                            custom_vis_map[cv_key]["workspaces"].add(ws_lbl)
+
+                    if not vis.get("decorative") and vtype != "group":
+                        pg_data_visuals_count += 1
+
+                    vis_label = vis.get("title") or vis.get("type_label") or "Visual"
+                    vis_hidden_filters: list[dict] = []
+                    for vfi in vis.get("filter_items") or []:
+                        if _is_hidden_hardcoded(vfi):
+                            rec = _make_hidden_filter_rec(vfi, "visual", pg_name, vis_label)
+                            vis_hidden_filters.append(rec)
+                            pg_hidden_filters.append(rec)
+                            rep_hidden_filters.append(rec)
+                    vis["hidden_hardcoded_filters"] = vis_hidden_filters
+                    vis["hidden_hardcoded_filters_count"] = len(vis_hidden_filters)
+
                     for fld in vis.get("fields", []):
                         ent = (fld.get("entity") or "").strip()
                         prop = (fld.get("property") or "").strip()
                         kind = (fld.get("kind") or "column").lower()
                         if not prop:
                             continue
+                        if bool(fld.get("is_implicit_measure")) or (kind == "column" and bool(fld.get("agg"))):
+                            fld["is_implicit_measure"] = True
+                            vis_implicit_cnt += 1
                         ent_l = ent.lower()
                         prop_l = prop.lower()
 
@@ -1464,11 +1662,21 @@ def analyze_full_model(
                                 vis_broken.append(b_txt)
 
                     for vf in _extract_filter_candidates(vis.get("filter_fields"), vis.get("filters")):
-                        _validate_and_record_filter(vf, pg_name, vis.get("title") or vis.get("type_label") or "Visual", vis_broken_out=vis_broken)
+                        _validate_and_record_filter(vf, pg_name, vis_label, vis_broken_out=vis_broken)
 
+                    vis["implicit_measures_count"] = vis_implicit_cnt
+                    rep_implicit_measures += vis_implicit_cnt
                     vis["broken_refs"] = vis_broken
                     for br in vis_broken:
-                        rep_broken.append({"page": pg_name, "visual": vis.get("title") or vis.get("type_label") or "Visual", "ref": br})
+                        rep_broken.append({"page": pg_name, "visual": vis_label, "ref": br})
+
+                pg["hidden_hardcoded_filters"] = pg_hidden_filters
+                pg["hidden_hardcoded_filters_count"] = len(pg_hidden_filters)
+                pg["data_visuals_count"] = pg_data_visuals_count
+                pg["is_overloaded"] = pg_data_visuals_count > 15
+                if pg["is_overloaded"]:
+                    rep_overloaded_pages += 1
+                    overloaded_pages.append({"report": rep_label, "page": pg_name, "visual_count": pg_data_visuals_count})
 
             # Surface broken unprojected report-level DAX measures too
             for rm_low, rm_errs in broken_rep_meas_map.items():
@@ -1490,12 +1698,45 @@ def analyze_full_model(
             rep_copy["pages_count"] = len(layout.get("pages", []))
             rep_copy["visuals_count"] = sum(len(pg.get("visuals", [])) for pg in layout.get("pages", []))
             rep_copy["report_measures_count"] = len(rep_meas)
+            rep_copy["hidden_hardcoded_filters"] = rep_hidden_filters
+            rep_copy["hidden_hardcoded_filters_count"] = len(rep_hidden_filters)
+            rep_copy["stale_bookmarks"] = rep_stale_bookmarks
+            rep_copy["stale_bookmarks_count"] = len(rep_stale_bookmarks)
+            rep_copy["implicit_measures_count"] = rep_implicit_measures
+            rep_copy["overloaded_pages_count"] = rep_overloaded_pages
+            rep_copy["custom_visuals_count"] = rep_custom_visuals_count
             if rep_broken:
                 total_broken_refs += len(rep_broken)
                 broken_report_names.append(rep_label)
+            if rep_hidden_filters:
+                total_hidden_hardcoded_filters += len(rep_hidden_filters)
+                hidden_filter_report_names.append(rep_label)
+            if rep_stale_bookmarks:
+                total_stale_bookmarks += len(rep_stale_bookmarks)
+                stale_bookmark_report_names.append(rep_label)
+            if rep_implicit_measures > 0:
+                total_implicit_measures += rep_implicit_measures
+                implicit_measure_report_names.append(rep_label)
         else:
             rep_copy.setdefault("broken_refs", [])
+            rep_copy.setdefault("hidden_hardcoded_filters", [])
+            rep_copy.setdefault("hidden_hardcoded_filters_count", 0)
+            rep_copy.setdefault("stale_bookmarks", [])
+            rep_copy.setdefault("stale_bookmarks_count", 0)
+            rep_copy.setdefault("implicit_measures_count", 0)
+            rep_copy.setdefault("overloaded_pages_count", 0)
+            rep_copy.setdefault("custom_visuals_count", 0)
         enriched_reports.append(rep_copy)
+
+    custom_visuals: list[dict] = [
+        {
+            "visual_type": entry["visual_type"],
+            "reports": sorted(entry["reports"]),
+            "visual_count": entry["visual_count"],
+            "workspaces": sorted(w for w in entry["workspaces"] if w),
+        }
+        for _, entry in sorted(custom_vis_map.items(), key=lambda kv: (-kv[1]["visual_count"], kv[0]))
+    ]
 
     # Propagate transitive usage upstream so base measures feeding report KPIs or Field Parameters are recognized as used
     directly_used_measures = set(measure_report_usage.keys()) | intra_model_used_measures
@@ -1598,14 +1839,53 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "bad",
+                "category": "broken_refs",
                 "title": f"{total_broken_refs} broken visual field reference(s) in {len(broken_report_names)} bound report(s)",
                 "detail": f"Reports ({', '.join(broken_report_names[:4])}) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.",
+            }
+        )
+    if total_hidden_hardcoded_filters > 0:
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "hidden_filters",
+                "title": f"{total_hidden_hardcoded_filters} hidden or locked hardcoded filter(s) in {len(hidden_filter_report_names)} bound report(s)",
+                "detail": f"Reports ({', '.join(hidden_filter_report_names[:4])}) apply hidden or locked filters with hardcoded literal values that silently restrict figures for viewers.",
+            }
+        )
+    if total_stale_bookmarks > 0:
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "hidden_filters",
+                "title": f"{total_stale_bookmarks} filter-restoring or stale bookmark(s) in {len(stale_bookmark_report_names)} bound report(s)",
+                "detail": f"Bookmarks ({', '.join(stale_bookmark_labels[:5])}) capture hardcoded filter states or reference missing model fields and can silently override viewer selections.",
+            }
+        )
+    if total_implicit_measures > 0:
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "visual_perf",
+                "title": f"{total_implicit_measures} implicit measure(s) across {len(implicit_measure_report_names)} bound report(s)",
+                "detail": f"Visuals in {', '.join(implicit_measure_report_names[:4])} aggregate raw columns directly instead of referencing explicit DAX measures. Define explicit measures for consistent formatting, Calculation Groups, and Analyze in Excel.",
+            }
+        )
+    if overloaded_pages:
+        ov_sample = ", ".join(f"{op['page']} ({op['visual_count']} visuals)" for op in overloaded_pages[:5])
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "visual_perf",
+                "title": f"{len(overloaded_pages)} overloaded report page(s) exceeding 15 data visuals",
+                "detail": f"Pages with >15 data visuals issue excessive concurrent DAX queries and slow rendering: {ov_sample}.",
             }
         )
     if total_report_measures > 0:
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{total_report_measures} report-level DAX measure(s) defined outside the semantic model",
                 "detail": f"Thin report(s) ({', '.join(shadow_report_names[:4])}) contain local DAX extensions that cannot be shared across other reports.",
             }
@@ -1614,6 +1894,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{unused_measures_count} of {measures_total} DAX measure(s) unused in model & scanned reports",
                 "detail": "Review the 'Unused' filter in Section 4 before removing measures (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).",
             }
@@ -1622,6 +1903,7 @@ def analyze_full_model(
         findings.append(
             {
                 "severity": "warn",
+                "category": "architecture",
                 "title": f"{unused_columns_count} of {columns_total} column(s) unused in model & scanned reports",
                 "detail": "Review the 'Unused' filter in Section 3 before removing columns to reduce VertiPaq memory (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).",
             }
@@ -1698,6 +1980,7 @@ def analyze_full_model(
             findings.append(
                 {
                     "severity": "bad",
+                    "category": "dataflow",
                     "title": f"{len(missing_df_names)} broken reference(s) to deleted or missing upstream Dataflow(s)",
                     "detail": f"Upstream dataflow(s) ({', '.join(missing_df_names)}) no longer exist in their workspace and will fail scheduled refresh.",
                 }
@@ -1717,7 +2000,9 @@ def analyze_full_model(
         "upstream_dataflows": upstream_dataflows,
         "fabric_items": list((fabric_items or {}).values()),
         "has_parsed_layouts": has_parsed_layouts,
-        "workspace_users": model_meta.get("workspace_users") or [],
+        "workspace_users": workspace_users,
+        "rls_bypass_principals": rls_bypass_principals,
+        "custom_visuals": custom_visuals,
         "permissions": perms,
         "stats": {
             "tables": len(data_tables),
@@ -1732,6 +2017,12 @@ def analyze_full_model(
             "unused_measures": unused_measures_count,
             "report_measures": total_report_measures,
             "broken_report_refs": total_broken_refs,
+            "rls_bypass_count": len(rls_bypass_principals),
+            "hidden_hardcoded_filters": total_hidden_hardcoded_filters,
+            "stale_bookmarks": total_stale_bookmarks,
+            "implicit_measures": total_implicit_measures,
+            "overloaded_pages": len(overloaded_pages),
+            "custom_visuals": len(custom_visuals),
             "calc_columns": calc_cols_total,
             "relationships": len(parsed["relationships"]),
             "bidirectional_relationships": len(bi_rels),

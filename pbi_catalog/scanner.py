@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -19,12 +20,14 @@ from .dataflows import (
     referenced_dataflow_ids,
     strip_data_locations,
 )
+from .fabric_notebooks import parse_notebook_content, scan_local_fabric_workspace
 from .report_parser import (
     LAYOUT_VERSION,
     parse_pbip_report_dir,
     parse_pbix_report,
     parse_report_definition_files,
 )
+from .security import safe_filename
 from .store import (
     CatalogStore,
     add_scope_extra,
@@ -32,6 +35,255 @@ from .store import (
     set_scan_scope,
     utc_now_iso,
 )
+
+
+def _pbix_or_xlsx_to_tmdl_files(path: Path) -> dict[str, str]:
+    """Convert a `.pbix` or `.xlsx` file (via PBIXRay / excel_extractor) into a TMDL parts dict."""
+    import sys as _sys
+
+    p = Path(path).resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"File not found: {p}")
+
+    root_dir = str(Path(__file__).resolve().parent.parent)
+    if root_dir not in _sys.path:
+        _sys.path.insert(0, root_dir)
+
+    is_excel = p.suffix.lower() == ".xlsx"
+    from pbixray import PBIXRay  # type: ignore
+
+    model = None
+    try:
+        model = PBIXRay(str(p))
+    except Exception as exc:
+        if not is_excel:
+            raise ValueError(f"Could not read PBIX data model from '{p.name}': {exc}") from exc
+
+    pq_override = None
+    mashup_fallback_df = None
+    if is_excel:
+        import excel_extractor  # type: ignore
+
+        pq_override = excel_extractor.extract_excel_power_query(str(p))
+    elif model is not None:
+        raw_pq = getattr(model, "power_query", None)
+        if raw_pq is None or getattr(raw_pq, "empty", True):
+            import excel_extractor  # type: ignore
+
+            mashup_fallback_df = excel_extractor.extract_pbix_datamashup_power_query(str(p))
+
+    def _q(name: str) -> str:
+        escaped = str(name).replace("'", "''")
+        return f"'{escaped}'"
+
+    def _fenced(code_text: str, tabs: int) -> str:
+        pad = "\t" * tabs
+        body_lines = [f"{pad}{ln}" for ln in str(code_text or "").splitlines()]
+        return "```\n" + "\n".join(body_lines) + f"\n{pad}```"
+
+    def _clean_str(val: object) -> str:
+        if val is None:
+            return ""
+        s = str(val).strip()
+        return "" if s.lower() == "nan" else s
+
+    dtype_map = {
+        "int64": "int64",
+        "Int64": "int64",
+        "float64": "double",
+        "Float64": "double",
+        "bool": "boolean",
+        "boolean": "boolean",
+        "datetime64[ns]": "dateTime",
+        "decimal": "decimal",
+        "string": "string",
+        "object": "string",
+    }
+
+    all_tables: list[str] = []
+    seen_tables: set[str] = set()
+
+    def _add_tbl(tname: str) -> None:
+        t = _clean_str(tname)
+        if t and t not in seen_tables:
+            seen_tables.add(t)
+            all_tables.append(t)
+
+    if model is not None and getattr(model, "tables", None) is not None:
+        for t in model.tables:
+            _add_tbl(str(t))
+
+    pq_df = pq_override if pq_override is not None else (getattr(model, "power_query", None) if model is not None else None)
+    dax_tables_df = getattr(model, "dax_tables", None) if model is not None else None
+    schema_df = getattr(model, "schema", None) if model is not None else None
+    measures_df = getattr(model, "dax_measures", None) if model is not None else None
+    calc_cols_df = getattr(model, "dax_columns", None) if model is not None else None
+    rels_df = getattr(model, "relationships", None) if model is not None else None
+    params_df = getattr(model, "m_parameters", None) if model is not None else None
+
+    for df in (pq_df, dax_tables_df, schema_df, measures_df, calc_cols_df):
+        if df is not None and not getattr(df, "empty", True) and "TableName" in df.columns:
+            for t in df["TableName"].dropna().astype(str).tolist():
+                _add_tbl(t)
+
+    pq_by_tbl: dict[str, list[str]] = {}
+    extra_expressions: list[tuple[str, str]] = []
+    if pq_df is not None and not getattr(pq_df, "empty", True) and "TableName" in pq_df.columns:
+        for _, row in pq_df.iterrows():
+            t = _clean_str(row.get("TableName"))
+            expr = _clean_str(row.get("Expression"))
+            if t and expr:
+                pq_by_tbl.setdefault(t, []).append(expr)
+    elif mashup_fallback_df is not None and not getattr(mashup_fallback_df, "empty", True):
+        lower_to_tbl = {t.lower(): t for t in all_tables}
+        for _, row in mashup_fallback_df.iterrows():
+            qname = _clean_str(row.get("TableName"))
+            expr = _clean_str(row.get("Expression"))
+            if not qname or not expr:
+                continue
+            matched_tbl = lower_to_tbl.get(qname.lower())
+            if matched_tbl:
+                pq_by_tbl.setdefault(matched_tbl, []).append(expr)
+            else:
+                extra_expressions.append((qname, expr))
+
+    dax_tbl_by_name: dict[str, str] = {}
+    if dax_tables_df is not None and not getattr(dax_tables_df, "empty", True) and "TableName" in dax_tables_df.columns:
+        for _, row in dax_tables_df.iterrows():
+            t = _clean_str(row.get("TableName"))
+            expr = _clean_str(row.get("Expression"))
+            if t and expr:
+                dax_tbl_by_name[t] = expr
+
+    calc_col_map: dict[tuple[str, str], str] = {}
+    if calc_cols_df is not None and not getattr(calc_cols_df, "empty", True):
+        for _, row in calc_cols_df.iterrows():
+            t = _clean_str(row.get("TableName"))
+            c = _clean_str(row.get("ColumnName", row.get("Name")))
+            expr = _clean_str(row.get("Expression"))
+            if t and c and expr:
+                calc_col_map[(t, c)] = expr
+
+    cols_by_tbl: dict[str, list[tuple[str, str]]] = {}
+    seen_cols: set[tuple[str, str]] = set()
+    if schema_df is not None and not getattr(schema_df, "empty", True):
+        for _, row in schema_df.iterrows():
+            t = _clean_str(row.get("TableName"))
+            c = _clean_str(row.get("ColumnName"))
+            dt_raw = _clean_str(row.get("PandasDataType", row.get("DataType", "string")))
+            if t and c and (t, c) not in seen_cols:
+                seen_cols.add((t, c))
+                cols_by_tbl.setdefault(t, []).append((c, dtype_map.get(dt_raw, "string")))
+    for (t, c) in calc_col_map:
+        if (t, c) not in seen_cols:
+            seen_cols.add((t, c))
+            cols_by_tbl.setdefault(t, []).append((c, "string"))
+
+    meas_by_tbl: dict[str, list[dict]] = {}
+    if measures_df is not None and not getattr(measures_df, "empty", True):
+        for _, row in measures_df.iterrows():
+            t = _clean_str(row.get("TableName"))
+            mname = _clean_str(row.get("Name"))
+            if not t or not mname:
+                continue
+            meas_by_tbl.setdefault(t, []).append(
+                {
+                    "name": mname,
+                    "expr": _clean_str(row.get("Expression")),
+                    "folder": _clean_str(row.get("DisplayFolder")),
+                    "format": _clean_str(row.get("FormatString")),
+                    "desc": _clean_str(row.get("Description")),
+                }
+            )
+
+    files_dict: dict[str, str] = {"definition/model.tmdl": "model Model\n\tculture: en-US\n"}
+
+    expr_lines: list[str] = []
+    seen_expr_names: set[str] = set()
+    if params_df is not None and not getattr(params_df, "empty", True):
+        for _, row in params_df.iterrows():
+            pname = _clean_str(row.get("ParameterName", row.get("Name")))
+            pexpr = _clean_str(row.get("Expression"))
+            pdesc = _clean_str(row.get("Description"))
+            if not pname or not pexpr or pname.lower() in seen_expr_names:
+                continue
+            seen_expr_names.add(pname.lower())
+            if pdesc:
+                for dln in pdesc.splitlines():
+                    expr_lines.append(f"/// {dln}")
+            expr_lines.append(f"expression {_q(pname)} = {_fenced(pexpr, 2)}")
+            expr_lines.append("")
+    for qname, qexpr in extra_expressions:
+        if qname.lower() in seen_expr_names:
+            continue
+        seen_expr_names.add(qname.lower())
+        expr_lines.append(f"expression {_q(qname)} = {_fenced(qexpr, 2)}")
+        expr_lines.append("")
+    if expr_lines:
+        files_dict["definition/expressions.tmdl"] = "\n".join(expr_lines)
+
+    if rels_df is not None and not getattr(rels_df, "empty", True):
+        rel_lines: list[str] = []
+        for idx, (_, row) in enumerate(rels_df.iterrows(), 1):
+            ft = _clean_str(row.get("FromTableName", row.get("FromTable")))
+            fc = _clean_str(row.get("FromColumnName", row.get("FromColumn")))
+            tt = _clean_str(row.get("ToTableName", row.get("ToTable")))
+            tc = _clean_str(row.get("ToColumnName", row.get("ToColumn")))
+            if not (ft and fc and tt and tc):
+                continue
+            card_raw = _clean_str(row.get("Cardinality", "M:1")).upper()
+            fcard = "one" if card_raw.startswith("1:") else "many"
+            tcard = "many" if card_raw.endswith(":M") else "one"
+            cf_raw = _clean_str(row.get("CrossFilteringBehavior", "Single")).lower()
+            cf_val = "bothDirections" if cf_raw in ("2", "both", "bothdirections") else "oneDirection"
+            act_raw = row.get("IsActive", True)
+            is_active = str(act_raw).strip().lower() not in ("0", "false")
+            rel_lines.append(f"relationship rel_{idx}")
+            rel_lines.append(f"\tfromColumn: {_q(ft)}.{_q(fc)}")
+            rel_lines.append(f"\ttoColumn: {_q(tt)}.{_q(tc)}")
+            rel_lines.append(f"\tfromCardinality: {fcard}")
+            rel_lines.append(f"\ttoCardinality: {tcard}")
+            rel_lines.append(f"\tcrossFilteringBehavior: {cf_val}")
+            if not is_active:
+                rel_lines.append("\tisActive: false")
+            rel_lines.append("")
+        if rel_lines:
+            files_dict["definition/relationships.tmdl"] = "\n".join(rel_lines)
+
+    for idx, tname in enumerate(all_tables, 1):
+        safe_file = re.sub(r"[^A-Za-z0-9._-]+", "_", tname).strip("_") or f"table_{idx}"
+        tlines = [f"table {_q(tname)}"]
+        for m in meas_by_tbl.get(tname, []):
+            if m["desc"]:
+                for dln in m["desc"].splitlines():
+                    tlines.append(f"\t/// {dln}")
+            tlines.append(f"\tmeasure {_q(m['name'])} = {_fenced(m['expr'], 3)}")
+            if m["format"]:
+                tlines.append(f"\t\tformatString: {m['format']}")
+            if m["folder"]:
+                tlines.append(f"\t\tdisplayFolder: {m['folder']}")
+        for cname, cdtype in cols_by_tbl.get(tname, []):
+            cexpr = calc_col_map.get((tname, cname), "")
+            if cexpr:
+                tlines.append(f"\tcolumn {_q(cname)} = {_fenced(cexpr, 3)}")
+                tlines.append(f"\t\tdataType: {cdtype}")
+            else:
+                tlines.append(f"\tcolumn {_q(cname)}")
+                tlines.append(f"\t\tdataType: {cdtype}")
+                tlines.append(f"\t\tsourceColumn: {cname}")
+        if tname in dax_tbl_by_name:
+            tlines.append(f"\tpartition {_q(tname)} = calculated")
+            tlines.append("\t\tmode: import")
+            tlines.append(f"\t\tsource = {_fenced(dax_tbl_by_name[tname], 3)}")
+        else:
+            for p_i, m_expr in enumerate(pq_by_tbl.get(tname, []), 1):
+                pname = tname if p_i == 1 else f"{tname}_{p_i}"
+                tlines.append(f"\tpartition {_q(pname)} = m")
+                tlines.append("\t\tmode: import")
+                tlines.append(f"\t\tsource = {_fenced(m_expr, 3)}")
+        files_dict[f"definition/tables/{idx:03d}_{safe_file}.tmdl"] = "\n".join(tlines) + "\n"
+
+    return files_dict
 
 
 class WorkspaceScanner:
@@ -323,6 +575,7 @@ class WorkspaceScanner:
         refresh: bool = False,
         include_access: bool = True,
         limit: int = 0,
+        pro_export_fallback: bool = False,
     ) -> dict:
         """Step 2: Fetch full TMDL definitions in parallel, plus refresh history and access lists."""
         state = self.store.load()
@@ -359,15 +612,72 @@ class WorkspaceScanner:
                 except Exception:
                     ws_users_cache[ws_id] = []
 
-        def _fetch_one_model(m_item: dict) -> tuple[dict, str | None, dict | None, list[dict] | None]:
+        reports_snapshot = [dict(r) for r in (state.get("reports") or {}).values()]
+
+        def _find_linked_report(ds_id: str, ws_id: str) -> dict | None:
+            cands = [
+                r
+                for r in reports_snapshot
+                if r.get("dataset_id") == ds_id
+                and (r.get("report_type") or "PowerBIReport") == "PowerBIReport"
+                and r.get("workspace_id")
+                and r.get("workspace_id") != "local-workspace"
+            ]
+            if not cands:
+                return None
+            same_ws = [r for r in cands if r.get("workspace_id") == ws_id]
+            return same_ws[0] if same_ws else cands[0]
+
+        def _fetch_one_model(
+            m_item: dict,
+        ) -> tuple[dict, str | None, str, str, tuple[str, dict] | None, dict | None, list[dict] | None]:
             w_id = m_item["workspace_id"]
             d_id = m_item["id"]
             err_msg: str | None = None
+            def_source = "fabric_tmdl"
+            fb_note = ""
+            rep_layout_update: tuple[str, dict] | None = None
             try:
                 files = self.client.get_model_tmdl_files(w_id, d_id)
                 self.store.write_tmdl_bundle(m_item["name"], d_id, files)
             except Exception as exc:
                 err_msg = str(exc)
+                if pro_export_fallback:
+                    linked_rep = _find_linked_report(d_id, w_id)
+                    if linked_rep is None:
+                        fb_note = (
+                            f"PBIX export fallback skipped for '{m_item['name']}': no linked PowerBIReport found "
+                            "(requires a report bound to this dataset with 'Download reports' enabled)."
+                        )
+                    else:
+                        rep_id = linked_rep["id"]
+                        rep_ws_id = linked_rep["workspace_id"]
+                        try:
+                            with tempfile.TemporaryDirectory(prefix="pbidoc_pro_export_") as tmpdir:
+                                tmp_pbix = Path(tmpdir) / f"{safe_filename(m_item['name'])}.pbix"
+                                self.client.export_report_pbix(rep_ws_id, rep_id, tmp_pbix)
+                                files = _pbix_or_xlsx_to_tmdl_files(tmp_pbix)
+                                self.store.write_tmdl_bundle(m_item["name"], d_id, files)
+                                try:
+                                    layout = parse_pbix_report(tmp_pbix)
+                                    if layout.get("pages") or layout.get("report_measures"):
+                                        layout["report_id"] = rep_id
+                                        layout["dataset_id"] = d_id
+                                        self.store.write_report_layout(rep_id, layout)
+                                        rep_layout_update = (rep_id, layout)
+                                except Exception:
+                                    pass
+                            err_msg = None
+                            def_source = "pro_pbix_export"
+                            fb_note = (
+                                f"Extracted '{m_item['name']}' via opt-in Pro .pbix export fallback "
+                                f"(report '{linked_rep.get('name', rep_id)}'; temporary file deleted)."
+                            )
+                        except Exception as fb_exc:
+                            fb_note = (
+                                f"PBIX export fallback failed for '{m_item['name']}': {fb_exc} "
+                                "(Check incremental refresh, DirectQuery-only model, >1GB size, or tenant 'Download reports' setting)."
+                            )
 
             last_ref: dict | None = None
             perms: list[dict] | None = None
@@ -387,19 +697,36 @@ class WorkspaceScanner:
                     perms = self.client.pbi_get_list(f"groups/{w_id}/datasets/{d_id}/users")
                 except Exception:
                     pass
-            return m_item, err_msg, last_ref, perms
+            return m_item, err_msg, def_source, fb_note, rep_layout_update, last_ref, perms
 
         pool = ThreadPoolExecutor(max_workers=max(1, self.definition_workers))
         last_save = time.monotonic()
         try:
             futs = [pool.submit(_fetch_one_model, m) for m in models]
             for done_idx, fut in enumerate(as_completed(futs), 1):
-                m, err_txt, last_ref, perms = fut.result()
+                m, err_txt, def_source, fb_note, rep_layout_update, last_ref, perms = fut.result()
                 ws_id = m["workspace_id"]
                 self.log(f"  [{done_idx}/{total_models}] {m['workspace']} / {m['name']}")
+                if fb_note:
+                    self.log(f"    {fb_note}")
                 if err_txt is None:
                     m["definition_status"] = "ok"
+                    m["definition_source"] = def_source
                     m["definition_read_at"] = utc_now_iso()
+                    if rep_layout_update is not None:
+                        rep_id, layout = rep_layout_update
+                        rep = state.get("reports", {}).get(rep_id)
+                        if rep is not None:
+                            p_cnt = len(layout.get("pages", []))
+                            v_cnt = sum(len(pg.get("visuals", [])) for pg in layout.get("pages", []))
+                            rm_cnt = len(layout.get("report_measures", []))
+                            rep["layout_status"] = "ok" if (p_cnt or rm_cnt) else "empty"
+                            rep["measures_status"] = "ok"
+                            rep["layout_version"] = LAYOUT_VERSION
+                            rep["definition_format"] = layout.get("format", "PBIX")
+                            rep["pages_count"] = rep["page_count"] = p_cnt
+                            rep["visuals_count"] = rep["visual_count"] = v_cnt
+                            rep["report_measures_count"] = rep["report_measure_count"] = rm_cnt
                 else:
                     low_err = err_txt.lower()
                     if any(tok in low_err for tok in ("403", "401", "forbidden", "insufficientprivileges", "unauthorized")):
@@ -771,6 +1098,153 @@ class WorkspaceScanner:
         self.store.save(state)
         return state
 
+    def scan_fabric_notebooks_and_tables(
+        self,
+        workspace_filter: str = "",
+        workspace_ids: list[str] | None = None,
+        refresh: bool = False,
+        limit: int = 0,
+    ) -> dict:
+        """Step 5 (Fabric): Fetch Notebook PySpark/SQL definitions and Lakehouse Delta tables (no-op on pure PBI)."""
+        state = self.store.load()
+        state.setdefault("fabric_notebooks", {})
+        state.setdefault("lakehouse_tables", {})
+
+        items = [
+            it
+            for it in (state.get("fabric_items") or {}).values()
+            if it.get("type") in ("Notebook", "Lakehouse") and it.get("workspace_id") not in ("", "local-workspace")
+        ]
+        if workspace_ids:
+            ws_set = set(workspace_ids)
+            items = [it for it in items if it.get("workspace_id") in ws_set]
+        elif workspace_filter:
+            needle = workspace_filter.lower()
+            items = [it for it in items if needle in (it.get("workspace") or "").lower()]
+
+        if not items:
+            self._emit(phase="fabric", done=0, total=0, item="No Fabric notebooks or lakehouses in selection")
+            return state
+
+        lakehouses = [it for it in items if it.get("type") == "Lakehouse"]
+        notebooks = [it for it in items if it.get("type") == "Notebook"]
+        if limit > 0:
+            lakehouses = lakehouses[:limit]
+            notebooks = notebooks[:limit]
+
+        # Lookup table to map lakehouse display names -> IDs for inferred notebook refs
+        lh_by_name: dict[str, dict] = {
+            (it.get("name") or "").strip().lower(): it
+            for it in (state.get("fabric_items") or {}).values()
+            if it.get("type") in ("Lakehouse", "Warehouse") and it.get("name")
+        }
+
+        total_steps = len(lakehouses) + len(notebooks)
+        done_steps = 0
+        self.log(f"Scanning Fabric Lakehouse tables ({len(lakehouses)}) and Notebooks ({len(notebooks)})...")
+        self._emit(phase="fabric", done=0, total=max(1, total_steps), item="Scanning Fabric Lakehouses & Notebooks...")
+
+        tables_found = 0
+        for lh in lakehouses:
+            lh_id = lh["id"]
+            lh_name = lh.get("name", "")
+            ws_id = lh.get("workspace_id", "")
+            ws_name = lh.get("workspace", "")
+            try:
+                raw_tables = self.client.get_fabric_lakehouse_tables(ws_id, lh_id)
+                for tbl in raw_tables:
+                    tbl_name = str(tbl.get("name") or tbl.get("tableName") or "").strip()
+                    if not tbl_name:
+                        continue
+                    tbl_schema = str(tbl.get("schema") or tbl.get("schemaName") or "").strip()
+                    tbl_key = f"{lh_id}:{tbl_name.lower()}"
+                    state["lakehouse_tables"][tbl_key] = {
+                        "id": tbl_key,
+                        "name": tbl_name,
+                        "schema": tbl_schema,
+                        "lakehouse_id": lh_id,
+                        "lakehouse_name": lh_name,
+                        "workspace_id": ws_id,
+                        "workspace": ws_name,
+                        "item_type": "Lakehouse",
+                        "format": str(tbl.get("format") or "Delta"),
+                        "location": str(tbl.get("location") or ""),
+                    }
+                    tables_found += 1
+            except Exception:
+                pass
+            done_steps += 1
+            self._emit(phase="fabric", done=done_steps, total=total_steps, item=lh_name)
+
+        nbs_parsed = 0
+        for nb in notebooks:
+            nb_id = nb["id"]
+            nb_name = nb.get("name", "")
+            ws_id = nb.get("workspace_id", "")
+            ws_name = nb.get("workspace", "")
+            prev_nb = state["fabric_notebooks"].get(nb_id) or {}
+            if not refresh and prev_nb.get("definition_status") == "ok":
+                done_steps += 1
+                self._emit(phase="fabric", done=done_steps, total=total_steps, item=nb_name)
+                continue
+            try:
+                parts = self.client.get_fabric_notebook_definition(ws_id, nb_id)
+                if parts:
+                    self.store.write_notebook_definition(nb_id, parts)
+                    parsed = parse_notebook_content(parts, notebook_name=nb_name)
+                    state["fabric_notebooks"][nb_id] = {
+                        "id": nb_id,
+                        "name": parsed.get("name") or nb_name,
+                        "workspace_id": ws_id,
+                        "workspace": ws_name,
+                        "language": parsed.get("language", "pyspark"),
+                        "default_lakehouse": parsed.get("default_lakehouse", ""),
+                        "default_lakehouse_id": parsed.get("default_lakehouse_id", ""),
+                        "known_lakehouses": parsed.get("known_lakehouses", []),
+                        "cell_count": parsed.get("cell_count", 0),
+                        "reads": parsed.get("reads", []),
+                        "writes": parsed.get("writes", []),
+                        "sql_statements": parsed.get("sql_statements", []),
+                        "code_preview": parsed.get("code_preview", ""),
+                        "definition_status": "ok",
+                        "definition_read_at": utc_now_iso(),
+                    }
+                    nbs_parsed += 1
+                    # Register any inferred Lakehouse tables referenced by notebook reads/writes
+                    for ref in list(parsed.get("reads") or []) + list(parsed.get("writes") or []):
+                        tname = (ref.get("table") or "").strip()
+                        if not tname or tname.lower().startswith("files/"):
+                            continue
+                        ref_lh_name = (ref.get("lakehouse") or parsed.get("default_lakehouse") or "").strip()
+                        matched_lh = lh_by_name.get(ref_lh_name.lower()) if ref_lh_name else None
+                        ref_lh_id = (
+                            (matched_lh.get("id") if matched_lh else "")
+                            or (parsed.get("default_lakehouse_id") if ref_lh_name.lower() == (parsed.get("default_lakehouse") or "").lower() else "")
+                            or (ref_lh_name.lower() if ref_lh_name else "default")
+                        )
+                        tbl_key = f"{ref_lh_id}:{tname.lower()}"
+                        if tbl_key not in state["lakehouse_tables"]:
+                            state["lakehouse_tables"][tbl_key] = {
+                                "id": tbl_key,
+                                "name": tname,
+                                "schema": (ref.get("schema") or "").strip(),
+                                "lakehouse_id": ref_lh_id,
+                                "lakehouse_name": ref_lh_name or (matched_lh.get("name", "") if matched_lh else ""),
+                                "workspace_id": (matched_lh.get("workspace_id") if matched_lh else ws_id) or ws_id,
+                                "workspace": (matched_lh.get("workspace") if matched_lh else ws_name) or ws_name,
+                                "item_type": (matched_lh.get("type") if matched_lh else "Lakehouse") or "Lakehouse",
+                                "format": "Delta",
+                                "location": "",
+                            }
+            except Exception as exc:
+                self.log(f"    Skipped Fabric notebook '{nb_name}': {str(exc)[:140]}")
+            done_steps += 1
+            self._emit(phase="fabric", done=done_steps, total=total_steps, item=nb_name)
+
+        self.log(f"Fabric scan complete: {tables_found} Lakehouse table(s), {nbs_parsed} notebook(s) parsed.")
+        self.store.save(state)
+        return state
+
     @staticmethod
     def register_local_tmdl(store: CatalogStore, path: str, workspace_name: str = "Local Projects") -> dict:
         """Import a local `.pbip` or `.SemanticModel` directory directly into the catalog store."""
@@ -846,249 +1320,12 @@ class WorkspaceScanner:
     @staticmethod
     def register_local_pbix_or_xlsx(store: CatalogStore, path: str, workspace_name: str = "Local Projects") -> dict:
         """Convert a local `.pbix` or `.xlsx` file (via PBIXRay / excel_extractor) into a catalog TMDL bundle."""
-        import sys as _sys
-
         p = Path(path).resolve()
         if not p.is_file():
             raise FileNotFoundError(f"File not found: {p}")
 
-        root_dir = str(Path(__file__).resolve().parent.parent)
-        if root_dir not in _sys.path:
-            _sys.path.insert(0, root_dir)
-
         is_excel = p.suffix.lower() == ".xlsx"
-        from pbixray import PBIXRay  # type: ignore
-
-        model = None
-        try:
-            model = PBIXRay(str(p))
-        except Exception as exc:
-            if not is_excel:
-                raise ValueError(f"Could not read PBIX data model from '{p.name}': {exc}") from exc
-
-        pq_override = None
-        mashup_fallback_df = None
-        if is_excel:
-            import excel_extractor  # type: ignore
-
-            pq_override = excel_extractor.extract_excel_power_query(str(p))
-        elif model is not None:
-            raw_pq = getattr(model, "power_query", None)
-            if raw_pq is None or getattr(raw_pq, "empty", True):
-                import excel_extractor  # type: ignore
-
-                mashup_fallback_df = excel_extractor.extract_pbix_datamashup_power_query(str(p))
-
-        def _q(name: str) -> str:
-            escaped = str(name).replace("'", "''")
-            return f"'{escaped}'"
-
-        def _fenced(code_text: str, tabs: int) -> str:
-            pad = "\t" * tabs
-            body_lines = [f"{pad}{ln}" for ln in str(code_text or "").splitlines()]
-            return "```\n" + "\n".join(body_lines) + f"\n{pad}```"
-
-        def _clean_str(val: object) -> str:
-            if val is None:
-                return ""
-            s = str(val).strip()
-            return "" if s.lower() == "nan" else s
-
-        dtype_map = {
-            "int64": "int64",
-            "Int64": "int64",
-            "float64": "double",
-            "Float64": "double",
-            "bool": "boolean",
-            "boolean": "boolean",
-            "datetime64[ns]": "dateTime",
-            "decimal": "decimal",
-            "string": "string",
-            "object": "string",
-        }
-
-        all_tables: list[str] = []
-        seen_tables: set[str] = set()
-
-        def _add_tbl(tname: str) -> None:
-            t = _clean_str(tname)
-            if t and t not in seen_tables:
-                seen_tables.add(t)
-                all_tables.append(t)
-
-        if model is not None and getattr(model, "tables", None) is not None:
-            for t in model.tables:
-                _add_tbl(str(t))
-
-        pq_df = pq_override if pq_override is not None else (getattr(model, "power_query", None) if model is not None else None)
-        dax_tables_df = getattr(model, "dax_tables", None) if model is not None else None
-        schema_df = getattr(model, "schema", None) if model is not None else None
-        measures_df = getattr(model, "dax_measures", None) if model is not None else None
-        calc_cols_df = getattr(model, "dax_columns", None) if model is not None else None
-        rels_df = getattr(model, "relationships", None) if model is not None else None
-        params_df = getattr(model, "m_parameters", None) if model is not None else None
-
-        for df in (pq_df, dax_tables_df, schema_df, measures_df, calc_cols_df):
-            if df is not None and not getattr(df, "empty", True) and "TableName" in df.columns:
-                for t in df["TableName"].dropna().astype(str).tolist():
-                    _add_tbl(t)
-
-        pq_by_tbl: dict[str, list[str]] = {}
-        extra_expressions: list[tuple[str, str]] = []
-        if pq_df is not None and not getattr(pq_df, "empty", True) and "TableName" in pq_df.columns:
-            for _, row in pq_df.iterrows():
-                t = _clean_str(row.get("TableName"))
-                expr = _clean_str(row.get("Expression"))
-                if t and expr:
-                    pq_by_tbl.setdefault(t, []).append(expr)
-        elif mashup_fallback_df is not None and not getattr(mashup_fallback_df, "empty", True):
-            lower_to_tbl = {t.lower(): t for t in all_tables}
-            for _, row in mashup_fallback_df.iterrows():
-                qname = _clean_str(row.get("TableName"))
-                expr = _clean_str(row.get("Expression"))
-                if not qname or not expr:
-                    continue
-                matched_tbl = lower_to_tbl.get(qname.lower())
-                if matched_tbl:
-                    pq_by_tbl.setdefault(matched_tbl, []).append(expr)
-                else:
-                    extra_expressions.append((qname, expr))
-
-        dax_tbl_by_name: dict[str, str] = {}
-        if dax_tables_df is not None and not getattr(dax_tables_df, "empty", True) and "TableName" in dax_tables_df.columns:
-            for _, row in dax_tables_df.iterrows():
-                t = _clean_str(row.get("TableName"))
-                expr = _clean_str(row.get("Expression"))
-                if t and expr:
-                    dax_tbl_by_name[t] = expr
-
-        calc_col_map: dict[tuple[str, str], str] = {}
-        if calc_cols_df is not None and not getattr(calc_cols_df, "empty", True):
-            for _, row in calc_cols_df.iterrows():
-                t = _clean_str(row.get("TableName"))
-                c = _clean_str(row.get("ColumnName", row.get("Name")))
-                expr = _clean_str(row.get("Expression"))
-                if t and c and expr:
-                    calc_col_map[(t, c)] = expr
-
-        cols_by_tbl: dict[str, list[tuple[str, str]]] = {}
-        seen_cols: set[tuple[str, str]] = set()
-        if schema_df is not None and not getattr(schema_df, "empty", True):
-            for _, row in schema_df.iterrows():
-                t = _clean_str(row.get("TableName"))
-                c = _clean_str(row.get("ColumnName"))
-                dt_raw = _clean_str(row.get("PandasDataType", row.get("DataType", "string")))
-                if t and c and (t, c) not in seen_cols:
-                    seen_cols.add((t, c))
-                    cols_by_tbl.setdefault(t, []).append((c, dtype_map.get(dt_raw, "string")))
-        for (t, c) in calc_col_map:
-            if (t, c) not in seen_cols:
-                seen_cols.add((t, c))
-                cols_by_tbl.setdefault(t, []).append((c, "string"))
-
-        meas_by_tbl: dict[str, list[dict]] = {}
-        if measures_df is not None and not getattr(measures_df, "empty", True):
-            for _, row in measures_df.iterrows():
-                t = _clean_str(row.get("TableName"))
-                mname = _clean_str(row.get("Name"))
-                if not t or not mname:
-                    continue
-                meas_by_tbl.setdefault(t, []).append(
-                    {
-                        "name": mname,
-                        "expr": _clean_str(row.get("Expression")),
-                        "folder": _clean_str(row.get("DisplayFolder")),
-                        "format": _clean_str(row.get("FormatString")),
-                        "desc": _clean_str(row.get("Description")),
-                    }
-                )
-
-        files_dict: dict[str, str] = {"definition/model.tmdl": "model Model\n\tculture: en-US\n"}
-
-        expr_lines: list[str] = []
-        seen_expr_names: set[str] = set()
-        if params_df is not None and not getattr(params_df, "empty", True):
-            for _, row in params_df.iterrows():
-                pname = _clean_str(row.get("ParameterName", row.get("Name")))
-                pexpr = _clean_str(row.get("Expression"))
-                pdesc = _clean_str(row.get("Description"))
-                if not pname or not pexpr or pname.lower() in seen_expr_names:
-                    continue
-                seen_expr_names.add(pname.lower())
-                if pdesc:
-                    for dln in pdesc.splitlines():
-                        expr_lines.append(f"/// {dln}")
-                expr_lines.append(f"expression {_q(pname)} = {_fenced(pexpr, 2)}")
-                expr_lines.append("")
-        for qname, qexpr in extra_expressions:
-            if qname.lower() in seen_expr_names:
-                continue
-            seen_expr_names.add(qname.lower())
-            expr_lines.append(f"expression {_q(qname)} = {_fenced(qexpr, 2)}")
-            expr_lines.append("")
-        if expr_lines:
-            files_dict["definition/expressions.tmdl"] = "\n".join(expr_lines)
-
-        if rels_df is not None and not getattr(rels_df, "empty", True):
-            rel_lines: list[str] = []
-            for idx, (_, row) in enumerate(rels_df.iterrows(), 1):
-                ft = _clean_str(row.get("FromTableName", row.get("FromTable")))
-                fc = _clean_str(row.get("FromColumnName", row.get("FromColumn")))
-                tt = _clean_str(row.get("ToTableName", row.get("ToTable")))
-                tc = _clean_str(row.get("ToColumnName", row.get("ToColumn")))
-                if not (ft and fc and tt and tc):
-                    continue
-                card_raw = _clean_str(row.get("Cardinality", "M:1")).upper()
-                fcard = "one" if card_raw.startswith("1:") else "many"
-                tcard = "many" if card_raw.endswith(":M") else "one"
-                cf_raw = _clean_str(row.get("CrossFilteringBehavior", "Single")).lower()
-                cf_val = "bothDirections" if cf_raw in ("2", "both", "bothdirections") else "oneDirection"
-                act_raw = row.get("IsActive", True)
-                is_active = str(act_raw).strip().lower() not in ("0", "false")
-                rel_lines.append(f"relationship rel_{idx}")
-                rel_lines.append(f"\tfromColumn: {_q(ft)}.{_q(fc)}")
-                rel_lines.append(f"\ttoColumn: {_q(tt)}.{_q(tc)}")
-                rel_lines.append(f"\tfromCardinality: {fcard}")
-                rel_lines.append(f"\ttoCardinality: {tcard}")
-                rel_lines.append(f"\tcrossFilteringBehavior: {cf_val}")
-                if not is_active:
-                    rel_lines.append("\tisActive: false")
-                rel_lines.append("")
-            if rel_lines:
-                files_dict["definition/relationships.tmdl"] = "\n".join(rel_lines)
-
-        for idx, tname in enumerate(all_tables, 1):
-            safe_file = re.sub(r"[^A-Za-z0-9._-]+", "_", tname).strip("_") or f"table_{idx}"
-            tlines = [f"table {_q(tname)}"]
-            for m in meas_by_tbl.get(tname, []):
-                if m["desc"]:
-                    for dln in m["desc"].splitlines():
-                        tlines.append(f"\t/// {dln}")
-                tlines.append(f"\tmeasure {_q(m['name'])} = {_fenced(m['expr'], 3)}")
-                if m["format"]:
-                    tlines.append(f"\t\tformatString: {m['format']}")
-                if m["folder"]:
-                    tlines.append(f"\t\tdisplayFolder: {m['folder']}")
-            for cname, cdtype in cols_by_tbl.get(tname, []):
-                cexpr = calc_col_map.get((tname, cname), "")
-                if cexpr:
-                    tlines.append(f"\tcolumn {_q(cname)} = {_fenced(cexpr, 3)}")
-                    tlines.append(f"\t\tdataType: {cdtype}")
-                else:
-                    tlines.append(f"\tcolumn {_q(cname)}")
-                    tlines.append(f"\t\tdataType: {cdtype}")
-                    tlines.append(f"\t\tsourceColumn: {cname}")
-            if tname in dax_tbl_by_name:
-                tlines.append(f"\tpartition {_q(tname)} = calculated")
-                tlines.append("\t\tmode: import")
-                tlines.append(f"\t\tsource = {_fenced(dax_tbl_by_name[tname], 3)}")
-            else:
-                for p_i, m_expr in enumerate(pq_by_tbl.get(tname, []), 1):
-                    pname = tname if p_i == 1 else f"{tname}_{p_i}"
-                    tlines.append(f"\tpartition {_q(pname)} = m")
-                    tlines.append("\t\tmode: import")
-                    tlines.append(f"\t\tsource = {_fenced(m_expr, 3)}")
-            files_dict[f"definition/tables/{idx:03d}_{safe_file}.tmdl"] = "\n".join(tlines) + "\n"
+        files_dict = _pbix_or_xlsx_to_tmdl_files(p)
 
         model_name = p.stem
         h12 = hashlib.sha1(str(p).lower().encode("utf-8")).hexdigest()[:12]
@@ -1149,11 +1386,190 @@ class WorkspaceScanner:
 
     @classmethod
     def register_local_any(cls, store: CatalogStore, path: str, workspace_name: str = "Local Projects") -> dict:
-        """Import any supported local Power BI artifact (.pbip, .SemanticModel folder, .pbix, or .xlsx) into the catalog."""
+        """Import any supported local Power BI or Fabric Git artifact (.pbip, .SemanticModel, .Notebook, .Lakehouse, .Warehouse, .pbix, .xlsx)."""
         p = Path(path).expanduser().resolve()
+        if p.is_dir():
+            fabric_scan = scan_local_fabric_workspace(p)
+            has_fabric = bool(fabric_scan["notebooks"] or fabric_scan["lakehouses"] or fabric_scan["warehouses"])
+            if has_fabric:
+                ws_id = "local-workspace"
+                state = store.load()
+                state.setdefault("fabric_items", {})
+                state.setdefault("fabric_notebooks", {})
+                state.setdefault("lakehouse_tables", {})
+                state["workspaces"][ws_id] = {
+                    "id": ws_id,
+                    "name": workspace_name,
+                    "type": "Local",
+                    "capacity_sku": "Local Disk",
+                    "is_dedicated": False,
+                    "is_read_only": True,
+                    "users": [],
+                    "last_scanned": utc_now_iso(),
+                }
+
+                lh_by_name: dict[str, dict] = {}
+                for lh in fabric_scan["lakehouses"]:
+                    lh_id = lh["id"]
+                    lh_name = lh["name"]
+                    lh_item = {
+                        "id": lh_id,
+                        "name": lh_name,
+                        "type": "Lakehouse",
+                        "description": "",
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                    }
+                    state["fabric_items"][lh_id] = lh_item
+                    lh_by_name[lh_name.lower()] = lh_item
+                    for tbl in lh.get("tables") or []:
+                        tname = (tbl.get("name") or "").strip()
+                        if not tname:
+                            continue
+                        tkey = f"{lh_id}:{tname.lower()}"
+                        state["lakehouse_tables"][tkey] = {
+                            "id": tkey,
+                            "name": tname,
+                            "schema": tbl.get("schema", ""),
+                            "lakehouse_id": lh_id,
+                            "lakehouse_name": lh_name,
+                            "workspace_id": ws_id,
+                            "workspace": workspace_name,
+                            "item_type": "Lakehouse",
+                            "format": tbl.get("format", "Delta"),
+                            "location": tbl.get("location", ""),
+                        }
+
+                for wh in fabric_scan["warehouses"]:
+                    wh_id = wh["id"]
+                    wh_name = wh["name"]
+                    wh_item = {
+                        "id": wh_id,
+                        "name": wh_name,
+                        "type": "Warehouse",
+                        "description": "",
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                    }
+                    state["fabric_items"][wh_id] = wh_item
+                    lh_by_name[wh_name.lower()] = wh_item
+                    for ref in wh.get("tables") or []:
+                        tname = (ref.get("table") or "").strip()
+                        if not tname:
+                            continue
+                        tkey = f"{wh_id}:{tname.lower()}"
+                        state["lakehouse_tables"][tkey] = {
+                            "id": tkey,
+                            "name": tname,
+                            "schema": ref.get("schema", ""),
+                            "lakehouse_id": wh_id,
+                            "lakehouse_name": wh_name,
+                            "workspace_id": ws_id,
+                            "workspace": workspace_name,
+                            "item_type": "Warehouse",
+                            "format": "SQL Table",
+                            "location": "",
+                        }
+                    for vw in wh.get("views") or []:
+                        vref = vw.get("table") or {}
+                        vname = (vref.get("table") or "").strip()
+                        if not vname:
+                            continue
+                        tkey = f"{wh_id}:{vname.lower()}"
+                        state["lakehouse_tables"][tkey] = {
+                            "id": tkey,
+                            "name": vname,
+                            "schema": vref.get("schema", ""),
+                            "lakehouse_id": wh_id,
+                            "lakehouse_name": wh_name,
+                            "workspace_id": ws_id,
+                            "workspace": workspace_name,
+                            "item_type": "Warehouse",
+                            "format": "SQL View",
+                            "location": "",
+                            "upstream_reads": vw.get("reads") or [],
+                            "sql": vw.get("sql") or "",
+                        }
+
+                for nb in fabric_scan["notebooks"]:
+                    nb_id = nb["id"]
+                    nb_name = nb["name"]
+                    parsed = nb.get("parsed") or {}
+                    state["fabric_items"][nb_id] = {
+                        "id": nb_id,
+                        "name": nb_name,
+                        "type": "Notebook",
+                        "description": "",
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                    }
+                    if nb.get("parts"):
+                        store.write_notebook_definition(nb_id, nb["parts"])
+                    state["fabric_notebooks"][nb_id] = {
+                        "id": nb_id,
+                        "name": nb_name,
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                        "language": parsed.get("language", "pyspark"),
+                        "default_lakehouse": parsed.get("default_lakehouse", ""),
+                        "default_lakehouse_id": parsed.get("default_lakehouse_id", ""),
+                        "known_lakehouses": parsed.get("known_lakehouses", []),
+                        "cell_count": parsed.get("cell_count", 0),
+                        "reads": parsed.get("reads", []),
+                        "writes": parsed.get("writes", []),
+                        "sql_statements": parsed.get("sql_statements", []),
+                        "code_preview": parsed.get("code_preview", ""),
+                        "definition_status": "ok",
+                        "definition_read_at": utc_now_iso(),
+                    }
+                    for ref in list(parsed.get("reads") or []) + list(parsed.get("writes") or []):
+                        tname = (ref.get("table") or "").strip()
+                        if not tname or tname.lower().startswith("files/"):
+                            continue
+                        ref_lh_name = (ref.get("lakehouse") or parsed.get("default_lakehouse") or "").strip()
+                        matched = lh_by_name.get(ref_lh_name.lower()) if ref_lh_name else None
+                        ref_lh_id = (matched.get("id") if matched else "") or (ref_lh_name.lower() if ref_lh_name else "default")
+                        tkey = f"{ref_lh_id}:{tname.lower()}"
+                        if tkey not in state["lakehouse_tables"]:
+                            state["lakehouse_tables"][tkey] = {
+                                "id": tkey,
+                                "name": tname,
+                                "schema": (ref.get("schema") or "").strip(),
+                                "lakehouse_id": ref_lh_id,
+                                "lakehouse_name": ref_lh_name or (matched.get("name", "") if matched else ""),
+                                "workspace_id": ws_id,
+                                "workspace": workspace_name,
+                                "item_type": (matched.get("type") if matched else "Lakehouse") or "Lakehouse",
+                                "format": "Delta",
+                                "location": "",
+                            }
+
+                store.save(state)
+
+                registered_models: list[dict] = []
+                for sm_path in fabric_scan["semantic_models"]:
+                    registered_models.append(cls.register_local_tmdl(store, sm_path, workspace_name=workspace_name))
+
+                if registered_models:
+                    res = dict(registered_models[0])
+                    res["fabric_notebooks_count"] = len(fabric_scan["notebooks"])
+                    res["lakehouses_count"] = len(fabric_scan["lakehouses"])
+                    res["warehouses_count"] = len(fabric_scan["warehouses"])
+                    return res
+                return {
+                    "id": hashlib.sha1(str(p).lower().encode("utf-8")).hexdigest()[:12] + "-fabric",
+                    "name": p.name,
+                    "workspace_id": ws_id,
+                    "workspace": workspace_name,
+                    "type": "FabricWorkspace",
+                    "fabric_notebooks_count": len(fabric_scan["notebooks"]),
+                    "lakehouses_count": len(fabric_scan["lakehouses"]),
+                    "warehouses_count": len(fabric_scan["warehouses"]),
+                }
+
         if p.is_dir() or p.suffix.lower() in (".pbip", ".tmdl"):
             target = p.parent if (p.is_file() and p.suffix.lower() == ".tmdl") else p
             return cls.register_local_tmdl(store, str(target), workspace_name=workspace_name)
         if p.suffix.lower() in (".pbix", ".xlsx"):
             return cls.register_local_pbix_or_xlsx(store, str(p), workspace_name=workspace_name)
-        raise ValueError(f"Unsupported path '{p}'. Provide a .pbix, .pbip, .xlsx, or .SemanticModel directory.")
+        raise ValueError(f"Unsupported path '{p}'. Provide a .pbix, .pbip, .xlsx, .SemanticModel, or Fabric workspace directory.")

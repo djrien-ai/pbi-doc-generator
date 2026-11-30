@@ -198,17 +198,27 @@ table 'Dim Customer'
     }
     Write-Host "[PASS] v1.1 export-site (SharePoint HTML) and measure-doc (SQL-to-DAX lineage) verified from frozen EXE"
 
-    # 9. Verify MCP stdio server (all 10 v1.1 tools + end-to-end measure trace) inside frozen EXE
+    # 9. Verify MCP stdio server (all 14 v1.2 tools, 4 prompts, silent v1.1 alias, E2E SQL trace) & SKILL.md inside frozen EXE
+    $skillResp = Invoke-WebRequest -Uri "$baseUrl/api/skill-md" -UseBasicParsing -TimeoutSec 5
+    if ($skillResp.StatusCode -ne 200 -or $skillResp.Content -notmatch "pbi-doc-generator") {
+        throw "Frozen EXE /api/skill-md check failed (status $($skillResp.StatusCode))!"
+    }
+    $selfTest = Invoke-RestMethod -Uri "$baseUrl/api/mcp-selftest" -TimeoutSec 5
+    if (-not $selfTest.ok -or $selfTest.tools_count -ne 14 -or $selfTest.prompts_count -ne 4) {
+        throw "Frozen EXE /api/mcp-selftest failed: $($selfTest | ConvertTo-Json -Compress)"
+    }
     $mcpInput = @(
-        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}'
         '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-        '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"pbi_trace_measure_end_to_end","arguments":{"measure":"Avg Revenue per Customer"}}}'
+        '{"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{}}'
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"pbi_trace_measure_end_to_end","arguments":{"measure":"Avg Revenue per Customer"}}}'
+        '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"pbi_report_layout","arguments":{}}}'
     ) -join "`n"
     $mcpOut = $mcpInput | & $exePath mcp --catalog $catalogDir 2>&1 | Out-String
-    if ($mcpOut -notmatch "RetailAnalytics" -or $mcpOut -notmatch "pbi_report_layout" -or $mcpOut -notmatch "FACT_SALES") {
-        throw "MCP stdio v1.1 tools check failed: $mcpOut"
+    if ($mcpOut -notmatch "RetailAnalytics" -or $mcpOut -notmatch "pbi_inspect_report_layout" -or $mcpOut -notmatch "pbi_diff_model" -or $mcpOut -notmatch "audit-semantic-model" -or $mcpOut -notmatch "FACT_SALES") {
+        throw "MCP stdio v1.2 tools/prompts check failed: $mcpOut"
     }
-    Write-Host "[PASS] Built-in MCP stdio server (all 10 v1.1 tools + E2E SQL trace) verified from frozen EXE"
+    Write-Host "[PASS] Built-in MCP stdio server (14 v1.2 tools, 4 prompts, silent v1.1 alias, SKILL.md & E2E SQL trace) verified from frozen EXE"
 
     # 10. Verify v1.0 legacy catalog detection & clean backup inside frozen EXE
     $v10Dir = Join-Path $workRoot "legacy_v10_catalog"

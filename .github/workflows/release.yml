@@ -68,6 +68,7 @@ jobs:
           pyinstaller --noconfirm --clean --onedir --noupx `
             --name PBI_Doc_Generator `
             --collect-submodules pbi_catalog `
+            --collect-data pbi_catalog `
             --collect-all pbixray `
             --collect-all playwright `
             --hidden-import mermaid_js `

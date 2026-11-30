@@ -1,12 +1,13 @@
 """
-Automated Verification Suite for PBI Doc Generator v1.1.
+Automated Verification Suite for PBI Doc Generator v1.2.
 Verifies:
 1. Issue #12 fix: leading /// TMDL table doc-comments do not overwrite Table Name.
 2. Security redaction: passwords, bearer tokens, SAS tokens, and account keys are masked.
 3. Read-only API guard: blocks non-GET mutations and allows only Fabric getDefinition POST.
 4. DAX Auto-Formatter & Power Query M Step Extractor.
 5. Multi-workspace Portal + Live Lineage HTML generation + zero em-dashes check.
-6. MCP JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call` across all tools).
+6. MCP JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`).
+7. v1.2 WP1-WP4: Glama-A MCP + .csx + Model Diff, Governance Radar (RLS-Bypass, Hidden Filters, Bookmarks, Implicit Measures, Visual Overload, Custom Visuals), Pro PBIX Export Fallback, Fabric Notebook AST & Medallion Lineage, and UI / Zero-Regression Contracts.
 """
 
 from __future__ import annotations
@@ -262,7 +263,7 @@ def test_end_to_end_portal_and_mcp() -> None:
         assert init_resp and init_resp["result"]["serverInfo"]["name"] == "pbi-doc-generator-mcp"
 
         list_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert list_resp and len(list_resp["result"]["tools"]) == 10
+        assert list_resp and len(list_resp["result"]["tools"]) == 14
 
         impact_resp = handle_jsonrpc_message(
             engine,
@@ -1808,7 +1809,7 @@ def test_start_studio_cmd_batch_launcher() -> None:
 
     # Verify `python -m pbi_catalog --version` works when Scripts folder is not on PATH
     res_mod = subprocess.run([sys.executable, "-m", "pbi_catalog", "--version"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
-    assert res_mod.returncode == 0 and "1.1.0" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
+    assert res_mod.returncode == 0 and "1.2.0" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
 
     cmd_file = ROOT / "Start_Studio.cmd"
     assert cmd_file.is_file(), "Missing Start_Studio.cmd in repository root"
@@ -1861,6 +1862,1049 @@ def test_start_studio_cmd_batch_launcher() -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
+    """WP1 (#15): Glama TDQS A MCP protocol, annotations, 14 canonical tools, 5 silent aliases, 4 slash prompts, .csx, diff, CLI diff, and SKILL.md."""
+    import contextlib
+    import io
+    import re
+    from scripts.build_demo_portal import build_demo
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v12_mcp_"))
+    try:
+        # 1. SKILL.md parity, PyPI install command, and zero em-dashes
+        root_skill = ROOT / "SKILL.md"
+        pkg_skill = ROOT / "pbi_catalog" / "resources" / "SKILL.md"
+        assert root_skill.is_file(), "Missing root SKILL.md"
+        assert pkg_skill.is_file(), "Missing packaged pbi_catalog/resources/SKILL.md"
+        root_txt = root_skill.read_text(encoding="utf-8")
+        pkg_txt = pkg_skill.read_text(encoding="utf-8")
+        assert root_txt == pkg_txt, "SKILL.md and pbi_catalog/resources/SKILL.md diverged!"
+        assert "pip install pbi-doc-generator" in root_txt
+        assert "\u2014" not in root_txt
+
+        build_demo(tmp)
+        store = CatalogStore(tmp)
+        engine = CatalogMcpEngine(store)
+
+        # 2. Protocol version negotiation + capabilities.prompts
+        for req_ver, exp_ver in [
+            ("2025-03-26", "2025-03-26"),
+            ("2024-11-05", "2024-11-05"),
+            ("2025-06-18", "2025-06-18"),
+            ("1999-01-01", "2025-03-26"),
+            (None, "2025-03-26"),
+        ]:
+            params = {"protocolVersion": req_ver} if req_ver is not None else {}
+            r_init = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params})
+            assert r_init is not None and "result" in r_init
+            res = r_init["result"]
+            assert res["protocolVersion"] == exp_ver, f"Got {res['protocolVersion']} for {req_ver}"
+            assert res["serverInfo"]["version"] == "1.2.0"
+            assert "prompts" in res["capabilities"] and "tools" in res["capabilities"]
+
+        # 3. tools/list: exact 14 canonical pbi_<verb>_<noun> tools, annotations, additionalProperties=False, readOnly split
+        list_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        assert list_resp is not None
+        tools = list_resp["result"]["tools"]
+        assert len(tools) == 14
+        expected_names = {
+            "pbi_get_catalog_summary",
+            "pbi_list_models",
+            "pbi_inspect_model",
+            "pbi_inspect_table",
+            "pbi_search_dax_and_m",
+            "pbi_trace_source_impact",
+            "pbi_get_measure_lineage",
+            "pbi_trace_measure_end_to_end",
+            "pbi_inspect_report_layout",
+            "pbi_audit_catalog_health",
+            "pbi_find_unused_fields",
+            "pbi_generate_cleanup_script",
+            "pbi_diff_model",
+            "pbi_generate_portal",
+        }
+        got_names = {t["name"] for t in tools}
+        assert got_names == expected_names, f"Tool names mismatch: {got_names ^ expected_names}"
+
+        ro_true_cnt = 0
+        tools_by_name = {t["name"]: t for t in tools}
+        for t in tools:
+            assert re.match(r"^pbi_[a-z]+_[a-z0-9_]+$", t["name"]), f"Non-canonical name: {t['name']}"
+            schema = t["inputSchema"]
+            assert schema.get("additionalProperties") is False, f"Missing additionalProperties:False on {t['name']}"
+            ann = t.get("annotations") or {}
+            for key in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
+                assert key in ann, f"Missing annotation '{key}' on {t['name']}"
+            if t["name"] == "pbi_generate_portal":
+                assert ann["readOnlyHint"] is False
+            else:
+                assert ann["readOnlyHint"] is True
+                ro_true_cnt += 1
+        assert ro_true_cnt == 13
+
+        # Disambiguation cross-references between pbi_get_measure_lineage and pbi_trace_measure_end_to_end
+        d_lin = tools_by_name["pbi_get_measure_lineage"]["description"]
+        d_e2e = tools_by_name["pbi_trace_measure_end_to_end"]["description"]
+        assert "pbi_trace_measure_end_to_end" in d_lin and "BIDIRECTIONAL" in d_lin
+        assert "pbi_get_measure_lineage" in d_e2e and "UPSTREAM-ONLY" in d_e2e
+
+        # 4. All 5 silent legacy v1.1 aliases work via tools/call and are NOT in tools/list
+        legacy_calls = [
+            ("pbi_catalog_summary", {}),
+            ("pbi_source_impact", {"source": "CV_SD_DELIVERY_OTIF"}),
+            ("pbi_measure_lineage", {"measure": "OTIF %"}),
+            ("pbi_report_layout", {"report": "Supply Chain"}),
+            ("pbi_health_audit", {}),
+        ]
+        for alias_name, alias_args in legacy_calls:
+            assert alias_name not in got_names
+            resp = handle_jsonrpc_message(
+                engine,
+                {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": alias_name, "arguments": alias_args}},
+            )
+            assert resp is not None and not resp["result"]["isError"], f"Legacy alias {alias_name} failed: {resp}"
+
+        # 5. prompts/list & prompts/get (4 prompts + -32602 error cases)
+        p_list = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 20, "method": "prompts/list"})
+        assert p_list is not None
+        prompts = p_list["result"]["prompts"]
+        assert len(prompts) == 4
+        p_names = {p["name"] for p in prompts}
+        assert p_names == {"audit-semantic-model", "trace-breaking-change", "find-unused-bloat", "explain-dax-chain"}
+
+        for pname, pargs in [
+            ("audit-semantic-model", {"model": "Global Supply Chain & OTIF Core"}),
+            ("trace-breaking-change", {"source": "CV_SD_DELIVERY_OTIF", "change_description": "Rename col"}),
+            ("find-unused-bloat", {"model": "Global Supply Chain & OTIF Core", "action": "hide"}),
+            ("explain-dax-chain", {"measure": "OTIF %", "model": "Global Supply Chain & OTIF Core"}),
+        ]:
+            pg = handle_jsonrpc_message(
+                engine,
+                {"jsonrpc": "2.0", "id": 21, "method": "prompts/get", "params": {"name": pname, "arguments": pargs}},
+            )
+            assert pg is not None and "result" in pg and len(pg["result"]["messages"]) >= 1
+
+        bad_p = handle_jsonrpc_message(
+            engine,
+            {"jsonrpc": "2.0", "id": 22, "method": "prompts/get", "params": {"name": "no-such-prompt", "arguments": {}}},
+        )
+        assert bad_p is not None and bad_p["error"]["code"] == -32602
+        missing_arg_p = handle_jsonrpc_message(
+            engine,
+            {"jsonrpc": "2.0", "id": 23, "method": "prompts/get", "params": {"name": "audit-semantic-model", "arguments": {}}},
+        )
+        assert missing_arg_p is not None and missing_arg_p["error"]["code"] == -32602
+
+        # 6. pbi_inspect_table
+        tbl_resp = handle_jsonrpc_message(
+            engine,
+            {
+                "jsonrpc": "2.0",
+                "id": 30,
+                "method": "tools/call",
+                "params": {
+                    "name": "pbi_inspect_table",
+                    "arguments": {
+                        "model": "Global Supply Chain & OTIF Core",
+                        "workspace": "Enterprise Core Semantic Models",
+                        "table": "Fact Deliveries",
+                        "column_filter": "all",
+                    },
+                },
+            },
+        )
+        assert tbl_resp is not None and not tbl_resp["result"]["isError"]
+        tbl_data = json.loads(tbl_resp["result"]["content"][0]["text"])
+        assert tbl_data["table"] == "Fact Deliveries"
+        assert tbl_data["total_columns"] > 0 and tbl_data["total_measures"] > 0
+        assert len(tbl_data["partitions"]) >= 1 and tbl_data["partitions"][0].get("m_code")
+
+        # 7. pbi_find_unused_fields & pbi_generate_cleanup_script (hide, delete, dry_run_comment, leaf-first, C# escaping, has_parsed_layouts=False guard)
+        un_resp = handle_jsonrpc_message(
+            engine,
+            {
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "tools/call",
+                "params": {
+                    "name": "pbi_find_unused_fields",
+                    "arguments": {
+                        "model": "Global Supply Chain & OTIF Core",
+                        "workspace": "Enterprise Core Semantic Models",
+                    },
+                },
+            },
+        )
+        assert un_resp is not None and not un_resp["result"]["isError"]
+        un_data = json.loads(un_resp["result"]["content"][0]["text"])
+        assert un_data["has_parsed_layouts"] is True
+        assert un_data["unused_measures_count"] >= 1 or un_data["unused_columns_count"] >= 1
+
+        # Custom synthetic model to verify leaf-first ordering, C# quote escaping, and has_parsed_layouts=False guard
+        csx_tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v12_csx_"))
+        try:
+            csx_store = CatalogStore(csx_tmp)
+            st = csx_store.load()
+            st["workspaces"]["ws1"] = {"id": "ws1", "name": "WS1", "type": "Workspace"}
+            st["models"]["ds-csx"] = {"id": "ds-csx", "name": "CSX Model", "workspace_id": "ws1", "workspace": "WS1", "definition_status": "ok"}
+            st["reports"]["rep-csx"] = {"id": "rep-csx", "name": "CSX Report", "workspace_id": "ws1", "workspace": "WS1", "dataset_id": "ds-csx"}
+            csx_store.save(st)
+            csx_store.write_tmdl_bundle(
+                "CSX Model",
+                "ds-csx",
+                {
+                    "definition/model.tmdl": "model Model\n",
+                    "definition/tables/Sales.tmdl": (
+                        "table 'Fact \"Quoted\" Sales'\n"
+                        "\tmeasure 'Used KPI' = SUM('Fact \"Quoted\" Sales'[UsedAmt])\n"
+                        "\tmeasure 'Base Unused' = SUM('Fact \"Quoted\" Sales'[UsedAmt])\n"
+                        "\tmeasure 'Leaf Unused' = [Base Unused] * 2\n"
+                        "\tcolumn UsedAmt\n\t\tdataType: decimal\n\t\tsourceColumn: UsedAmt\n"
+                        "\tcolumn 'Unused \"Col\"'\n\t\tdataType: string\n\t\tsourceColumn: UnusedCol\n"
+                    ),
+                },
+            )
+            csx_eng = CatalogMcpEngine(csx_store)
+            # Without scanned layouts -> guard blocks mutations
+            guard_un = json.loads(
+                handle_jsonrpc_message(
+                    csx_eng,
+                    {"jsonrpc": "2.0", "id": 40, "method": "tools/call", "params": {"name": "pbi_find_unused_fields", "arguments": {"model": "ds-csx"}}},
+                )["result"]["content"][0]["text"]
+            )
+            assert guard_un["has_parsed_layouts"] is False and guard_un["unused_columns_count"] == 0 and guard_un["unused_measures_count"] == 0
+
+            guard_csx = json.loads(
+                handle_jsonrpc_message(
+                    csx_eng,
+                    {"jsonrpc": "2.0", "id": 41, "method": "tools/call", "params": {"name": "pbi_generate_cleanup_script", "arguments": {"model": "ds-csx", "action": "delete"}}},
+                )["result"]["content"][0]["text"]
+            )
+            assert guard_csx["has_parsed_layouts"] is False
+            assert ".Delete()" not in guard_csx["script_csx"] and "BLOCKED BY SAFETY GUARD" in guard_csx["script_csx"]
+
+            # Add scanned layout referencing Used KPI -> now unused Leaf Unused, Base Unused, Unused "Col" detected!
+            csx_store.write_report_layout(
+                "rep-csx",
+                {
+                    "version": 2,
+                    "format": "PBIR",
+                    "pages": [
+                        {
+                            "id": "p1",
+                            "name": "Overview",
+                            "visuals": [
+                                {
+                                    "id": "v1",
+                                    "type": "card",
+                                    "fields": [{"entity": 'Fact "Quoted" Sales', "property": "Used KPI", "kind": "measure"}],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            )
+            csx_eng_ok = CatalogMcpEngine(csx_store)
+            hide_res = json.loads(
+                handle_jsonrpc_message(
+                    csx_eng_ok,
+                    {"jsonrpc": "2.0", "id": 42, "method": "tools/call", "params": {"name": "pbi_generate_cleanup_script", "arguments": {"model": "ds-csx", "action": "hide"}}},
+                )["result"]["content"][0]["text"]
+            )
+            hide_code = hide_res["script_csx"]
+            assert "m.IsHidden = true;" in hide_code and "c.IsHidden = true;" in hide_code
+            assert r'Fact \"Quoted\" Sales' in hide_code and r'Unused \"Col\"' in hide_code
+            assert hide_code.index("Leaf Unused") < hide_code.index("Base Unused"), "Expected leaf-first measure order!"
+
+            del_res = json.loads(
+                handle_jsonrpc_message(
+                    csx_eng_ok,
+                    {"jsonrpc": "2.0", "id": 43, "method": "tools/call", "params": {"name": "pbi_generate_cleanup_script", "arguments": {"model": "ds-csx", "action": "delete"}}},
+                )["result"]["content"][0]["text"]
+            )
+            assert "m.Delete();" in del_res["script_csx"] and "c.Delete();" in del_res["script_csx"]
+
+            dry_res = json.loads(
+                handle_jsonrpc_message(
+                    csx_eng_ok,
+                    {"jsonrpc": "2.0", "id": 44, "method": "tools/call", "params": {"name": "pbi_generate_cleanup_script", "arguments": {"model": "ds-csx", "action": "delete", "dry_run_comment": True}}},
+                )["result"]["content"][0]["text"]
+            )
+            assert "// m.Delete();" in dry_res["script_csx"] and "[DRY RUN]" in dry_res["script_csx"]
+        finally:
+            shutil.rmtree(csx_tmp, ignore_errors=True)
+
+        # 8. pbi_diff_model: same-name ambiguity error -> workspace disambiguation -> breaking changes + impacted_base_reports + CLI `diff`
+        ambig_resp = handle_jsonrpc_message(
+            engine,
+            {
+                "jsonrpc": "2.0",
+                "id": 50,
+                "method": "tools/call",
+                "params": {
+                    "name": "pbi_diff_model",
+                    "arguments": {
+                        "base_model": "Global Supply Chain",
+                        "target_model": "Global Supply Chain",
+                    },
+                },
+            },
+        )
+        assert ambig_resp is not None
+        ambig_payload = json.loads(ambig_resp["result"]["content"][0]["text"])
+        assert "error" in ambig_payload and len(ambig_payload.get("candidates") or []) >= 2
+
+        diff_resp = handle_jsonrpc_message(
+            engine,
+            {
+                "jsonrpc": "2.0",
+                "id": 51,
+                "method": "tools/call",
+                "params": {
+                    "name": "pbi_diff_model",
+                    "arguments": {
+                        "base_model": "Global Supply Chain",
+                        "target_model": "Global Supply Chain",
+                        "base_workspace": "Enterprise Core Semantic Models",
+                        "target_workspace": "Supply Chain - DEV",
+                    },
+                },
+            },
+        )
+        assert diff_resp is not None and not diff_resp["result"]["isError"]
+        diff_data = json.loads(diff_resp["result"]["content"][0]["text"])
+        assert diff_data["summary"]["breaking_changes"] >= 1
+        assert len(diff_data.get("impacted_base_reports") or []) >= 1
+
+        # CLI `diff` subcommand
+        diff_md_out = tmp / "prod_vs_dev.md"
+        rc_diff = cli_main(
+            [
+                "diff",
+                "Global Supply Chain",
+                "Global Supply Chain",
+                "--base-workspace",
+                "Enterprise Core Semantic Models",
+                "--target-workspace",
+                "Supply Chain - DEV",
+                "--catalog",
+                str(tmp),
+                "-o",
+                str(diff_md_out),
+            ]
+        )
+        assert rc_diff == 0 and diff_md_out.is_file()
+        diff_md = diff_md_out.read_text(encoding="utf-8")
+        assert "Breaking Changes" in diff_md and "\u2014" not in diff_md
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v12_governance_rls_filters_bookmarks_visuals() -> None:
+    """WP2 (#17): RLS-bypass security radar (incl. anonymous redaction), hidden/locked hardcoded filters, stale bookmarks, implicit measures, visual overload (>15), and custom visuals inventory."""
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v12_gov_"))
+    try:
+        tmdl_rls = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/roles/RegionRLS.tmdl": (
+                "role 'Region Viewer'\n"
+                "\tmodelPermission: read\n"
+                "\ttablePermission Sales = [Region] == \"EMEA\"\n"
+            ),
+            "definition/tables/Sales.tmdl": (
+                "table Sales\n"
+                "\tmeasure 'Total Sales' = SUM(Sales[Amount])\n"
+                "\tcolumn Region\n\t\tdataType: string\n\t\tsourceColumn: Region\n"
+                "\tcolumn Amount\n\t\tdataType: double\n\t\tsourceColumn: Amount\n"
+                "\tcolumn Status\n\t\tdataType: string\n\t\tsourceColumn: Status\n"
+            ),
+        }
+        tmdl_no_rls = {k: v for k, v in tmdl_rls.items() if "roles/" not in k}
+
+        # 1. RLS-Bypass: Admin/Member/Contributor triggers bad rls_bypass; Viewer-only or no-RLS does NOT
+        a_bypass = analyze_model(
+            {
+                "id": "ds-rls",
+                "name": "RLS Model",
+                "workspace": "Finance WS",
+                "workspace_id": "ws-fin",
+                "workspace_users": [
+                    {"displayName": "Alice Admin", "emailAddress": "alice.admin@contoso.example", "groupUserAccessRight": "Admin"},
+                    {"displayName": "Bob Contrib", "emailAddress": "bob.contrib@contoso.example", "groupUserAccessRight": "Contributor"},
+                    {"displayName": "Vera Viewer", "emailAddress": "vera.viewer@contoso.example", "groupUserAccessRight": "Viewer"},
+                ],
+            },
+            tmdl_rls,
+        )
+        rls_findings = [f for f in a_bypass["findings"] if f.get("category") == "rls_bypass"]
+        assert len(rls_findings) == 1 and rls_findings[0]["severity"] == "bad"
+        assert "Alice Admin" in rls_findings[0]["detail"] and "Bob Contrib" in rls_findings[0]["detail"]
+        assert "Vera Viewer" not in rls_findings[0]["detail"]
+        assert a_bypass["stats"]["rls_bypass_count"] == 2
+
+        a_viewer_only = analyze_model(
+            {
+                "id": "ds-rls-v",
+                "name": "RLS Viewer Model",
+                "workspace": "Finance WS",
+                "workspace_id": "ws-fin",
+                "workspace_users": [
+                    {"displayName": "Vera Viewer", "groupUserAccessRight": "Viewer"},
+                ],
+            },
+            tmdl_rls,
+        )
+        assert not [f for f in a_viewer_only["findings"] if f.get("category") == "rls_bypass"]
+
+        a_no_rls = analyze_model(
+            {
+                "id": "ds-norls",
+                "name": "No RLS Model",
+                "workspace": "Finance WS",
+                "workspace_id": "ws-fin",
+                "workspace_users": [
+                    {"displayName": "Alice Admin", "groupUserAccessRight": "Admin"},
+                ],
+            },
+            tmdl_no_rls,
+        )
+        assert not [f for f in a_no_rls["findings"] if f.get("category") == "rls_bypass"]
+
+        # 2. Hidden/locked hardcoded filters (report, page, visual) + filter-restoring/stale bookmarks + implicit measures + >15 overload (excluding decorative) + custom visuals
+        visuals_pbir: dict[str, str] = {}
+        # 16 data visuals (triggers >15 overload) + 4 decorative shapes/textboxes (excluded from overload count)
+        for i in range(16):
+            v_payload: dict = {
+                "name": f"vis_{i}",
+                "visual": {
+                    "visualType": "DenebVegaLiteVisual" if i == 0 else "clusteredColumnChart",
+                    "query": {
+                        "queryState": {
+                            "Values": {
+                                "projections": [
+                                    {
+                                        "field": (
+                                            {
+                                                "Aggregation": {
+                                                    "Expression": {"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Amount"}},
+                                                    "Function": 0,
+                                                }
+                                            }
+                                            if i == 0
+                                            else {"Measure": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Total Sales"}}
+                                        )
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                },
+            }
+            if i == 1:
+                v_payload["filterConfig"] = {
+                    "filters": [
+                        {
+                            "name": "vf_hidden",
+                            "type": "Categorical",
+                            "isHiddenInViewMode": True,
+                            "field": {"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Status"}},
+                            "filter": {
+                                "Where": [
+                                    {
+                                        "Condition": {
+                                            "In": {
+                                                "Expressions": [{"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Status"}}],
+                                                "Values": [[{"Literal": {"Value": "'SECRET_VIS_FILTER'"}}]],
+                                            }
+                                        }
+                                    }
+                                ]
+                            },
+                        }
+                    ]
+                }
+            visuals_pbir[f"definition/pages/P1/visuals/vis_{i}/visual.json"] = json.dumps(v_payload)
+
+        for d_i in range(4):
+            visuals_pbir[f"definition/pages/P1/visuals/dec_{d_i}/visual.json"] = json.dumps(
+                {"name": f"dec_{d_i}", "visual": {"visualType": "textbox"}}
+            )
+
+        # Second page with 12 data visuals + 6 decorative shapes (12 <= 15 -> must NOT trigger overload!)
+        for i in range(12):
+            visuals_pbir[f"definition/pages/P2/visuals/p2v_{i}/visual.json"] = json.dumps(
+                {"name": f"p2v_{i}", "visual": {"visualType": "card"}}
+            )
+        for d_i in range(6):
+            visuals_pbir[f"definition/pages/P2/visuals/p2d_{d_i}/visual.json"] = json.dumps(
+                {"name": f"p2d_{d_i}", "visual": {"visualType": "shape"}}
+            )
+
+        pbir_files = {
+            "definition/report.json": json.dumps(
+                {
+                    "filterConfig": {
+                        "filters": [
+                            {
+                                "name": "rf_locked",
+                                "type": "Categorical",
+                                "isLockedInViewMode": True,
+                                "field": {"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Region"}},
+                                "filter": {
+                                    "Where": [
+                                        {
+                                            "Condition": {
+                                                "In": {
+                                                    "Expressions": [{"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Region"}}],
+                                                    "Values": [[{"Literal": {"Value": "'SECRET_REP_REGION'"}}]],
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                            }
+                        ]
+                    }
+                }
+            ),
+            "definition/pages/pages.json": json.dumps({"pageOrder": ["P1", "P2"]}),
+            "definition/pages/P1/page.json": json.dumps(
+                {
+                    "name": "P1",
+                    "displayName": "Overloaded Page",
+                    "filterConfig": {
+                        "filters": [
+                            {
+                                "name": "pf_hidden",
+                                "type": "Categorical",
+                                "isHiddenInViewMode": True,
+                                "field": {"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Region"}},
+                                "filter": {
+                                    "Where": [
+                                        {
+                                            "Condition": {
+                                                "In": {
+                                                    "Expressions": [{"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Region"}}],
+                                                    "Values": [[{"Literal": {"Value": "'SECRET_PAGE_VAL'"}}]],
+                                                }
+                                            }
+                                        }
+                                    ]
+                                },
+                            }
+                        ]
+                    },
+                }
+            ),
+            "definition/pages/P2/page.json": json.dumps({"name": "P2", "displayName": "Healthy Page"}),
+            "definition/bookmarks/bm1.bookmark.json": json.dumps(
+                {
+                    "name": "bm1",
+                    "displayName": "Stale Q1 Filter Bookmark",
+                    "options": {"applyOnlyToTargetVisuals": False},
+                    "explorationState": {
+                        "filters": {
+                            "byExpr": [
+                                {
+                                    "Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "DeletedBookmarkCol"},
+                                    "filter": {
+                                        "Where": [
+                                            {
+                                                "Condition": {
+                                                    "In": {
+                                                        "Expressions": [{"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "DeletedBookmarkCol"}}],
+                                                        "Values": [[{"Literal": {"Value": "'SECRET_BOOKMARK_VAL'"}}]],
+                                                    }
+                                                }
+                                            }
+                                        ]
+                                    },
+                                }
+                            ]
+                        }
+                    },
+                }
+            ),
+            **visuals_pbir,
+        }
+
+        parsed_layout = parse_report_definition_files(pbir_files)
+        # Verify redact_report_layout_literals scrubs hidden filter literals AND bookmark literals
+        redacted = redact_report_layout_literals(parsed_layout)
+        redacted_blob = json.dumps(redacted)
+        for secret_val in ("SECRET_REP_REGION", "SECRET_PAGE_VAL", "SECRET_VIS_FILTER", "SECRET_BOOKMARK_VAL"):
+            assert secret_val not in redacted_blob, f"Leaked literal {secret_val} after redaction!"
+
+        rep_entry = {"id": "rep-gov", "name": "Governance Report", "workspace": "Finance WS", "workspace_id": "ws-fin", "dataset_id": "ds-rls", "layout": parsed_layout}
+        a_full = analyze_model(
+            {
+                "id": "ds-rls",
+                "name": "RLS Model",
+                "workspace": "Finance WS",
+                "workspace_id": "ws-fin",
+                "workspace_users": [
+                    {"displayName": "Alice Admin", "emailAddress": "alice.admin@contoso.example", "groupUserAccessRight": "Admin"},
+                ],
+            },
+            tmdl_rls,
+            reports=[rep_entry],
+        )
+
+        cats = {f.get("category") for f in a_full["findings"]}
+        assert "rls_bypass" in cats
+        assert "hidden_filters" in cats
+        assert "visual_perf" in cats
+        assert a_full["stats"]["hidden_hardcoded_filters"] == 3
+        assert a_full["stats"]["stale_bookmarks"] >= 1
+        assert a_full["stats"]["implicit_measures"] >= 1
+        assert a_full["stats"]["overloaded_pages"] == 1  # Only P1 (16 data visuals), NOT P2 (12 data + 6 decorative)
+
+        cv_types = [c["visual_type"] for c in a_full["custom_visuals"]]
+        assert "DenebVegaLiteVisual" in cv_types
+        assert "clusteredColumnChart" not in cv_types and "textbox" not in cv_types and "card" not in cv_types
+
+        # 3. Anonymous portal redacts RLS-bypass principal names/emails
+        store = CatalogStore(tmp)
+        st = store.load()
+        st["workspaces"]["ws-fin"] = {
+            "id": "ws-fin",
+            "name": "Finance WS",
+            "type": "Workspace",
+            "users": [{"displayName": "Alice Admin", "emailAddress": "alice.admin@contoso.example", "groupUserAccessRight": "Admin"}],
+        }
+        st["models"]["ds-rls"] = {
+            "id": "ds-rls",
+            "name": "RLS Model",
+            "workspace_id": "ws-fin",
+            "workspace": "Finance WS",
+            "workspace_users": st["workspaces"]["ws-fin"]["users"],
+            "definition_status": "ok",
+        }
+        st["reports"]["rep-gov"] = {
+            "id": "rep-gov",
+            "name": "Governance Report",
+            "workspace_id": "ws-fin",
+            "workspace": "Finance WS",
+            "dataset_id": "ds-rls",
+            "definition_status": "ok",
+        }
+        store.save(st)
+        store.write_tmdl_bundle("RLS Model", "ds-rls", tmdl_rls)
+        store.write_report_layout("rep-gov", parsed_layout)
+
+        anon_idx = generate_portal(store, anonymous=True)
+        anon_all_html = anon_idx.read_text(encoding="utf-8") + "".join(
+            p.read_text(encoding="utf-8") for p in (tmp / "portal" / "models").glob("*.html")
+        )
+        assert "Alice Admin" not in anon_all_html and "alice.admin@contoso.example" not in anon_all_html
+        assert "SECRET_REP_REGION" not in anon_all_html and "SECRET_BOOKMARK_VAL" not in anon_all_html
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v12_pro_pbix_export_fallback() -> None:
+    """WP3 (#16): Opt-in Pro .pbix export fallback (default False never exports; True converts PBIX, tags definition_source, cleans temp files; request_bytes enforces _assert_readonly)."""
+    from unittest.mock import patch
+    import pbi_catalog.scanner as scanner_mod
+
+    # 1. request_bytes enforces _assert_readonly
+    ro = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"))
+    for bad_method, bad_url in [
+        ("DELETE", "https://api.powerbi.com/v1.0/myorg/groups/w1/reports/r1"),
+        ("POST", "https://api.powerbi.com/v1.0/myorg/groups/w1/datasets/d1/refreshes"),
+    ]:
+        blocked = False
+        try:
+            ro.request_bytes(bad_method, bad_url)
+        except PermissionError:
+            blocked = True
+        assert blocked, f"request_bytes failed to block {bad_method} {bad_url}"
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v12_pro_"))
+    try:
+        store = CatalogStore(tmp)
+        st = store.load()
+        st["workspaces"]["ws-pro"] = {"id": "ws-pro", "name": "Sales Pro", "type": "Workspace"}
+        st["models"]["ds-pro"] = {
+            "id": "ds-pro",
+            "name": "Pro Sales Model",
+            "workspace_id": "ws-pro",
+            "workspace": "Sales Pro",
+            "definition_status": "pending",
+        }
+        st["reports"]["rep-pro"] = {
+            "id": "rep-pro",
+            "name": "Pro Sales Report",
+            "workspace_id": "ws-pro",
+            "workspace": "Sales Pro",
+            "dataset_id": "ds-pro",
+            "report_type": "PowerBIReport",
+        }
+        store.save(st)
+
+        scanner = WorkspaceScanner(ro, store, log_fn=lambda *_: None)
+
+        # 2. Default pro_export_fallback=False NEVER calls export_report_pbix
+        export_calls: list[tuple[str, str, Path]] = []
+
+        def _fake_export(ws_id: str, rep_id: str, dest: Path) -> Path:
+            export_calls.append((ws_id, rep_id, Path(dest)))
+            Path(dest).write_bytes(b"PK\x03\x04mock_pbix")
+            return Path(dest)
+
+        with (
+            patch.object(ro, "get_model_tmdl_files", side_effect=RuntimeError("HTTP 403 Forbidden: getDefinition blocked")),
+            patch.object(ro, "export_report_pbix", side_effect=_fake_export),
+        ):
+            st_off = scanner.scan_model_definitions(workspace_ids=["ws-pro"], refresh=True, include_access=False, pro_export_fallback=False)
+        assert len(export_calls) == 0, "export_report_pbix must NEVER run when pro_export_fallback=False!"
+        assert st_off["models"]["ds-pro"]["definition_status"] != "ok"
+
+        # 3. Opt-in pro_export_fallback=True converts PBIX -> TMDL + layout, marks definition_source == "pro_pbix_export", and deletes temp .pbix!
+        mock_tmdl = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/Orders.tmdl": "table Orders\n\tcolumn OrderId\n\t\tdataType: int64\n\t\tsourceColumn: OrderId\n",
+        }
+        mock_layout = {
+            "version": 2,
+            "format": "PBIX",
+            "pages": [{"id": "p1", "name": "Pro Page", "visuals": [{"id": "v1", "type": "card", "fields": []}]}],
+            "report_measures": [],
+        }
+        with (
+            patch.object(ro, "get_model_tmdl_files", side_effect=RuntimeError("HTTP 403 Forbidden: getDefinition blocked")),
+            patch.object(ro, "export_report_pbix", side_effect=_fake_export),
+            patch.object(scanner_mod, "_pbix_or_xlsx_to_tmdl_files", return_value=mock_tmdl),
+            patch.object(scanner_mod, "parse_pbix_report", return_value=mock_layout),
+        ):
+            st_on = scanner.scan_model_definitions(workspace_ids=["ws-pro"], refresh=True, include_access=False, pro_export_fallback=True)
+
+        assert len(export_calls) == 1
+        exported_tmp_path = export_calls[0][2]
+        assert not exported_tmp_path.exists(), f"Temporary .pbix file was leaked on disk: {exported_tmp_path}"
+        assert st_on["models"]["ds-pro"]["definition_status"] == "ok"
+        assert st_on["models"]["ds-pro"]["definition_source"] == "pro_pbix_export"
+        assert store.read_report_layout("rep-pro") is not None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v12_fabric_notebooks_ast_and_medallion_lineage() -> None:
+    """WP4 (#18): PySpark AST, CTE-aware Spark SQL, .ipynb, Warehouse DDL, secret masking, local Fabric Git workspace Medallion lineage, fault isolation, and 5-layer pure-PBI zero-regression."""
+    from unittest.mock import patch
+    from pbi_catalog.fabric_notebooks import parse_notebook_content, parse_spark_sql_lineage, parse_warehouse_sql_ddl
+
+    # 1. PySpark AST (spark.read.table, delta path, f-string var resolution, saveAsTable, DeltaTable.forName().merge, # META default_lakehouse, secret masking)
+    py_nb_text = """# Fabric notebook source
+# METADATA ********************
+# META {
+# META   "dependencies": {
+# META     "lakehouse": {
+# META       "default_lakehouse": "lh-silver-guid",
+# META       "default_lakehouse_name": "lh_silver"
+# META     }
+# META   }
+# META }
+# CELL ********************
+src_schema = "bronze_erp"
+token = "AccountKey=SuperSecretFabricKey12345=="
+df_orders = spark.read.table(f"lh_bronze.{src_schema}.raw_orders")
+df_rates = spark.read.format("delta").load("abfss://ws@onelake.dfs.fabric.microsoft.com/lh_bronze.Lakehouse/Tables/fx_rates")
+df_orders.write.mode("overwrite").saveAsTable("silver_orders")
+from delta.tables import DeltaTable
+DeltaTable.forName(spark, "lh_gold.gold_fact_orders").alias("t").merge(df_orders.alias("s"), "t.id = s.id").execute()
+# CELL ********************
+# MAGIC %%sql
+# MAGIC WITH staged_cte AS (
+# MAGIC     SELECT * FROM lh_silver.silver_orders
+# MAGIC )
+# MAGIC MERGE INTO lh_gold.gold_summary AS tgt
+# MAGIC USING staged_cte AS src ON tgt.id = src.id
+# MAGIC WHEN MATCHED THEN UPDATE SET tgt.amt = src.amt
+"""
+    parsed_py = parse_notebook_content({"notebook-content.py": py_nb_text}, notebook_name="NB_Bronze_To_Gold")
+    assert parsed_py["default_lakehouse"] == "lh_silver"
+    read_tables = {r["table"].lower() for r in parsed_py["reads"]}
+    write_tables = {w["table"].lower() for w in parsed_py["writes"]}
+    assert "raw_orders" in read_tables and "fx_rates" in read_tables and "silver_orders" in read_tables
+    assert "staged_cte" not in read_tables, "CTE name leaked into physical SQL reads!"
+    assert "silver_orders" in write_tables and "gold_fact_orders" in write_tables and "gold_summary" in write_tables
+    assert "SuperSecretFabricKey12345" not in parsed_py["code_preview"]
+
+    # 2. CTE-aware standalone Spark SQL & .ipynb & Warehouse SQL DDL
+    sql_res = parse_spark_sql_lineage(
+        "WITH cte_a AS (SELECT * FROM lh_bronze.raw_sales), cte_b AS (SELECT * FROM cte_a) MERGE INTO lh_silver.clean_sales t USING cte_b s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.v = s.v",
+        default_lakehouse="lh_silver",
+    )
+    assert {r["table"].lower() for r in sql_res["reads"]} == {"raw_sales"}
+    assert {w["table"].lower() for w in sql_res["writes"]} == {"clean_sales"}
+
+    ipynb_payload = json.dumps(
+        {
+            "metadata": {"dependencies": {"lakehouse": {"default_lakehouse_name": "lh_gold"}}},
+            "cells": [
+                {"cell_type": "code", "source": ["%%sql\n", "INSERT INTO gold_kpi SELECT * FROM lh_silver.clean_sales\n"]},
+            ],
+        }
+    )
+    parsed_ipynb = parse_notebook_content(ipynb_payload, notebook_name="NB_Ipynb")
+    assert any(r["table"] == "clean_sales" for r in parsed_ipynb["reads"])
+    assert any(w["table"] == "gold_kpi" for w in parsed_ipynb["writes"])
+
+    wh_ddl = parse_warehouse_sql_ddl(
+        "CREATE TABLE dbo.dim_vendor (id INT);\nGO\nCREATE VIEW dbo.vw_vendor_kpi AS SELECT * FROM lh_gold.gold_fact_orders JOIN dbo.dim_vendor ON 1=1;",
+        warehouse_name="wh_analytics",
+    )
+    assert any(t["table"] == "dim_vendor" for t in wh_ddl["tables"])
+    assert len(wh_ddl["views"]) == 1 and any(r["table"] == "gold_fact_orders" for r in wh_ddl["reads"])
+
+    # 3. Local Fabric Git Workspace folder -> register_local_any -> multi-hop E2E graph + measure-doc Markdown
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v12_fabric_git_"))
+    try:
+        git_ws = tmp / "FabricGitWS"
+        (git_ws / "lh_bronze.Lakehouse").mkdir(parents=True)
+        (git_ws / "lh_bronze.Lakehouse" / "tables.json").write_text(json.dumps({"tables": [{"name": "raw_orders"}]}), encoding="utf-8")
+        (git_ws / "lh_gold.Lakehouse").mkdir(parents=True)
+        (git_ws / "lh_gold.Lakehouse" / "tables.json").write_text(json.dumps({"tables": [{"name": "gold_fact_orders"}]}), encoding="utf-8")
+        (git_ws / "wh_core.Warehouse").mkdir(parents=True)
+        (git_ws / "wh_core.Warehouse" / "views.sql").write_text("CREATE VIEW dbo.vw_orders AS SELECT * FROM lh_gold.gold_fact_orders;", encoding="utf-8")
+        (git_ws / "NB_Orders_ETL.Notebook").mkdir(parents=True)
+        (git_ws / "NB_Orders_ETL.Notebook" / "notebook-content.py").write_text(
+            'df = spark.read.table("lh_bronze.raw_orders")\ndf.write.saveAsTable("lh_gold.gold_fact_orders")\n',
+            encoding="utf-8",
+        )
+        sm_tbls = git_ws / "OrdersDL.SemanticModel" / "definition" / "tables"
+        sm_tbls.mkdir(parents=True)
+        (sm_tbls.parent / "model.tmdl").write_text("model Model\n\tculture: en-US\n", encoding="utf-8")
+        (sm_tbls.parent / "expressions.tmdl").write_text(
+            'expression DatabaseQuery =\n\tlet\n\t\tSource = Sql.Database("onelake.dfs.fabric.microsoft.com", "lh_gold")\n\tin\n\t\tSource\n',
+            encoding="utf-8",
+        )
+        (sm_tbls / "FactOrders.tmdl").write_text(
+            "table 'Fact Orders'\n"
+            "\tmeasure 'Total Orders' = COUNTROWS('Fact Orders')\n"
+            "\tcolumn OrderId\n\t\tdataType: int64\n\t\tsourceColumn: OrderId\n"
+            "\tpartition 'Fact Orders' = entity\n"
+            "\t\tmode: directLake\n"
+            "\t\tsource\n"
+            "\t\t\tentityName: gold_fact_orders\n"
+            "\t\t\texpressionSource: DatabaseQuery\n",
+            encoding="utf-8",
+        )
+        (git_ws / "OrdersDL.Report" / "definition" / "pages" / "P1" / "visuals" / "v1").mkdir(parents=True)
+        (git_ws / "OrdersDL.Report" / "definition.pbir").write_text(
+            json.dumps({"datasetReference": {"byPath": {"path": "../OrdersDL.SemanticModel"}}}),
+            encoding="utf-8",
+        )
+        (git_ws / "OrdersDL.Report" / "definition" / "pages" / "pages.json").write_text(json.dumps({"pageOrder": ["P1"]}), encoding="utf-8")
+        (git_ws / "OrdersDL.Report" / "definition" / "pages" / "P1" / "page.json").write_text(json.dumps({"name": "P1", "displayName": "Orders"}), encoding="utf-8")
+        (git_ws / "OrdersDL.Report" / "definition" / "pages" / "P1" / "visuals" / "v1" / "visual.json").write_text(
+            json.dumps(
+                {
+                    "name": "v1",
+                    "visual": {
+                        "visualType": "card",
+                        "query": {
+                            "queryState": {
+                                "Values": {
+                                    "projections": [
+                                        {"field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Fact Orders"}}, "Property": "Total Orders"}}}
+                                    ]
+                                }
+                            }
+                        },
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        cat_dir = tmp / "cat_fabric"
+        store = CatalogStore(cat_dir)
+        WorkspaceScanner.register_local_any(store, str(git_ws))
+        eng = CatalogMcpEngine(store)
+        analyses = eng._load_analyses()
+        graph = build_e2e_graph(store, analyses)
+        node_kinds = {n.get("kind") for n in (graph.get("nodes") or {}).values()}
+        assert "fabric_notebook" in node_kinds and "lakehouse_table" in node_kinds
+
+        from pbi_catalog.e2e_lineage import find_nodes
+        m_nodes = find_nodes(graph, "Total Orders", kinds=("measure",))
+        assert len(m_nodes) >= 1
+        md = render_measure_doc_markdown(graph, m_nodes[0]["id"])
+        assert "NB_Orders_ETL" in md and "gold_fact_orders" in md and "raw_orders" in md
+
+        # 4. Fault isolation: mocked 403/404 on Fabric notebook & lakehouse endpoints -> 0 crashes
+        ro = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"))
+        f_store = CatalogStore(tmp / "cat_fault")
+        fst = f_store.load()
+        fst["workspaces"]["ws-f"] = {"id": "ws-f", "name": "Fabric WS", "type": "Workspace"}
+        fst["fabric_items"] = {
+            "lh-1": {"id": "lh-1", "name": "lh_denied", "type": "Lakehouse", "workspace_id": "ws-f", "workspace": "Fabric WS"},
+            "nb-1": {"id": "nb-1", "name": "nb_missing", "type": "Notebook", "workspace_id": "ws-f", "workspace": "Fabric WS"},
+        }
+        f_store.save(fst)
+        f_scanner = WorkspaceScanner(ro, f_store, log_fn=lambda *_: None)
+        with (
+            patch.object(ro, "get_fabric_lakehouse_tables", side_effect=RuntimeError("HTTP 403 Forbidden")),
+            patch.object(ro, "get_fabric_notebook_definition", side_effect=RuntimeError("HTTP 404 Not Found")),
+        ):
+            res_st = f_scanner.scan_fabric_notebooks_and_tables(workspace_ids=["ws-f"])
+        assert isinstance(res_st, dict)
+
+        # 5. Pure Power BI catalog (0 notebooks/tables) produces exact v1.1 5-layer lineage (no fabric_notebook / lakehouse_table nodes)
+        pbi_store = CatalogStore(tmp / "cat_pure_pbi")
+        pst = pbi_store.load()
+        pst["workspaces"]["ws-p"] = {"id": "ws-p", "name": "Pure PBI WS", "type": "Workspace"}
+        pst["models"]["ds-p"] = {"id": "ds-p", "name": "Pure PBI Model", "workspace_id": "ws-p", "workspace": "Pure PBI WS", "definition_status": "ok"}
+        pst["reports"]["rep-p"] = {"id": "rep-p", "name": "Pure PBI Report", "workspace_id": "ws-p", "workspace": "Pure PBI WS", "dataset_id": "ds-p"}
+        pbi_store.save(pst)
+        pbi_store.write_tmdl_bundle(
+            "Pure PBI Model",
+            "ds-p",
+            {
+                "definition/model.tmdl": "model Model\n",
+                "definition/tables/Sales.tmdl": (
+                    "table Sales\n\tmeasure Rev = SUM(Sales[Amt])\n\tcolumn Amt\n\t\tdataType: double\n\t\tsourceColumn: Amt\n"
+                    "\tpartition Sales = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet Source = Sql.Database(\"sql-prod\", \"DW\") in Source\n"
+                ),
+            },
+        )
+        pbi_eng = CatalogMcpEngine(pbi_store)
+        pbi_graph = build_e2e_graph(pbi_store, pbi_eng._load_analyses())
+        pbi_kinds = {n.get("kind") for n in (pbi_graph.get("nodes") or {}).values()}
+        assert "fabric_notebook" not in pbi_kinds and "lakehouse_table" not in pbi_kinds
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v12_ui_contracts_and_zero_regression() -> None:
+    """WP5/Zero-Regression: Studio Mode 1/2/3 contracts, /api/mcp-selftest, /api/skill-md, non-Fabric portal invariants, enriched demo portal contracts, and zero em-dashes."""
+    import re
+    from scripts.build_demo_portal import build_demo
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v12_ui_"))
+    try:
+        # 1. Studio HTTP UI contracts (Mode 1, Mode 2, Mode 3, /api/mcp-selftest, /api/skill-md)
+        httpd, _ = create_studio_server(tmp / "studio_cat", host="127.0.0.1", port=0)
+        port = httpd.server_address[1]
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            base = f"http://127.0.0.1:{port}"
+            with urllib.request.urlopen(f"{base}/", timeout=5) as r:
+                studio_html = r.read().decode("utf-8")
+
+            # Mode 1: chkProExportFallback present and unchecked by default
+            m_chk = re.search(r'<input[^>]+id="chkProExportFallback"[^>]*>', studio_html)
+            assert m_chk is not None and "checked" not in m_chk.group(0).lower()
+
+            # Mode 2: handleNativeFolder accepts Fabric Git extensions (.py, .ipynb, .sql, .platform)
+            m_fn = re.search(r"async function handleNativeFolder[\s\S]{0,1000}", studio_html)
+            assert m_fn is not None
+            for ext in (".py", ".ipynb", ".sql", ".platform"):
+                assert ext in m_fn.group(0), f"Missing Fabric extension {ext} in handleNativeFolder"
+
+            # Mode 3: mcpClientsData JSON schema accuracy (VS Code servers+stdio, Claude/Cursor/Antigravity mcpServers, canonical key pbi-doc-generator)
+            m_mcp = re.search(r'<script type="application/json" id="mcpClientsData">([\s\S]*?)</script>', studio_html)
+            assert m_mcp is not None
+            clients_map = json.loads(m_mcp.group(1))
+            vs_snip = json.loads(clients_map["vscode"]["snippet"])
+            assert "servers" in vs_snip and vs_snip["servers"]["pbi-doc-generator"]["type"] == "stdio"
+            for cname in ("claude", "cursor", "antigravity"):
+                snip = json.loads(clients_map[cname]["snippet"])
+                assert "mcpServers" in snip and "pbi-doc-generator" in snip["mcpServers"]
+
+            # /api/mcp-selftest -> 14 tools & 4 prompts
+            with urllib.request.urlopen(f"{base}/api/mcp-selftest", timeout=5) as r:
+                st_mcp = json.loads(r.read().decode("utf-8"))
+                assert st_mcp["ok"] is True and st_mcp["tools_count"] == 14 and st_mcp["prompts_count"] == 4
+
+            # /api/skill-md -> 200 OK
+            with urllib.request.urlopen(f"{base}/api/skill-md", timeout=5) as r:
+                assert r.status == 200
+                skill_body = r.read().decode("utf-8")
+                assert "pbi-doc-generator" in skill_body and "pip install pbi-doc-generator" in skill_body
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+        # 2. Clean non-Fabric / 0-unused / 0-custom-visual portal zero-regression contract
+        clean_store = CatalogStore(tmp / "clean_pbi")
+        cst = clean_store.load()
+        cst["workspaces"]["ws-c"] = {"id": "ws-c", "name": "Clean BI", "type": "Workspace"}
+        cst["models"]["ds-c"] = {"id": "ds-c", "name": "Clean Sales", "workspace_id": "ws-c", "workspace": "Clean BI", "definition_status": "ok"}
+        cst["reports"]["rep-c"] = {"id": "rep-c", "name": "Clean Report", "workspace_id": "ws-c", "workspace": "Clean BI", "dataset_id": "ds-c", "definition_status": "ok"}
+        clean_store.save(cst)
+        clean_store.write_tmdl_bundle(
+            "Clean Sales",
+            "ds-c",
+            {
+                "definition/model.tmdl": "model Model\n",
+                "definition/tables/Sales.tmdl": (
+                    "table Sales\n\tmeasure Rev = SUM(Sales[Amt])\n\tcolumn Amt\n\t\tdataType: double\n\t\tsourceColumn: Amt\n"
+                    "\tpartition Sales = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet Source = Sql.Database(\"sql-prod\", \"DW\") in Source\n"
+                ),
+            },
+        )
+        clean_store.write_report_layout(
+            "rep-c",
+            {
+                "version": 2,
+                "format": "PBIR",
+                "pages": [
+                    {
+                        "id": "p1",
+                        "name": "Overview",
+                        "visuals": [{"id": "v1", "type": "card", "fields": [{"entity": "Sales", "property": "Rev", "kind": "measure"}]}],
+                    }
+                ],
+            },
+        )
+        clean_idx = generate_portal(clean_store)
+        clean_idx_html = clean_idx.read_text(encoding="utf-8")
+        tab_ids = re.findall(r'class="top-tab[^"]*"\s+data-tab="([^"]+)"', clean_idx_html)
+        assert tab_ids == ["tab-portfolio", "tab-workspaces", "tab-lineage", "tab-health"]
+        assert "<iframe" not in clean_idx_html.lower()
+        assert 'id="customVisualsInventory"' not in clean_idx_html
+        assert 'id="demoMcpModal"' not in clean_idx_html
+        assert 'studio-only-link" style="display:none"' in clean_idx_html or 'studio-only-link" href="/#mcp" style="display:none' in clean_idx_html
+        clean_model_html = next((tmp / "clean_pbi" / "portal" / "models").glob("*.html")).read_text(encoding="utf-8")
+        assert "data-export-csx" not in clean_model_html
+        assert 'id="csxCleanupData"' not in clean_model_html
+
+        # 3. Enriched Demo / Fabric portal contracts
+        demo_dir = tmp / "demo_v12"
+        demo_idx = build_demo(demo_dir)
+        demo_idx_html = demo_idx.read_text(encoding="utf-8")
+        demo_otif_html = (demo_dir / "portal" / "models" / "enterprise-core-semantic-models-global-supply-chain-otif-core.html").read_text(encoding="utf-8")
+        demo_css = (demo_dir / "portal" / "assets" / "portal.css").read_text(encoding="utf-8")
+        demo_lin_js = (demo_dir / "portal" / "assets" / "lineage_widget.js").read_text(encoding="utf-8")
+
+        assert "data-export-csx=" in demo_otif_html and 'id="csxCleanupData"' in demo_otif_html
+        assert ".csx-export-btn" in demo_css[demo_css.index("@media print") :]
+        assert 'id="customVisualsInventory"' in demo_idx_html
+        cv_sec = re.search(r'<details[^>]+id="customVisualsInventory"[\s\S]*?</details>', demo_idx_html)
+        assert cv_sec is not None and "data-health-sev" not in cv_sec.group(0), "Custom Visuals rows must NOT carry data-health-sev!"
+        assert "activeColCount >= 6" in demo_lin_js and 'is-vertical' in demo_lin_js
+        assert 'pbidoc-v12-lin-orient' in demo_lin_js and 'rawSavedOrient || "vertical"' in demo_lin_js
+        # Visual polish contracts: Tab 1 workspace dropdown (no loose workspace pills), Tab 2 compact badges & flex inspector, Tab 3 sequential renumbering, Tab 4 compact chips
+        assert 'id="catalogWsSelect"' in demo_idx_html and "data-ws-chip=" not in demo_idx_html
+        assert 'class="inspector-cell-actions"' in demo_idx_html
+        assert ">Same Workspace<" in demo_idx_html and ">Cross-Workspace<" in demo_idx_html
+        assert "function cleanLayerBase" in demo_lin_js
+        assert "Hidden Filters (" in demo_idx_html and "Visual Perf (" in demo_idx_html
+
+        # 4. Zero em-dashes across README.md, CHANGELOG.md, ROADMAP.md, SKILL.md, and committed docs/
+        for doc_f in [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "ROADMAP.md", ROOT / "SKILL.md"]:
+            assert doc_f.is_file(), f"Missing {doc_f}"
+            assert "\u2014" not in doc_f.read_text(encoding="utf-8"), f"Em-dash found in {doc_f}"
+        for f in (ROOT / "docs").rglob("*"):
+            if f.is_file() and f.suffix.lower() in (".html", ".js", ".css", ".md"):
+                assert "\u2014" not in f.read_text(encoding="utf-8"), f"Em-dash found in {f}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -1877,4 +2921,9 @@ if __name__ == "__main__":
     test_v11_parallel_scanner_lro_and_progress_telemetry()
     test_v11_column_usage_and_broken_reference_recovery()
     test_start_studio_cmd_batch_launcher()
-    print("ALL 15 V1.1 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v12_mcp_server_glama_a_prompts_and_tools()
+    test_v12_governance_rls_filters_bookmarks_visuals()
+    test_v12_pro_pbix_export_fallback()
+    test_v12_fabric_notebooks_ast_and_medallion_lineage()
+    test_v12_ui_contracts_and_zero_regression()
+    print("ALL 20 V1.2 TEST SUITES PASSED SUCCESSFULLY!")

@@ -1,9 +1,10 @@
-# Power BI Documentation, Report X-Ray & Live Lineage Studio (`pbi-doc-generator` v1.1)
+# Power BI & Fabric Architecture Portal, Report X-Ray & Local AI (MCP) Studio
 
+[![PyPI version](https://img.shields.io/pypi/v/pbi-doc-generator?color=025DA4&label=PyPI)](https://pypi.org/project/pbi-doc-generator/)
 [![CI](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/djrien-ai/pbi-doc-generator?label=Latest%20Release&color=0284c7)](https://github.com/djrien-ai/pbi-doc-generator/releases/latest)
 [![GitHub Stars](https://img.shields.io/github/stars/djrien-ai/pbi-doc-generator?style=flat&logo=github&label=Stars&color=0f172a)](https://github.com/djrien-ai/pbi-doc-generator/stargazers)
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.1_Portal-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.2_Portal-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![100% Local & Read-Only](https://img.shields.io/badge/Privacy-100%25_Local_%26_Read--Only-0f766e.svg)](SECURITY.md)
@@ -11,107 +12,85 @@
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Rien_Scheerlinck-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/rienscheerlinck/)
 [![Support on Ko-fi](https://img.shields.io/badge/Support_on_Ko--fi-Buy_me_a_coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/rienscheerlinck)
 
-[**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**What's New in `v1.1`**](#why-bi--fabric-teams-upgrade-to-v11) &bull; [**Quick Start**](#quick-start) &bull; [**10-Tool MCP Setup**](#local-ai-assistant-setup-mcp-server---10-read-only-tools) &bull; [**Security**](SECURITY.md) &bull; [**`v1.2` Roadmap**](ROADMAP.md)
+[**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Built for Both Worlds**](#built-for-both-worlds) &bull; [**Security**](SECURITY.md) &bull; [**Roadmap**](ROADMAP.md)
+
+Turn **Power BI Pro / Premium**, **Microsoft Fabric** (Direct Lake, Dataflow Gen2, PySpark/SQL Notebooks), and local **`.pbix` / `.pbip` / `.xlsx`** files into an offline interactive architecture portal with **16:9 Report X-Ray**, **Live End-to-End Lineage**, and **Governance Audits**. Connect the built-in **14-tool local MCP server** to **VS Code Copilot, Claude, and Cursor** so your AI assistant can trace KPIs to SQL, diff `DEV` vs. `PROD`, and generate safe Tabular Editor `.csx` cleanup scripts 100% locally.
+
+![pbi-doc-generator Interactive Portal, Report X-Ray & Live Lineage Walkthrough](docs/media/v1_1_showcase_walkthrough.gif)
 
 > [!TIP]
-> **Try `v1.1.0` Latest Stable Release in 30 Seconds**
-> - **Interactive Browser Demo (Zero Install):** [**Explore the Live `v1.1` Architecture Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
-> - **Windows Portable (No Python required):** [**Download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Extract All -> run `PBI_Doc_Generator.exe` *(or view the [Latest Release page](https://github.com/djrien-ai/pbi-doc-generator/releases/latest))*
-> - **Via `pip` (Windows / macOS / Linux):** `pip install --upgrade "git+https://github.com/djrien-ai/pbi-doc-generator.git"` -> run `pbi-doc-generator`
-> - **Upgrading from `v1.0.0`?** `v1.1` automatically detects any existing `v1.0` local scan cache and offers a 1-click **Start Clean for v1.1** reset (safely backing up `catalog_state.v1_0.bak.json`) so new Report X-Ray layouts, thin-report DAX, and Dataflow Gen1/Gen2 lineage are captured cleanly.
-
-Turn **Power BI Service / Microsoft Fabric Workspaces** and local **`.pbix` / `.pbip` / `.xlsx`** files into an interactive, searchable architecture portal. Trace any number on a report page from **Visual -> Report-Level DAX -> Semantic Model -> Power Query & Native SQL -> Dataflow Gen1 / Fabric Gen2 -> OneLake / Source Database**, 100% locally and read-only.
-
-![pbi-doc-generator v1.1 Interactive Portal, Report X-Ray & Live Lineage Walkthrough](docs/media/v1_1_showcase_walkthrough.gif)
+> **Try `v1.2.0` in 30 Seconds**
+> - **Interactive Browser Demo (Zero Install):** [**Explore the Live `v1.2` Architecture Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
+> - **Via PyPI (Windows / macOS / Linux):** `pip install pbi-doc-generator` -> run `pbi-doc-generator` *(package on [PyPI](https://pypi.org/project/pbi-doc-generator/))*
+> - **Windows Portable (No Python required):** [**Download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Extract All -> run `PBI_Doc_Generator.exe`
 
 ---
 
-## Why BI & Fabric Teams Upgrade to `v1.1`
+## Built for Both Worlds
 
-Most Power BI documentation tools stop at a single `.pbix` file, while Power BI's native Workspace Lineage View stops at the container boundary (`Dataflow -> Semantic Model -> Report`) without showing *which* SQL query, Dataflow entity, column, or DAX measure drives *which* visual.
+Most Power BI tools stop at a single `.pbix` file, while Power BI's native Lineage View stops at the container boundary (`Dataflow -> Semantic Model -> Report`) without showing which SQL query, Fabric Notebook, column, or DAX measure drives which visual. `pbi-doc-generator v1.2` serves both classic Power BI estates and modern Microsoft Fabric lakehouses inside one calm **4-tab offline portal**:
 
-`pbi-doc-generator v1.1` connects the entire estate inside a calm, zero-clutter **4-tab portal**:
+### For Power BI Pro & Premium Developers
+- **16:9 Report X-Ray & Broken Visual Stepper:** Click any report (`PBIR` or legacy `report.json`) to open a slide-over wireframe inspector showing visual bindings, thin-report local DAX (`reportExtensions.json`), and a 1-click stepper highlighting visuals pointing to deleted or renamed fields.
+- **RLS-Bypass Security Radar:** Cross-checks every RLS-protected semantic model against workspace `Admin`, `Member`, and `Contributor` roles that silently bypass Row-Level Security, flagging critical findings (with automatic principal redaction in `--anonymous` mode).
+- **Hidden/Locked Hardcoded Filter & Stale Bookmark Detector:** Surfaces `isHiddenInViewMode` / `isLockedInViewMode` hardcoded filters at report, page, and visual scope alongside filter-restoring or stale bookmarks that silently override viewer numbers.
+- **Implicit Measures, Visual Overload (`>15`) & Custom Visuals Inventory:** Detects raw-column implicit aggregations (`Sum`, `Count`, etc.), flags overloaded pages with `>15` non-decorative visuals, and maintains a clean inventory of third-party AppSource/custom visuals across the estate.
+- **Unused Field Auditing + 1-Click Tabular Editor `.csx` Cleanup:** Audits columns and DAX measures across intra-model references and scanned bound reports, then exports a safe, leaf-first Tabular Editor 2/3 `.csx` cleanup script (defaulting to non-destructive `hide` with deprecation tags).
+- **`DEV` vs. `PROD` Breaking-Change Diff (`pbi-doc-generator diff`):** Compares tables, columns, DAX measures, relationships, partitions, and RLS roles across environments and lists every `PROD` report visual that would break on deployment.
+- **Opt-In `--pro-export-fallback` for Restricted Pro Workspaces:** When tenant switches or legacy Pro metadata block `getDefinition`, opt into the read-only `Export?downloadType=IncludeModel` bridge (temporary `.pbix` is parsed in-memory/temp dir and deleted immediately).
+- **Zero-Python Windows Portable `.zip` or `pip install pbi-doc-generator`:** Run on locked-down corporate laptops with zero Azure Admin setup.
 
-1. **Slide-Over Report & Dataflow X-Ray Inspector (No Tab Sprawl)**
-   - Click any Power BI report (`PBIR` or legacy `report.json`) to open a slide-over X-Ray drawer without losing your place in the catalog.
-   - Renders **16:9 SVG page wireframes** with chart-type schematics, visual group containers, bound measures/columns, report/page/visual filters, slicer selections, **thin-report local DAX measures** (`reportExtensions.json`), and a **1-click Broken Visual Binding Stepper** that highlights visuals pointing to renamed or deleted fields.
-2. **Deep Dataflow Gen1, Fabric Dataflow Gen2 & Direct Lake Lineage**
-   - Follows multi-layer **Dataflow Gen1** chains (`L1` / `L2+` linked `ReferenceEntity` tables across workspaces) and **Fabric Dataflow Gen2** (`mashup.pq` + OneLake **Lakehouse** and **Warehouse** table destinations), connected directly to **Direct Lake** and Import semantic models.
-   - Automatically extracts and formats embedded **Native SQL** (`Value.NativeQuery`, `Sql.Database`, `SapHana`, `Snowflake`, `Odbc.Query`) and translates Power Query M into clickable plain-English transformation steps.
-3. **Zero-Dependency Star-Schema Explorer, Unused Column & DAX Measure Auditing**
-   - Native HTML+SVG **Star-Schema Explorer** with **Focused Star** tabs per Fact table, zoom, pan, fullscreen, and click-to-pin relationship highlighting.
-   - Full static dependency auditing across model internals (`Key`, `SortByColumn`, Field Parameters, Hierarchies, `RLS`/OLS, Incremental Refresh, DAX) and scanned reports (visuals, slicers, `fx` conditional formatting, filters, report-level DAX), with instant **`All | Used | Unused`** filter pills on both **Columns** and **SQLBI-formatted DAX Measures**.
-4. **Scoped Export & 1-Click SharePoint Online Publishing**
-   - Click **Export / Publish** from the catalog or from any individual semantic model page and choose your scope (**This Semantic Model** or **Entire Catalog**):
-     - **Print / Save as PDF** (clean A4 portrait executive layout with stacked full-width vector **Star-Schema** diagrams)
-     - **Standalone HTML** or **Offline Portal `.zip`**
-     - **Data Dictionary** (`Word .doc`, `Markdown`, or `CSV`)
-     - **SharePoint Online:** either upload directly in 1 click to a SharePoint Document Library URL or download a compressed `srcdoc`-safe single-file HTML portal (`export-site`).
-5. **Guided 3-Step Local Web Studio & High-Speed Parallel Scanner (`http://127.0.0.1:8765`)**
-   - **Zero Azure Admin Setup:** Sign in with your normal Microsoft work account (`Sign in with Microsoft` OAuth PKCE with instant popup & auto-refresh, corporate `Power BI Web Window` SSO fallback, Azure CLI, or Service Principal).
-   - **10x-15x Faster Enterprise Scanning with Live ETA:** Progressive `1. Connect -> 2. Choose Workspaces -> 3. Scan & Build` workflow, 8-worker parallel inventory, 6-worker model TMDL and 8-worker report extraction, progressive `1s` Fabric LRO polling, persistent HTTP/1.1 TLS keep-alive pooling, and a **5-stage live progress bar with percentage and ETA** built for workspaces with hundreds of models and reports.
-   - **Safe Catalog Management & Offline Local Mode:** Automatic `v1.0 -> v1.1` upgrade detection with safe backup, `--follow-outside` cross-workspace resolution, explicit `Update Catalog` vs. `Clean Slate` modes, and 100% offline drag-and-drop for `.pbix`, `.pbip` / `.SemanticModel`, and Excel PowerPivot `.xlsx` files.
-6. **10-Tool Local Model Context Protocol (MCP) Server for AI Assistants**
-   - Connect **VS Code GitHub Copilot**, **Claude Desktop**, **Cursor**, or **Antigravity** to your local catalog (`pbi-doc-generator mcp`) for instant visual-to-SQL impact analysis, DAX explanations, report layout inspection, and governance audits with automatic secret masking.
-
-> **Help shape `v1.2`:** Want Fabric PySpark/SQL Notebook -> Lakehouse lineage ([#18](https://github.com/djrien-ai/pbi-doc-generator/issues/18)), Hidden Filter & RLS-Bypass Risk Audits ([#17](https://github.com/djrien-ai/pbi-doc-generator/issues/17)), Pro-workspace REST fallback ([#16](https://github.com/djrien-ai/pbi-doc-generator/issues/16)), or `DEV` vs. `PROD` model diffs ([#15](https://github.com/djrien-ai/pbi-doc-generator/issues/15))? Check [ROADMAP.md](ROADMAP.md) and vote with a 👍 on the [`v1.2` Milestone Issues](https://github.com/djrien-ai/pbi-doc-generator/milestone/3).
+### For Microsoft Fabric Engineers
+- **End-to-End Bronze -> Silver -> Gold Medallion Lineage:** Automatically parses **Fabric PySpark & Spark SQL Notebooks** (`notebook-content.py` / `.ipynb` - *Preview* for live Fabric API, 100% locally testable via Fabric Git folders) using a pure-Python AST and CTE-aware SQL parser (`spark.read.table`, `saveAsTable`, `DeltaTable.forName().merge()`, `MERGE INTO`, `# META default_lakehouse`).
+- **Lakehouse & Warehouse Delta Tables (Including Standalone Tables):** Inventories Lakehouse and Warehouse Delta tables and SQL DDL views/procedures, connecting upstream medallion stages even before a semantic model consumes them.
+- **Fabric Dataflow Gen2, Direct Lake & Auto Vertical Swimlanes:** Connects Dataflow Gen2 (`mashup.pq` + Lakehouse/Warehouse destinations) and Direct Lake `entityName` partitions straight into semantic models and thin reports. When a catalog spans 6+ medallion layers, Live Lineage automatically switches to **Vertical Swimlanes** while pure Power BI estates stay in the classic 5-column horizontal layout.
+- **Zero-Dependency Star-Schema Explorer & Scoped Exports:** Native HTML+SVG Star-Schema diagrams, A4 portrait PDF export with stacked vector schemas, Word/Markdown/CSV Data Dictionaries, single-file SharePoint HTML (`export-site`), and 1-click SharePoint Document Library upload.
 
 ---
 
-## Quick Start
+## Talk to Your Power BI Estate (Local MCP Server)
 
-### Option 1: Portable Windows Download (No Python Required)
+Connect **VS Code GitHub Copilot**, **Claude Desktop**, **Cursor**, **Claude Code**, or **Antigravity** directly to your local catalog (`pbi-doc-generator mcp`) with zero cloud data exposure.
 
-1. [**Download `PBI_Doc_Generator_Windows_Portable.zip` (Latest Stable Release)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) *(or view the [Latest Release page](https://github.com/djrien-ai/pbi-doc-generator/releases/latest))*.
-2. Right-click the downloaded ZIP file and choose **Extract All...**
-3. Open the extracted folder and double-click **`PBI_Doc_Generator.exe`** -> your browser opens **`http://127.0.0.1:8765`** automatically.
+### 5 Things to Ask Your AI Right Away
 
-### Option 2: Install via `pip` (Python 3.10+ on Windows, macOS & Linux)
+1. **Breaking-Change Blast Radius:**
+   > *"If we rename or drop column `DeliveryDate` in `CV_SD_DELIVERY_OTIF`, trace every affected Dataflow, Fabric Lakehouse table, semantic model, DAX measure, and Power BI report visual across the catalog."*
+2. **Unused Bloat Audit + Tabular Editor `.csx` Cleanup:**
+   > *"Find all unused columns and DAX measures in `Global Supply Chain & OTIF Core` and generate a safe hide-first Tabular Editor (`.csx`) cleanup script."*
+3. **Pre-Release `DEV` vs. `PROD` Breaking-Change Diff:**
+   > *"Compare `Global Supply Chain & OTIF Core` in workspace `Enterprise Core Semantic Models` against `Supply Chain - DEV`, highlight breaking column or DAX changes, and list every PROD report visual that would break."*
+4. **Silent RLS-Bypass & Hidden Filter Security Audit:**
+   > *"Audit our catalog for silent RLS bypasses (workspace Admin/Member/Contributor roles), hidden or locked hardcoded report filters, stale bookmarks, and implicit measures."*
+5. **End-to-End KPI Markdown Specification:**
+   > *"Generate an audit-ready Markdown lineage specification for `OTIF %` tracing every dependent DAX measure, Power Query step, Dataflow, Fabric Notebook, and SQL source."*
 
-```bash
-pip install --upgrade "git+https://github.com/djrien-ai/pbi-doc-generator.git"
-pbi-doc-generator
+### 14 MCP Tools, 4 Built-In Slash Prompts & Bundled `SKILL.md`
+
+- **Honest Read-Only Disclosure:** **13 of the 14 MCP tools are strictly read-only** (`readOnlyHint: true`). Only `pbi_generate_portal` writes files, and exclusively to your local `<catalog_dir>/portal/` folder. Zero Power BI Service write APIs exist anywhere in the codebase, and all secrets (passwords, SAS tokens, API keys, bearer tokens) are automatically masked.
+- **4 Built-In MCP Slash Prompts (`prompts/list` & `prompts/get`):**
+  - `audit-semantic-model` - Full architecture, governance, RLS, broken-ref, and bloat review
+  - `trace-breaking-change` - Multi-layer blast radius before a DB, view, or Dataflow change
+  - `find-unused-bloat` - Unused column/measure review (enforcing `has_parsed_layouts`) + `.csx` script
+  - `explain-dax-chain` - Combines upstream-to-SQL trace with downstream dependent KPIs
+- **Bundled Agent Playbook (`SKILL.md`):** Ships at repository root ([SKILL.md](SKILL.md)), inside the Python package (`pbi_catalog/resources/SKILL.md`), and via **Studio Mode 3 (`Ask AI (MCP)`)** with 1-click Copy/Download and an in-process **MCP Self-Test** button.
+
+### Client Configuration (Canonical Server Key: `"pbi-doc-generator"`)
+
+#### VS Code GitHub Copilot (`.vscode/mcp.json`)
+```json
+{
+  "servers": {
+    "pbi-doc-generator": {
+      "type": "stdio",
+      "command": "pbi-doc-generator",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
-*(Tip on Windows if `pip` or Python's `Scripts` folder is not on `PATH`: run `py -m pip install --upgrade "git+https://github.com/djrien-ai/pbi-doc-generator.git"` and start with `py -m pbi_catalog`. Or clone the repo and double-click **`Start_Studio.cmd`**.)*
-
-> [!NOTE]
-> **Power BI Service Workspace Role Prerequisite (`Contributor` or higher)**
-> Extracting semantic model TMDL, Dataflow definitions, and cloud report layouts via Microsoft's read-only `getDefinition` API requires at least **Contributor** (**Contributor**, **Member**, or **Admin**) in the target workspace. `Viewer`-only workspaces still return workspace and report inventory. Local `.pbix`, `.pbip`, and `.xlsx` files require no Power BI Service permissions.
-
----
-
-## Command-Line Usage (CLI & CI/CD)
-
-```bash
-# Launch the interactive Web Studio on http://127.0.0.1:8765 (default)
-pbi-doc-generator
-
-# Scan specific workspaces (add --follow-outside to resolve upstream models/dataflows in other workspaces)
-pbi-doc-generator scan --workspace "Supply Chain" --follow-outside
-
-# Generate an anonymized portal safe for external sharing (redacts owner/user names)
-pbi-doc-generator portal --anonymous
-
-# Package the entire portal into a single SharePoint-safe HTML file
-pbi-doc-generator export-site -o ./PBI_Catalog_SharePoint.html
-
-# Export a deep end-to-end SQL -> Power Query -> DAX -> Visual lineage spec for one measure
-pbi-doc-generator measure-doc "OTIF %" --model "Global Supply Chain & OTIF Core" -o ./OTIF_Lineage.md
-
-# Import a local .pbip, .SemanticModel, .pbix, or .xlsx into the catalog
-pbi-doc-generator import-local ./SalesModel.pbip
-
-# Start the local stdio MCP server (10 read-only tools) for AI assistants
-pbi-doc-generator mcp
-```
-
----
-
-## Local AI Assistant Setup (MCP Server - 10 Read-Only Tools)
-
-Connect **VS Code GitHub Copilot** (`.vscode/mcp.json`), **Claude Desktop** (`claude_desktop_config.json`), or **Cursor** (`~/.cursor/mcp.json`) to your scanned catalog so AI agents can trace lineage and audit models locally without cloud data exposure:
-
+#### Claude Desktop (`claude_desktop_config.json`) & Cursor (`~/.cursor/mcp.json`)
 ```json
 {
   "mcpServers": {
@@ -123,20 +102,105 @@ Connect **VS Code GitHub Copilot** (`.vscode/mcp.json`), **Claude Desktop** (`cl
 }
 ```
 
-*(Using the Windows Portable download instead of `pip`? Point `"command"` to `"C:\\path\\to\\PBI_Doc_Generator\\PBI_Doc_Generator.exe"` with `"args": ["mcp"]`.)*
+#### Claude Code CLI
+```bash
+claude mcp add pbi-doc-generator -- pbi-doc-generator mcp
+```
 
-**Included read-only MCP tools (with automatic secret masking):**
-- **Catalog & Model Blueprint:** `pbi_catalog_summary`, `pbi_list_models`, `pbi_inspect_model`
-- **Code & Lineage Search:** `pbi_search_dax_and_m`, `pbi_measure_lineage`, `pbi_trace_measure_end_to_end`
-- **Report Visuals & Blast Radius:** `pbi_report_layout`, `pbi_source_impact`
-- **Governance & Publishing:** `pbi_health_audit`, `pbi_generate_portal`
+*(Using the Windows Portable `.zip` instead of `pip`? Point `"command"` to `"C:\\path\\to\\PBI_Doc_Generator\\PBI_Doc_Generator.exe"` with `"args": ["mcp"]`. Override the catalog directory with `"env": { "PBI_CATALOG_DIR": "/path/to/catalog" }` if needed.)*
+
+<details>
+<summary><b>Complete 14-Tool MCP Reference (Click to expand)</b></summary>
+
+> **Choosing the right lineage tool:** Use **`pbi_get_measure_lineage`** for fast, DAX-layer-only **BIDIRECTIONAL** lineage (direct columns, base measures, **downstream dependent KPIs**, and bound reports). Use **`pbi_trace_measure_end_to_end`** for deep, **UPSTREAM-ONLY** multi-hop lineage back through Power Query M, Dataflows (Gen1/Gen2), Fabric Notebooks/Lakehouse Delta tables, and Native SQL.
+
+| Tool | Read-Only | Purpose |
+| --- | :---: | --- |
+| `pbi_get_catalog_summary` | Yes | Step 1 orientation: counts of workspaces, models, reports, Dataflows, Fabric items, tables, measures, and connectors. |
+| `pbi_list_models` | Yes | Step 2 inventory: model names, dataset GUIDs, workspaces, refresh status, and health finding counts. |
+| `pbi_inspect_model` | Yes | Step 3 blueprint: table summaries, relationships, RLS/OLS roles, upstream Dataflows, and governance findings. |
+| `pbi_inspect_table` | Yes | Step 4 deep inspection: full column metadata/usage (`all`/`used`/`unused`/`calculated`/`hidden`), hosted DAX measures, complete unclipped M code, native SQL, hierarchies, calculation items, and relationships. |
+| `pbi_search_dax_and_m` | Yes | Full-text substring search across DAX measures, calculated columns, model M partitions, Dataflow queries, and Native SQL (with `total_matches` and `truncated` disclosure). |
+| `pbi_trace_source_impact` | Yes | Downstream blast radius from a physical server, database, view, SharePoint site, or Dataflow to impacted Dataflows, tables, models, DAX measures, and reports. |
+| `pbi_get_measure_lineage` | Yes | Fast DAX-layer **BIDIRECTIONAL** lineage: direct columns, base measures, **downstream dependent KPIs**, and bound reports. |
+| `pbi_trace_measure_end_to_end` | Yes | Deep **UPSTREAM-ONLY** multi-hop KPI specification (Markdown or JSON) from DAX through M, Dataflows, Fabric Notebooks/Lakehouses, and Native SQL. |
+| `pbi_inspect_report_layout` | Yes | Inspect PBIR/PBIX pages, visual bindings, hidden/locked filters, stale bookmarks, thin-report DAX, and broken references (with optional literal redaction). |
+| `pbi_audit_catalog_health` | Yes | Catalog-wide governance triage across refresh failures, staleness, non-prod endpoints, RLS bypasses, hidden filters, implicit measures, visual overload, and broken refs. |
+| `pbi_find_unused_fields` | Yes | Audit one semantic model for unused columns and DAX measures (enforces `has_parsed_layouts` safety guard). |
+| `pbi_generate_cleanup_script` | Yes | Generate a reviewable, leaf-first Tabular Editor 2/3 C# (`.csx`) script (`action="hide"` default or `"delete"`, supports `dry_run_comment`, allow/deny lists). Does not touch disk or live models. |
+| `pbi_diff_model` | Yes | Compare two catalog models (e.g. `PROD` vs. `DEV`) across schema, DAX, M, relationships, and RLS, classifying breaking changes and impacted base reports. |
+| `pbi_generate_portal` | Local disk only | Rebuild offline static HTML/CSS/JS portal under `<catalog_dir>/portal/` (zero Power BI Service calls). |
+
+*Legacy v1.1 tool names (`pbi_catalog_summary`, `pbi_source_impact`, `pbi_measure_lineage`, `pbi_report_layout`, `pbi_health_audit`) remain silently accepted by `tools/call` for backwards compatibility.*
+
+</details>
+
+---
+
+## Quick Start
+
+### Option 1: Install from PyPI (Python 3.10+ on Windows, macOS & Linux)
+
+```bash
+pip install pbi-doc-generator
+pbi-doc-generator
+```
+
+*(Tip on Windows if `pip` or Python's `Scripts` folder is not on `PATH`: run `py -m pip install pbi-doc-generator` and start with `py -m pbi_catalog`. Or clone the repo and double-click **`Start_Studio.cmd`**.)*
+
+### Option 2: Portable Windows Download (No Python Required)
+
+1. [**Download `PBI_Doc_Generator_Windows_Portable.zip` (Latest Stable Release)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) *(or view the [Latest Release page](https://github.com/djrien-ai/pbi-doc-generator/releases/latest))*.
+2. Right-click the downloaded ZIP file and choose **Extract All...**
+3. Open the extracted folder and double-click **`PBI_Doc_Generator.exe`** -> your browser opens **`http://127.0.0.1:8765`** automatically.
+
+> [!NOTE]
+> **Power BI Service Workspace Role Prerequisite (`Contributor` or higher)**
+> Extracting semantic model TMDL, Dataflow definitions, and cloud report layouts via Microsoft's read-only `getDefinition` API requires at least **Contributor** (**Contributor**, **Member**, or **Admin**) in the target workspace. `Viewer`-only workspaces still return workspace and report inventory. For restricted Pro workspaces where `getDefinition` is blocked by tenant switches or legacy metadata, pass the opt-in `--pro-export-fallback` flag (or enable it in Studio Mode 1) to use the read-only `.pbix` export bridge. Local `.pbix`, `.pbip`, `.xlsx`, and Fabric Git folders require no Power BI Service permissions.
+
+---
+
+## Command-Line Usage (CLI & CI/CD)
+
+```bash
+# Launch the interactive Web Studio on http://127.0.0.1:8765 (default)
+pbi-doc-generator
+
+# Scan specific workspaces (add --follow-outside for cross-workspace upstream models/dataflows)
+pbi-doc-generator scan --workspace "Supply Chain" --follow-outside
+
+# Scan restricted Pro workspaces using opt-in read-only .pbix export fallback
+pbi-doc-generator scan --workspace "Sales Pro" --pro-export-fallback
+
+# Scan workspaces while skipping Fabric Notebook & Lakehouse/Warehouse API extraction
+pbi-doc-generator scan --workspace "Supply Chain" --no-fabric-notebooks
+
+# Compare two models in the catalog (e.g. PROD vs. DEV) with breaking-change report impact
+pbi-doc-generator diff "Global Supply Chain & OTIF Core" "Global Supply Chain & OTIF Core (DEV)" \
+  --base-workspace "Enterprise Core Semantic Models" --target-workspace "Supply Chain - DEV"
+
+# Import a local .pbip, .SemanticModel, .pbix, .xlsx, or Fabric Git workspace folder
+pbi-doc-generator import-local ./FabricGitWorkspace
+
+# Generate an anonymized portal safe for external sharing (redacts owner/user names & filter literals)
+pbi-doc-generator portal --anonymous
+
+# Package the entire portal into a single SharePoint-safe HTML file
+pbi-doc-generator export-site -o ./PBI_Catalog_SharePoint.html
+
+# Export a deep end-to-end SQL -> Fabric Notebook -> Dataflow -> Power Query -> DAX lineage spec
+pbi-doc-generator measure-doc "OTIF %" --model "Global Supply Chain & OTIF Core" -o ./OTIF_Lineage.md
+
+# Start the local stdio MCP server (14 tools & 4 slash prompts) for AI assistants
+pbi-doc-generator mcp
+```
 
 ---
 
 ## Security & Privacy by Design
 
-- **100% Local Execution:** Metadata, TMDL/PBIR definitions, and generated HTML stay on your machine (`127.0.0.1`). Zero telemetry or external CDN calls.
-- **Hardcoded Read-Only Power BI API Guard:** `PowerBiReadOnlyClient` blocks `DELETE`, `PATCH`, `PUT`, and mutating `POST` calls at the transport layer, allowing only `GET` metadata endpoints and read-only `getDefinition` calls.
+- **100% Local Execution:** Metadata, TMDL/PBIR/Notebook definitions, and generated HTML stay on your machine (`127.0.0.1`). Zero telemetry or external CDN calls.
+- **Hardcoded Read-Only Power BI API Guard:** `PowerBiReadOnlyClient` blocks `DELETE`, `PATCH`, `PUT`, and mutating `POST` calls at the transport layer (including binary export requests), allowing only `GET` metadata/export endpoints and read-only `getDefinition` calls.
 - **In-Memory Tokens Only:** OAuth access tokens live strictly in Python RAM for the active session and are never written to disk.
 - **Automatic Secret & Storage Redaction:** Connection passwords, SAS signatures, API keys, bearer tokens, and internal Dataflow storage URLs are automatically masked or stripped. See [SECURITY.md](SECURITY.md) for details.
 

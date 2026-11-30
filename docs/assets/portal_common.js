@@ -60,7 +60,7 @@
             });
         }
         var root = nodes[rootId];
-        var byKind = { source: [], dataflow_query: [], expression: [], table: [], calc_table: [], calc_column: [], measure: [] };
+        var byKind = { source: [], fabric_notebook: [], lakehouse_table: [], dataflow_query: [], expression: [], table: [], calc_table: [], calc_column: [], measure: [] };
         order.forEach(function (id) {
             var n = nodes[id];
             if (n && byKind[n.kind]) byKind[n.kind].push(n);
@@ -113,6 +113,20 @@
                 if (q.code) lines.push("", "```powerquery", q.code, "```");
                 lines.push("");
             });
+        }
+
+        if (byKind.fabric_notebook.length || byKind.lakehouse_table.length) {
+            lines.push("## 3b. Upstream Fabric Notebooks & Lakehouse / Warehouse Tables (" + (byKind.fabric_notebook.length + byKind.lakehouse_table.length) + ")", "");
+            byKind.lakehouse_table.forEach(function (lh) {
+                lines.push("- **" + (lh.item_type || "Lakehouse") + " Table:** `" + (lh.lakehouse ? (lh.lakehouse + ".") : "") + (lh.name || "") + "` (" + (lh.format || "Delta") + ")");
+            });
+            byKind.fabric_notebook.forEach(function (nb) {
+                lines.push("### Fabric Notebook: `" + (nb.name || "") + "` (" + (nb.language || "pyspark") + ")");
+                if (nb.default_lakehouse) lines.push("- **Default Lakehouse:** `" + nb.default_lakehouse + "`");
+                if (nb.code) lines.push("", "```" + (nb.lang || "python"), nb.code, "```");
+                lines.push("");
+            });
+            lines.push("");
         }
 
         var pqNodes = byKind.expression.concat(byKind.table).concat(byKind.calc_table);
@@ -479,7 +493,7 @@
                      '<button type="button" class="publish-top-btn" id="btnDirectPublishSp"' + (validInitialSp ? '' : ' disabled title="Paste a https:// SharePoint Document Library URL above first"') + '>Publish Directly to SharePoint &rarr;</button>' +
                      '<button type="button" class="lin-btn" id="btnDownloadSpFile">Download SharePoint File</button>' +
                    '</div>')
-                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-catalog studio</code> for 1-click direct URL publishing.</p>' +
+                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-doc-generator studio</code> for 1-click direct URL publishing.</p>' +
                    '<div class="publish-card-actions">' +
                      '<button type="button" class="publish-top-btn" id="btnDownloadSpFile">Download SharePoint File (.html)</button>' +
                    '</div>');
@@ -798,6 +812,22 @@
         if (traceBtn && !traceBtn.closest(".xray-drawer")) {
             e.preventDefault();
             if (window.PbiFocusLineage) window.PbiFocusLineage(traceBtn.getAttribute("data-trace-e2e"));
+            return;
+        }
+        var csxBtn = e.target.closest("[data-export-csx]");
+        if (csxBtn) {
+            e.preventDefault();
+            var csxKind = csxBtn.getAttribute("data-export-csx") || "all";
+            var csxTag = document.getElementById("csxCleanupData");
+            if (csxTag) {
+                try {
+                    var csxMap = JSON.parse(csxTag.textContent || "{}");
+                    var entry = csxMap[csxKind] || csxMap.all;
+                    if (entry && entry.script) {
+                        triggerDownload(entry.filename || ("cleanup_" + csxKind + ".csx"), "text/plain;charset=utf-8", entry.script);
+                    }
+                } catch (csxErr) {}
+            }
             return;
         }
         var mdBtn = e.target.closest("[data-export-measure-md]");

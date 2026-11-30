@@ -28,6 +28,8 @@ KIND_ORDER = {
     "table": 2,
     "expression": 3,
     "dataflow_query": 4,
+    "lakehouse_table": 5,
+    "fabric_notebook": 5.5,
     "source": 6,
 }
 KIND_LABEL = {
@@ -37,6 +39,8 @@ KIND_LABEL = {
     "table": "Model table",
     "expression": "Dataset query (Power Query)",
     "dataflow_query": "Dataflow query",
+    "lakehouse_table": "Lakehouse / Warehouse table",
+    "fabric_notebook": "Fabric notebook (PySpark / SQL)",
     "source": "Data source",
 }
 
@@ -525,6 +529,193 @@ def build_e2e_graph(store: CatalogStore, analyses: list[dict] | None = None) -> 
                 g.edge(nid, resolve_df_ref(ref), "linked entity", "dataflow")
             g.nodes[nid]["sql"] = _sql_entries(q.get("native_sql"), g.add_m_sources(nid, q))
 
+    # ---------------- Fabric Lakehouse / Warehouse Tables & Notebooks ----------------
+    fabric_notebooks = state.get("fabric_notebooks") or {}
+    lakehouse_tables = state.get("lakehouse_tables") or {}
+    has_fabric = bool(fabric_notebooks or lakehouse_tables)
+    notebook_summaries: list[dict] = []
+    lh_table_summaries: list[dict] = []
+
+    lh_by_lhname_tbl: dict[tuple[str, str], str] = {}
+    lh_by_lhid_tbl: dict[tuple[str, str], str] = {}
+    lh_by_schema_tbl: dict[tuple[str, str], list[str]] = collections.defaultdict(list)
+    lh_by_bare_tbl: dict[str, list[str]] = collections.defaultdict(list)
+
+    if has_fabric:
+        def _register_lh_node(
+            lh_id_or_name: str,
+            lh_name: str,
+            tbl_name: str,
+            schema: str = "",
+            workspace: str = "",
+            item_type: str = "Lakehouse",
+            fmt: str = "Delta",
+            location: str = "",
+            sql: str = "",
+        ) -> str:
+            t_low = tbl_name.strip().lower()
+            lh_key = (lh_id_or_name or lh_name or "default").strip()
+            nid = f"lh:{lh_key}:{t_low}"
+            display_group = lh_name or workspace or item_type
+            g.node(
+                nid,
+                kind="lakehouse_table",
+                name=f"{schema}.{tbl_name}" if schema else tbl_name,
+                table=tbl_name,
+                schema=schema,
+                group=display_group,
+                lakehouse=lh_name,
+                lakehouse_id=lh_key,
+                workspace=workspace,
+                item_type=item_type,
+                format=fmt,
+                location=location,
+                code=sql,
+                lang="sql" if sql else "",
+            )
+            if lh_name:
+                lh_by_lhname_tbl[(lh_name.strip().lower(), t_low)] = nid
+            if lh_key:
+                lh_by_lhid_tbl[(lh_key.lower(), t_low)] = nid
+            if schema:
+                if nid not in lh_by_schema_tbl[(schema.strip().lower(), t_low)]:
+                    lh_by_schema_tbl[(schema.strip().lower(), t_low)].append(nid)
+            if nid not in lh_by_bare_tbl[t_low]:
+                lh_by_bare_tbl[t_low].append(nid)
+            return nid
+
+        view_upstream_jobs: list[tuple[str, dict]] = []
+        for t_meta in lakehouse_tables.values():
+            tname = (t_meta.get("name") or "").strip()
+            if not tname:
+                continue
+            lh_id = (t_meta.get("lakehouse_id") or t_meta.get("lakehouse_name") or "default").strip()
+            lh_name = (t_meta.get("lakehouse_name") or "").strip()
+            t_nid = _register_lh_node(
+                lh_id_or_name=lh_id,
+                lh_name=lh_name,
+                tbl_name=tname,
+                schema=(t_meta.get("schema") or "").strip(),
+                workspace=(t_meta.get("workspace") or "").strip(),
+                item_type=(t_meta.get("item_type") or "Lakehouse").strip(),
+                fmt=(t_meta.get("format") or "Delta").strip(),
+                location=(t_meta.get("location") or "").strip(),
+                sql=(t_meta.get("sql") or "").strip(),
+            )
+            if t_meta.get("upstream_reads"):
+                view_upstream_jobs.append((t_nid, t_meta))
+
+        def _resolve_lh_ref(
+            ref: dict,
+            fallback_ws: str = "",
+            fallback_lh: str = "",
+            fallback_lh_id: str = "",
+        ) -> str | None:
+            tname = (ref.get("table") or "").strip()
+            if not tname:
+                return None
+            if tname.lower().startswith("files/"):
+                return g.source_node("OneLake Files", ref.get("lakehouse") or fallback_lh, "", tname, "")
+            t_low = tname.lower()
+            ref_lh = (ref.get("lakehouse") or fallback_lh or "").strip()
+            ref_schema = (ref.get("schema") or "").strip()
+            if ref_lh and (ref_lh.lower(), t_low) in lh_by_lhname_tbl:
+                return lh_by_lhname_tbl[(ref_lh.lower(), t_low)]
+            if fallback_lh_id and (not ref_lh or ref_lh.lower() == fallback_lh.lower()):
+                if (fallback_lh_id.lower(), t_low) in lh_by_lhid_tbl:
+                    return lh_by_lhid_tbl[(fallback_lh_id.lower(), t_low)]
+            if ref_lh and (ref_lh.lower(), t_low) in lh_by_lhid_tbl:
+                return lh_by_lhid_tbl[(ref_lh.lower(), t_low)]
+            if not ref_lh and ref_schema and lh_by_schema_tbl.get((ref_schema.lower(), t_low)):
+                return lh_by_schema_tbl[(ref_schema.lower(), t_low)][0]
+            if not ref_lh and len(lh_by_bare_tbl.get(t_low) or []) == 1:
+                return lh_by_bare_tbl[t_low][0]
+            new_lh_id = (
+                fallback_lh_id
+                if (fallback_lh_id and (not ref_lh or ref_lh.lower() == fallback_lh.lower()))
+                else (ref_lh.lower() or "default")
+            )
+            return _register_lh_node(
+                lh_id_or_name=new_lh_id,
+                lh_name=ref_lh,
+                tbl_name=tname,
+                schema=ref_schema,
+                workspace=fallback_ws,
+            )
+
+        for view_nid, v_meta in view_upstream_jobs:
+            for r in v_meta.get("upstream_reads") or []:
+                src_nid = _resolve_lh_ref(
+                    r,
+                    fallback_ws=v_meta.get("workspace", ""),
+                    fallback_lh=v_meta.get("lakehouse_name", ""),
+                    fallback_lh_id=v_meta.get("lakehouse_id", ""),
+                )
+                if src_nid:
+                    g.edge(view_nid, src_nid, "SQL view reads", "fabric")
+
+        for nb_id, nb in fabric_notebooks.items():
+            nb_nid = f"nb:{nb_id}"
+            nb_name = nb.get("name") or nb_id
+            nb_ws = nb.get("workspace") or ""
+            nb_lang = (nb.get("language") or "pyspark").lower()
+            def_lh = nb.get("default_lakehouse") or ""
+            def_lh_id = nb.get("default_lakehouse_id") or ""
+            reads = list(nb.get("reads") or [])
+            writes = list(nb.get("writes") or [])
+            g.node(
+                nb_nid,
+                kind="fabric_notebook",
+                name=nb_name,
+                group=nb_ws or "Fabric Notebooks",
+                workspace=nb_ws,
+                default_lakehouse=def_lh,
+                language=nb_lang,
+                reads=reads,
+                writes=writes,
+                code=nb.get("code_preview") or "",
+                lang="sql" if nb_lang == "sql" else "python",
+            )
+            for w in writes:
+                w_nid = _resolve_lh_ref(w, fallback_ws=nb_ws, fallback_lh=def_lh, fallback_lh_id=def_lh_id)
+                if w_nid:
+                    g.edge(w_nid, nb_nid, "written by notebook", "fabric")
+            for r in reads:
+                r_nid = _resolve_lh_ref(r, fallback_ws=nb_ws, fallback_lh=def_lh, fallback_lh_id=def_lh_id)
+                if r_nid:
+                    g.edge(nb_nid, r_nid, "reads table", "fabric")
+            notebook_summaries.append(
+                {
+                    "id": nb_id,
+                    "name": nb_name,
+                    "workspace": nb_ws,
+                    "language": nb_lang,
+                    "default_lakehouse": def_lh,
+                    "reads": len(reads),
+                    "writes": len(writes),
+                }
+            )
+
+        # Wire Dataflow Gen2 destinations into matching Lakehouse/Warehouse table nodes
+        for dest_tbl_low, df_q_nids in gen2_dest_by_table.items():
+            bare_dest = dest_tbl_low.rsplit(".", 1)[-1]
+            matched_nids = list(lh_by_bare_tbl.get(dest_tbl_low) or lh_by_bare_tbl.get(bare_dest) or [])
+            for lh_nid in matched_nids:
+                for df_q_nid in df_q_nids:
+                    g.edge(lh_nid, df_q_nid, "loaded by Dataflow Gen2", "dataflow")
+
+        for nid, node in g.nodes.items():
+            if node.get("kind") == "lakehouse_table":
+                lh_table_summaries.append(
+                    {
+                        "id": nid,
+                        "name": node.get("name", ""),
+                        "lakehouse": node.get("lakehouse", ""),
+                        "workspace": node.get("workspace", ""),
+                        "item_type": node.get("item_type", "Lakehouse"),
+                    }
+                )
+
     # ---------------- Semantic models ----------------
     reports_by_ds: dict[str, list[dict]] = collections.defaultdict(list)
     for rep in state.get("reports", {}).values():
@@ -699,14 +890,37 @@ def build_e2e_graph(store: CatalogStore, analyses: list[dict] | None = None) -> 
             for p in parts:
                 if p["kind"] == "entity":
                     ent_target = p.get("entity_name") or p["name"] or t["name"]
-                    dl_obj = f"{p.get('schema_name')}.{ent_target}" if p.get("schema_name") else ent_target
-                    matched_gen2 = gen2_dest_by_table.get(ent_target.lower()) or gen2_dest_by_table.get(t["name"].lower())
-                    if matched_gen2:
-                        for q_nid in matched_gen2:
-                            g.edge(nid, q_nid, f"Direct Lake ({dl_obj})", "dataflow")
+                    ent_schema = (p.get("schema_name") or "").strip()
+                    dl_obj = f"{ent_schema}.{ent_target}" if ent_schema else ent_target
+                    matched_lh: list[str] = []
+                    if has_fabric:
+                        ent_low = ent_target.lower()
+                        t_low = t["name"].lower()
+                        if ent_schema:
+                            matched_lh = list(lh_by_schema_tbl.get((ent_schema.lower(), ent_low)) or [])
+                        if not matched_lh:
+                            matched_lh = list(lh_by_bare_tbl.get(ent_low) or lh_by_bare_tbl.get(t_low) or [])
+                        if len(matched_lh) > 1:
+                            expr_src = (p.get("expression_source") or "").lower()
+                            narrowed = [
+                                lnid
+                                for lnid in matched_lh
+                                if (g.nodes[lnid].get("lakehouse") or "").lower() in expr_src
+                                or (g.nodes[lnid].get("workspace") or "").lower() == (a.get("workspace") or "").lower()
+                            ]
+                            if narrowed:
+                                matched_lh = narrowed
+                    if matched_lh:
+                        for lh_nid in matched_lh:
+                            g.edge(nid, lh_nid, f"Direct Lake ({dl_obj})", "fabric")
                     else:
-                        src = g.source_node("Direct Lake / OneLake", p.get("expression_source") or "", "", dl_obj, "")
-                        g.edge(nid, src, "Direct Lake entity", "source")
+                        matched_gen2 = gen2_dest_by_table.get(ent_target.lower()) or gen2_dest_by_table.get(t["name"].lower())
+                        if matched_gen2:
+                            for q_nid in matched_gen2:
+                                g.edge(nid, q_nid, f"Direct Lake ({dl_obj})", "dataflow")
+                        else:
+                            src = g.source_node("Direct Lake / OneLake", p.get("expression_source") or "", "", dl_obj, "")
+                            g.edge(nid, src, "Direct Lake entity", "source")
 
             for c in t["columns"]:
                 if c.get("expr"):
@@ -756,6 +970,8 @@ def build_e2e_graph(store: CatalogStore, analyses: list[dict] | None = None) -> 
         "models": sorted(model_summaries, key=lambda m: (m["workspace"].lower(), m["name"].lower())),
         "dataflows": sorted(dataflow_summaries, key=lambda d: (d["workspace"].lower(), d["name"].lower())),
         "reports": sorted(report_summaries, key=lambda r: (r["workspace"].lower(), r["name"].lower())),
+        "notebooks": sorted(notebook_summaries, key=lambda n: (n["workspace"].lower(), n["name"].lower())),
+        "lakehouse_tables": sorted(lh_table_summaries, key=lambda t: (t["workspace"].lower(), t["lakehouse"].lower(), t["name"].lower())),
         "nodes": g.nodes,
         "edges": edges,
     }
@@ -1026,19 +1242,31 @@ def render_measure_doc_markdown(graph: dict, root_id: str) -> str:
         out += ["", f"> {root['description']}"]
 
     n_df = len({n.get("group_id") for n in by_kind["dataflow_query"]})
-    out += [
+    has_fabric_trace = bool(by_kind["lakehouse_table"] or by_kind["fabric_notebook"])
+    summary_lines = [
         "",
         "## Summary",
         "",
         f"- **{len(by_kind['source'])}** data source object(s) / SQL script(s)",
         f"- **{len(by_kind['dataflow_query'])}** dataflow quer(ies) across **{n_df}** dataflow(s)"
         + (f" in **{max(layers.values())}** dataflow layer(s)" if layers else ""),
+    ]
+    if has_fabric_trace:
+        summary_lines.append(
+            f"- **{len(by_kind['lakehouse_table'])}** Fabric Lakehouse / Warehouse table(s), "
+            f"**{len(by_kind['fabric_notebook'])}** Fabric notebook(s)"
+        )
+    summary_lines += [
         f"- **{len(by_kind['expression'])}** dataset Power Query helper quer(ies)",
         f"- **{len(by_kind['table']) + len(by_kind['calc_table'])}** model table(s), **{len(by_kind['calc_column'])}** calculated column(s)",
         f"- **{len(by_kind['measure'])}** DAX measure(s) in the calculation chain (including this one)",
         "",
-        "Data flows: **Sources** -> " + ("**Dataflows** -> " if n_df else "") + "**Dataset Power Query / Direct Lake** -> **Model tables** -> **DAX**",
+        "Data flows: **Sources** -> "
+        + ("**Dataflows** -> " if n_df else "")
+        + ("**Fabric Lakehouse / Notebooks** -> " if has_fabric_trace else "")
+        + "**Dataset Power Query / Direct Lake** -> **Model tables** -> **DAX**",
     ]
+    out += summary_lines
 
     if root.get("used_in_reports"):
         out += ["", "**Referenced in scanned reports:**"]
@@ -1138,6 +1366,44 @@ def render_measure_doc_markdown(graph: dict, root_id: str) -> str:
             elif q.get("role") == "Linked entity":
                 out += ["", "_Linked entity: reads the upstream dataflow entity listed above (no Power Query of its own)._"]
             out.append("")
+
+    if has_fabric_trace:
+        out += ["## 2b. Fabric Lakehouse / Warehouse & Notebooks", ""]
+        fabric_nodes = sorted(
+            by_kind["lakehouse_table"] + by_kind["fabric_notebook"],
+            key=lambda x: (-lvl.get(x["id"], 0), x["kind"], x["name"].lower()),
+        )
+        for i, n in enumerate(fabric_nodes, 1):
+            if n["kind"] == "lakehouse_table":
+                item_lbl = n.get("item_type", "Lakehouse")
+                out += [
+                    f"### 2b.{i} {item_lbl} Table: {n['name']}",
+                    "",
+                    f"- **Container:** {n.get('lakehouse') or n.get('group', '')}",
+                ]
+                if n.get("workspace"):
+                    out.append(f"- **Workspace:** {n['workspace']}")
+                if n.get("format"):
+                    out.append(f"- **Format:** `{n['format']}`")
+                out += dep_list(n)
+                if n.get("code"):
+                    out += ["", "**SQL Definition:**", "", _fence(n["code"], "sql")]
+                out.append("")
+            else:
+                nb_lang = n.get("language") or "pyspark"
+                out += [
+                    f"### 2b.{i} Fabric Notebook: {n['name']} ({nb_lang})",
+                    "",
+                ]
+                if n.get("workspace"):
+                    out.append(f"- **Workspace:** {n['workspace']}")
+                if n.get("default_lakehouse"):
+                    out.append(f"- **Default Lakehouse:** `{n['default_lakehouse']}`")
+                out += dep_list(n)
+                if n.get("code"):
+                    fence_lang = "sql" if nb_lang == "sql" else "python"
+                    out += ["", f"**Notebook Code ({nb_lang}):**", "", _fence(n["code"], fence_lang)]
+                out.append("")
 
     out += ["## 3. Semantic Model Power Query & Direct Lake Tables", ""]
     pq_nodes = sorted(by_kind["expression"], key=lambda x: -lvl.get(x["id"], 0)) + sorted(

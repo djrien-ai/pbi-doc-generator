@@ -35,7 +35,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PBI Doc Generator v1.1 - Studio</title>
+  <title>PBI Doc Generator v1.2 - Studio</title>
   <style>
     :root {
       --bg: #f4f7fb;
@@ -416,6 +416,115 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       font-size: 12px;
+      margin: 8px 0 12px 0;
+    }
+    .mcp-readiness-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 11px 14px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 16px;
+    }
+    .mcp-client-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .mcp-client-tab {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .mcp-client-tab:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .mcp-client-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .mcp-target-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--fg-muted);
+      margin-bottom: 6px;
+    }
+    .mcp-prompts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .mcp-prompt-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mcp-prompt-card h4 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--fg);
+    }
+    .mcp-prompt-card p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--fg-muted);
+      line-height: 1.45;
+      flex: 1 1 auto;
+    }
+    .mcp-slash-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin: 8px 0 12px 0;
+    }
+    .mcp-slash-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 650;
+      border: 1px solid var(--border);
+    }
+    .mcp-subsec {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .mcp-subsec h3 {
+      margin: 0 0 4px 0;
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+    .btn-copied {
+      background: var(--ok-bg) !important;
+      color: var(--ok) !important;
+      border-color: var(--ok) !important;
     }
   </style>
   <script>
@@ -430,7 +539,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   <div class="hero-inner">
     <div>
       <h1>Power BI Documentation &amp; Live Lineage</h1>
-      <p>Step 1: Scan Power BI workspaces or import local files here &bull; Step 2: Explore &amp; share in the Documentation Portal</p>
+      <p>1. Scan Workspaces or Local Files &bull; 2. Explore Interactive Portal &bull; 3. Ask AI (Copilot / Claude MCP)</p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <div style="display:inline-flex;background:rgba(255,255,255,0.12);padding:4px;border-radius:11px;border:1px solid rgba(255,255,255,0.24);gap:4px;align-items:center">
@@ -446,7 +555,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   <nav class="mode-tabs">
     <button type="button" class="mode-tab active" data-pane="pane-service">1. Power BI Service (Workspaces &amp; Catalog)</button>
     <button type="button" class="mode-tab" data-pane="pane-local">2. Local Power BI Files (.pbix, .pbip, .xlsx)</button>
-    <button type="button" class="mode-tab" data-pane="pane-mcp">3. AI Assistant (MCP Server)</button>
+    <button type="button" class="mode-tab" data-pane="pane-mcp">3. Ask AI (Copilot / Claude MCP)</button>
   </nav>
 </header>
 
@@ -553,6 +662,10 @@ STUDIO_HTML = r"""<!DOCTYPE html>
             <span><b>Include user permissions &amp; refresh history</b> <span style="color:var(--fg-muted)">- also fetches who has Admin/Member/Viewer access on each workspace &amp; dataset plus latest refresh status (slower on large tenants).</span></span>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
+            <input type="checkbox" id="chkProExportFallback" style="margin-top:3px">
+            <span><b>Enable Pro-workspace .pbix export fallback (when Fabric API is blocked)</b> <span style="color:var(--fg-muted)">- opt-in fallback for shared Power BI Pro workspaces where Fabric TMDL API is unavailable; temporarily exports a bound .pbix and deletes it immediately after parsing.</span></span>
+          </label>
+          <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkAnon" style="margin-top:3px">
             <span><b>Anonymize personal names, emails &amp; report filter literals</b> <span style="color:var(--fg-muted)">- scrubs owner names, user emails, slicer selections, and filter values when sharing externally.</span></span>
           </label>
@@ -599,7 +712,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
     <div class="step-card">
       <h2 class="step-title" style="margin-bottom:8px">Document Local Power BI Files &amp; Projects</h2>
       <p style="margin:0 0 14px 0;color:var(--fg-muted);font-size:13px">
-        Select local Power BI files directly from your computer (works 100% offline, no Power BI Service sign-in needed): Power BI Desktop files (<code>.pbix</code>), Power BI Project folders (<code>.pbip</code> / <code>.SemanticModel</code>), or Excel PowerPivot workbooks (<code>.xlsx</code>).
+        Select local Power BI files directly from your computer (works 100% offline, no Power BI Service sign-in needed): Power BI Desktop files (<code>.pbix</code>), Power BI Project folders (<code>.pbip</code> / <code>.SemanticModel</code>), Fabric Git workspace folders (<code>.Notebook</code>, <code>.Lakehouse</code>, <code>.Warehouse</code>), or Excel PowerPivot workbooks (<code>.xlsx</code>).
       </p>
 
       <input type="file" id="nativeFilePicker" accept=".pbix,.pbip,.xlsx,.bim" multiple style="display:none" onchange="handleNativeFiles(this.files)">
@@ -617,11 +730,11 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       <div id="localBanner" class="inline-banner info" style="display:none;margin-bottom:12px"></div>
 
       <details class="subtle">
-        <summary>Advanced: select a standalone .SemanticModel folder or paste a path</summary>
+        <summary>Advanced: select a .SemanticModel or Fabric Git folder (.Notebook, .Lakehouse, .Warehouse), or paste a path</summary>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-          <input type="text" id="localPathInput" style="flex:1;min-width:260px" placeholder="e.g. C:\Reports\Sales.pbip or C:\Projects\Sales.SemanticModel" oninput="document.getElementById('btnImportLocal').disabled=!this.value.trim()">
+          <input type="text" id="localPathInput" style="flex:1;min-width:260px" placeholder="e.g. C:\Reports\Sales.pbip, C:\Projects\Sales.SemanticModel, or a Fabric Git workspace folder" oninput="document.getElementById('btnImportLocal').disabled=!this.value.trim()">
           <button type="button" class="btn btn-primary" id="btnImportLocal" onclick="importLocalPath()" disabled>Generate from Path</button>
-          <button type="button" class="btn btn-secondary" id="btnPickFolder" onclick="document.getElementById('nativeFolderPicker').click()">Browse .SemanticModel Folder...</button>
+          <button type="button" class="btn btn-secondary" id="btnPickFolder" onclick="document.getElementById('nativeFolderPicker').click()">Browse .SemanticModel / Fabric Folder...</button>
         </div>
       </details>
 
@@ -632,18 +745,97 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   <!-- MODE 3: MCP SERVER -->
   <section class="pane" id="pane-mcp">
     <div class="step-card">
-      <h2 class="step-title" style="margin-bottom:8px">Connect AI Assistants via Model Context Protocol (MCP)</h2>
+      <div class="step-hdr" style="margin-bottom:8px">
+        <h2 class="step-title">Ask AI Assistants via Model Context Protocol (MCP)</h2>
+        <span class="status-pill">14 Tools &bull; 4 Prompts &bull; Read-Only</span>
+      </div>
       <p style="margin:0 0 14px 0;color:var(--fg-muted);font-size:13px">
-        Once your catalog is built, VS Code GitHub Copilot, Claude Desktop, Cursor, or Antigravity can answer instant impact-analysis questions across all your semantic models, DAX formulas, and upstream views (with automatic secret masking).
+        Connect VS Code Copilot, Claude Desktop, Cursor, Claude Code CLI, or Antigravity directly to your local Power BI &amp; Fabric catalog for instant breaking-change blast radius, unused-field <code>.csx</code> scripts, DEV vs. PROD diffs, and KPI-to-SQL lineage (with automatic secret masking).
       </p>
-      <pre class="cfg" id="mcpConfigBlock">{{MCP_JSON}}</pre>
-      <button type="button" class="btn btn-secondary" onclick="navigator.clipboard.writeText(document.getElementById('mcpConfigBlock').textContent)">Copy MCP Configuration JSON</button>
+
+      <div class="mcp-readiness-strip">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="status-pill connecting" id="mcpReadinessPill">Scan a workspace or drop a .pbix first</span>
+          <span id="mcpEmptyActions" style="display:inline-flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-secondary" style="padding:5px 10px;font-size:12px" onclick="switchStudioPane('pane-service')">1. Power BI Service</button>
+            <button type="button" class="btn btn-secondary" style="padding:5px 10px;font-size:12px" onclick="switchStudioPane('pane-local')">2. Drop Local File</button>
+          </span>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnMcpSelfTest" style="padding:7px 14px;font-size:12.5px" onclick="runMcpSelfTest()">Run MCP Self-Test</button>
+      </div>
+      <div id="mcpSelfTestBanner" class="inline-banner info" style="display:none;margin-top:0;margin-bottom:14px"></div>
+
+      <div>
+        <div class="mcp-client-tabs" role="tablist" aria-label="Choose MCP client">
+          <button type="button" class="mcp-client-tab active" data-mcp-client="vscode">VS Code Copilot</button>
+          <button type="button" class="mcp-client-tab" data-mcp-client="claude">Claude Desktop</button>
+          <button type="button" class="mcp-client-tab" data-mcp-client="cursor">Cursor</button>
+          <button type="button" class="mcp-client-tab" data-mcp-client="claude_code">Claude Code CLI</button>
+          <button type="button" class="mcp-client-tab" data-mcp-client="antigravity">Antigravity</button>
+        </div>
+        <div class="mcp-target-row">
+          <span>Target file: <code id="mcpTargetPath">.vscode/mcp.json</code></span>
+          <span id="mcpClientHint">Global CLI install: <code>pip install pbi-doc-generator</code></span>
+        </div>
+        <pre class="cfg" id="mcpConfigBlock">{{MCP_JSON}}</pre>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn btn-secondary" id="btnCopyMcpCfg" onclick="copyMcpConfig()">Copy Configuration</button>
+        </div>
+      </div>
+
+      <div class="mcp-subsec">
+        <h3>Try Asking Your AI (Click to Copy)</h3>
+        <p style="margin:0 0 8px 0;font-size:12.5px;color:var(--fg-muted)">Paste any prompt below into Copilot, Claude, Cursor, or Antigravity once connected:</p>
+        <div class="mcp-prompts-grid">
+          <div class="mcp-prompt-card">
+            <h4>1. Breaking-Change Blast Radius</h4>
+            <p data-prompt-text="1">If we rename or drop a column in upstream SQL or a Dataflow, trace every affected table, DAX measure, and Power BI report visual across the catalog.</p>
+            <div><button type="button" class="btn btn-secondary" style="padding:5px 11px;font-size:12px" onclick="copyPromptCard(this)">Copy Prompt</button></div>
+          </div>
+          <div class="mcp-prompt-card">
+            <h4>2. Unused Bloat Audit + .csx Cleanup</h4>
+            <p data-prompt-text="1">Find all unused columns and DAX measures in our flagship semantic model and generate a safe hide-first Tabular Editor (.csx) cleanup script.</p>
+            <div><button type="button" class="btn btn-secondary" style="padding:5px 11px;font-size:12px" onclick="copyPromptCard(this)">Copy Prompt</button></div>
+          </div>
+          <div class="mcp-prompt-card">
+            <h4>3. Pre-Release DEV vs. PROD Diff</h4>
+            <p data-prompt-text="1">Compare the DEV and PROD versions of our semantic model, highlight breaking column or DAX changes, and list every PROD report visual that would break.</p>
+            <div><button type="button" class="btn btn-secondary" style="padding:5px 11px;font-size:12px" onclick="copyPromptCard(this)">Copy Prompt</button></div>
+          </div>
+          <div class="mcp-prompt-card">
+            <h4>4. Silent RLS-Bypass &amp; Hidden Filters</h4>
+            <p data-prompt-text="1">Audit the catalog for silent RLS bypasses (workspace Admin, Member, or Contributor roles), hidden or locked hardcoded report filters, and stale bookmarks.</p>
+            <div><button type="button" class="btn btn-secondary" style="padding:5px 11px;font-size:12px" onclick="copyPromptCard(this)">Copy Prompt</button></div>
+          </div>
+          <div class="mcp-prompt-card">
+            <h4>5. End-to-End KPI Markdown Spec</h4>
+            <p data-prompt-text="1">Generate an audit-ready Markdown lineage specification for our top KPI tracing every DAX measure, Power Query step, Dataflow, Fabric Notebook, and SQL source.</p>
+            <div><button type="button" class="btn btn-secondary" style="padding:5px 11px;font-size:12px" onclick="copyPromptCard(this)">Copy Prompt</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mcp-subsec">
+        <h3>Built-in MCP Slash Prompts &amp; Agent Playbook (SKILL.md)</h3>
+        <p style="margin:0 0 6px 0;font-size:12.5px;color:var(--fg-muted)">Invoke these 4 structured MCP workflows directly in supported clients, or drop <code>SKILL.md</code> into your repo for agentic tool routing:</p>
+        <div class="mcp-slash-row">
+          <span class="mcp-slash-chip">/audit-semantic-model</span>
+          <span class="mcp-slash-chip">/trace-breaking-change</span>
+          <span class="mcp-slash-chip">/find-unused-bloat</span>
+          <span class="mcp-slash-chip">/explain-dax-chain</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button type="button" class="btn btn-secondary" id="btnCopySkillMd" onclick="copySkillMd()">Copy SKILL.md</button>
+          <a class="btn btn-secondary" href="/api/skill-md?download=1" download="SKILL.md">Download SKILL.md</a>
+        </div>
+      </div>
     </div>
+    <script type="application/json" id="mcpClientsData">{{MCP_CLIENTS_JSON}}</script>
   </section>
 </main>
 
 <footer style="max-width:1120px;margin:24px auto 14px auto;padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--fg-muted)">
-  <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.1</a> &bull; 100% Local &amp; Read-Only (MIT Open Source)</span>
+  <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; 100% Local &amp; Read-Only (MIT Open Source)</span>
   <span>Created by <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Rien Scheerlinck</a> (<a href="https://github.com/djrien-ai" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">GitHub</a>) &bull; <a href="mailto:dj.rien@gmail.com?subject=Power%20BI%20Enterprise%20%26%20Architecture%20Inquiry" style="color:var(--accent);text-decoration:none;font-weight:600">Contact</a> &bull; <a href="https://ko-fi.com/rienscheerlinck" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Support on Ko-fi</a></span>
 </footer>
 
@@ -665,14 +857,123 @@ function toggleStudioTheme() {
   localStorage.setItem("pbidoc-v1-theme", cur);
 }
 
+function switchStudioPane(target) {
+  if (latestBusy) return;
+  document.querySelectorAll(".mode-tab").forEach(function(b) { b.classList.toggle("active", b.getAttribute("data-pane") === target); });
+  document.querySelectorAll(".pane").forEach(function(p) { p.classList.toggle("active", p.id === target); });
+}
+
 document.querySelectorAll(".mode-tab").forEach(function(btn) {
   btn.addEventListener("click", function() {
     if (latestBusy) return;
     var target = btn.getAttribute("data-pane");
-    document.querySelectorAll(".mode-tab").forEach(function(b) { b.classList.toggle("active", b === btn); });
-    document.querySelectorAll(".pane").forEach(function(p) { p.classList.toggle("active", p.id === target); });
+    switchStudioPane(target);
   });
 });
+
+function applyUrlHashPane() {
+  var h = (window.location.hash || "").toLowerCase();
+  if (h === "#mcp" || h === "#pane-mcp") {
+    switchStudioPane("pane-mcp");
+  } else if (h === "#local" || h === "#pane-local") {
+    switchStudioPane("pane-local");
+  }
+}
+applyUrlHashPane();
+window.addEventListener("hashchange", applyUrlHashPane);
+
+var _mcpClientsMap = {};
+(function() {
+  var dataEl = document.getElementById("mcpClientsData");
+  if (dataEl) {
+    try { _mcpClientsMap = JSON.parse(dataEl.textContent || "{}"); } catch (e) { _mcpClientsMap = {}; }
+  }
+  function selectMcpClient(key) {
+    var cfg = _mcpClientsMap[key];
+    if (!cfg) return;
+    document.querySelectorAll(".mcp-client-tab").forEach(function(b) {
+      b.classList.toggle("active", b.getAttribute("data-mcp-client") === key);
+    });
+    var pre = document.getElementById("mcpConfigBlock");
+    if (pre) pre.textContent = cfg.snippet || "";
+    var tp = document.getElementById("mcpTargetPath");
+    if (tp) tp.textContent = cfg.target_path || "";
+    var hint = document.getElementById("mcpClientHint");
+    if (hint && cfg.hint_html) hint.innerHTML = cfg.hint_html;
+  }
+  document.querySelectorAll(".mcp-client-tab").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      selectMcpClient(btn.getAttribute("data-mcp-client"));
+    });
+  });
+  if (_mcpClientsMap.vscode) selectMcpClient("vscode");
+})();
+
+function flashCopiedBtn(btn, originalText) {
+  if (!btn) return;
+  var prev = originalText || btn.textContent;
+  btn.textContent = "Copied!";
+  btn.classList.add("btn-copied");
+  setTimeout(function() {
+    btn.textContent = prev;
+    btn.classList.remove("btn-copied");
+  }, 1500);
+}
+
+async function copyMcpConfig() {
+  var pre = document.getElementById("mcpConfigBlock");
+  var btn = document.getElementById("btnCopyMcpCfg");
+  if (!pre) return;
+  try {
+    await navigator.clipboard.writeText(pre.textContent || "");
+    flashCopiedBtn(btn, "Copy Configuration");
+  } catch (e) {}
+}
+
+async function copyPromptCard(btn) {
+  var card = btn && btn.closest(".mcp-prompt-card");
+  var p = card && card.querySelector("[data-prompt-text]");
+  if (!p) return;
+  try {
+    await navigator.clipboard.writeText((p.textContent || "").trim());
+    flashCopiedBtn(btn, "Copy Prompt");
+  } catch (e) {}
+}
+
+async function copySkillMd() {
+  var btn = document.getElementById("btnCopySkillMd");
+  try {
+    var resp = await fetch("/api/skill-md");
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    var txt = await resp.text();
+    await navigator.clipboard.writeText(txt);
+    flashCopiedBtn(btn, "Copy SKILL.md");
+  } catch (e) {
+    setBanner("mcpSelfTestBanner", "err", "<span><b>Could not load SKILL.md:</b> " + escHtml(e) + "</span>");
+  }
+}
+
+async function runMcpSelfTest() {
+  var btn = document.getElementById("btnMcpSelfTest");
+  if (btn) btn.disabled = true;
+  setBanner("mcpSelfTestBanner", "info", "<span style='display:flex;align-items:center;gap:8px'><span class='spin'></span><span>Running in-process MCP JSON-RPC self-test (initialize, tools/list, prompts/list)...</span></span>");
+  try {
+    var res = await (await fetch("/api/mcp-selftest")).json();
+    if (res && res.ok) {
+      setBanner("mcpSelfTestBanner", "ok",
+        "<span><b>MCP Self-Test Passed!</b> Protocol <code>" + escHtml(res.protocol_version) + "</code> &bull; <b>" +
+        res.tools_count + "</b> tools &bull; <b>" + res.prompts_count + "</b> prompts &bull; <b>" +
+        res.catalog_models + "</b> model(s) indexed.</span>"
+      );
+    } else {
+      setBanner("mcpSelfTestBanner", "err", "<span><b>MCP Self-Test failed:</b> " + escHtml((res && res.error) || "Unknown error") + "</span>");
+    }
+  } catch (err) {
+    setBanner("mcpSelfTestBanner", "err", "<span><b>MCP Self-Test error:</b> " + escHtml(err) + "</span>");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 
 function escHtml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -920,6 +1221,20 @@ async function refreshStatus() {
             ? ("Catalog: " + st.models_count + " model" + (st.models_count === 1 ? "" : "s") + " ready")
             : "Catalog: Empty");
       catPill.className = isLegacy ? "status-pill connecting" : (hasModels ? "status-pill connected" : "status-pill");
+    }
+    var mcpPill = document.getElementById("mcpReadinessPill");
+    var mcpEmptyAct = document.getElementById("mcpEmptyActions");
+    if (mcpPill && typeof st.models_count === "number") {
+      var rCnt = typeof st.reports_count === "number" ? st.reports_count : 0;
+      if (hasModels) {
+        mcpPill.className = "status-pill connected";
+        mcpPill.textContent = "Catalog ready: " + st.models_count + " model" + (st.models_count === 1 ? "" : "s") + ", " + rCnt + " report" + (rCnt === 1 ? "" : "s") + " indexed";
+        if (mcpEmptyAct) mcpEmptyAct.style.display = "none";
+      } else {
+        mcpPill.className = "status-pill connecting";
+        mcpPill.textContent = "Scan a workspace or drop a .pbix first";
+        if (mcpEmptyAct) mcpEmptyAct.style.display = "inline-flex";
+      }
     }
     var rebuildBtn = document.getElementById("btnRebuildOnly");
     if (rebuildBtn) {
@@ -1235,6 +1550,7 @@ async function runScanAndBuild() {
     include_dataflows: document.getElementById("chkDataflows") ? document.getElementById("chkDataflows").checked : true,
     follow_outside: document.getElementById("chkFollowOutside") ? document.getElementById("chkFollowOutside").checked : false,
     include_access: document.getElementById("chkAccess").checked,
+    pro_export_fallback: document.getElementById("chkProExportFallback") ? document.getElementById("chkProExportFallback").checked : false,
     anonymous: document.getElementById("chkAnon").checked
   });
   if (!res.ok) {
@@ -1375,7 +1691,7 @@ async function handleNativeFolder(fileList) {
   try {
     setBanner("localBanner", "info", "<span style='display:flex;align-items:center;gap:10px'><span class='spin'></span><span>Reading Power BI Project metadata files...</span></span>");
     var payloadFiles = [];
-    var allowedExt = [".tmdl", ".pbip", ".pbir", ".pbi", ".bim", ".json", ".m", ".pq"];
+    var allowedExt = [".tmdl", ".pbip", ".pbir", ".pbi", ".bim", ".json", ".m", ".pq", ".py", ".ipynb", ".sql", ".platform"];
     for (var i = 0; i < fileList.length; i++) {
       var f = fileList[i];
       var rel = (f.webkitRelativePath || f.name).replace(/\\/g, "/");
@@ -1388,7 +1704,7 @@ async function handleNativeFolder(fileList) {
       payloadFiles.push({ path: rel, content: txt });
     }
     if (!payloadFiles.length) {
-      setBanner("localBanner", "err", "<span>No Power BI Project (<code>.tmdl</code> / <code>.pbip</code> / <code>model.bim</code>) metadata files found in the selected folder.</span>");
+      setBanner("localBanner", "err", "<span>No Power BI Project (<code>.tmdl</code> / <code>.pbip</code> / <code>model.bim</code>) or Fabric Git (<code>.Notebook</code> / <code>.Lakehouse</code> / <code>.Warehouse</code>) files found in the selected folder.</span>");
       return;
     }
     appendLog("Uploading " + payloadFiles.length + " project metadata files...", "localLogBox");
@@ -1591,7 +1907,7 @@ def _render_portal_state_html(busy: bool, logs: list[str], models_count: int, re
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} - PBI Doc Generator v1.1</title>
+  <title>{title} - PBI Doc Generator v1.2</title>
   <style>
     :root {{
       --bg:#f4f7fb; --surface:#ffffff; --fg:#0f172a; --muted:#526077;
@@ -1668,6 +1984,7 @@ _PHASE_META = {
     "models": ("Semantic Models", "Reading Semantic Model Definitions (TMDL)", 1.50),
     "reports": ("Report Layouts", "Reading Report Visual Layouts & Thin-Report DAX", 1.00),
     "dataflows": ("Dataflows", "Reading Dataflow Gen1/Gen2 M Definitions", 1.00),
+    "fabric": ("Fabric Items", "Reading Fabric Notebooks & Lakehouse Tables", 0.60),
     "portal": ("Build Portal", "Building Interactive Documentation & Lineage Portal", 0.08),
 }
 
@@ -1683,6 +2000,7 @@ class StudioState:
         self._prog_lock = threading.Lock()
         self._models_mtime: float = -1.0
         self._models_count_cache: int = 0
+        self._reports_count_cache: int = 0
         self._prog: dict = {}
 
     def start_scan_progress(self, workspaces_count: int, include_reports: bool, include_dataflows: bool) -> None:
@@ -1842,21 +2160,32 @@ class StudioState:
     def invalidate_cache(self) -> None:
         self._models_mtime = -1.0
         self._models_count_cache = 0
+        self._reports_count_cache = 0
 
-    def get_models_count(self) -> int:
+    def _refresh_counts_cache(self) -> None:
         try:
             sf = self.store.state_file
             if not sf.exists():
                 self._models_count_cache = 0
+                self._reports_count_cache = 0
                 self._models_mtime = -1.0
-                return 0
+                return
             mt = sf.stat().st_mtime
             if mt != self._models_mtime:
-                self._models_count_cache = len(self.store.load_scoped().get("models", {}))
+                scoped = self.store.load_scoped()
+                self._models_count_cache = len(scoped.get("models", {}))
+                self._reports_count_cache = len(scoped.get("reports", {}))
                 self._models_mtime = mt
-            return self._models_count_cache
         except Exception:
-            return self._models_count_cache
+            pass
+
+    def get_models_count(self) -> int:
+        self._refresh_counts_cache()
+        return self._models_count_cache
+
+    def get_reports_count(self) -> int:
+        self._refresh_counts_cache()
+        return self._reports_count_cache
 
     def log(self, msg: str) -> None:
         stamp = time.strftime("%H:%M:%S")
@@ -1894,10 +2223,11 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
         if getattr(sys, "frozen", False)
         else ["-m", "pbi_catalog.cli", "mcp", "--catalog", str(state.store.root)]
     )
-    mcp_cfg = json.dumps(
+    vscode_mcp_cfg = json.dumps(
         {
-            "mcpServers": {
-                "powerbi-catalog": {
+            "servers": {
+                "pbi-doc-generator": {
+                    "type": "stdio",
                     "command": sys.executable,
                     "args": mcp_args,
                 }
@@ -1905,6 +2235,54 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
         },
         indent=2,
     )
+    mcp_servers_cfg = json.dumps(
+        {
+            "mcpServers": {
+                "pbi-doc-generator": {
+                    "command": sys.executable,
+                    "args": mcp_args,
+                }
+            }
+        },
+        indent=2,
+    )
+    cli_args_quoted = " ".join(f'"{a}"' if " " in a else a for a in mcp_args)
+    claude_code_snippet = (
+        "# Recommended global CLI install (PyPI):\n"
+        "pip install pbi-doc-generator\n"
+        f'claude mcp add pbi-doc-generator -- pbi-doc-generator mcp --catalog "{state.store.root}"\n\n'
+        "# Or invoke this Studio runtime directly:\n"
+        f'claude mcp add pbi-doc-generator -- "{sys.executable}" {cli_args_quoted}'
+    )
+    mcp_clients_payload = {
+        "vscode": {
+            "target_path": ".vscode/mcp.json",
+            "hint_html": "VS Code Copilot uses top-level <code>servers</code> with <code>type: stdio</code> &bull; Global CLI: <code>pip install pbi-doc-generator</code>",
+            "snippet": vscode_mcp_cfg,
+        },
+        "claude": {
+            "target_path": "%APPDATA%\\Claude\\claude_desktop_config.json",
+            "hint_html": "macOS: <code>~/Library/Application Support/Claude/claude_desktop_config.json</code> &bull; Global CLI: <code>pip install pbi-doc-generator</code>",
+            "snippet": mcp_servers_cfg,
+        },
+        "cursor": {
+            "target_path": "~/.cursor/mcp.json",
+            "hint_html": "Restart Cursor or reload MCP servers after saving &bull; Global CLI: <code>pip install pbi-doc-generator</code>",
+            "snippet": mcp_servers_cfg,
+        },
+        "claude_code": {
+            "target_path": "Run in terminal (Claude Code CLI)",
+            "hint_html": "Install globally with <code>pip install pbi-doc-generator</code> to use <code>pbi-doc-generator mcp</code> anywhere",
+            "snippet": claude_code_snippet,
+        },
+        "antigravity": {
+            "target_path": "mcp_config.json",
+            "hint_html": "Add under your Antigravity MCP servers config &bull; Global CLI: <code>pip install pbi-doc-generator</code>",
+            "snippet": mcp_servers_cfg,
+        },
+    }
+    mcp_clients_json = json.dumps(mcp_clients_payload, ensure_ascii=False).replace("</", "<\\/")
+    mcp_cfg = vscode_mcp_cfg
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:  # noqa: A002
@@ -1992,7 +2370,11 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                 return
 
             if parsed.path in ("/", "/index.html"):
-                html = STUDIO_HTML.replace("{{CATALOG_DIR}}", str(state.store.root)).replace("{{MCP_JSON}}", mcp_cfg)
+                html = (
+                    STUDIO_HTML.replace("{{CATALOG_DIR}}", str(state.store.root))
+                    .replace("{{MCP_JSON}}", mcp_cfg)
+                    .replace("{{MCP_CLIENTS_JSON}}", mcp_clients_json)
+                )
                 raw = html.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2002,9 +2384,56 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                 self.wfile.write(raw)
                 return
 
+            if parsed.path == "/api/mcp-selftest":
+                try:
+                    from .mcp_server import CatalogMcpEngine, handle_jsonrpc_message
+
+                    engine = CatalogMcpEngine(state.store)
+                    init_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+                    tools_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+                    prompts_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 3, "method": "prompts/list"})
+                    init_res = (init_resp or {}).get("result") or {}
+                    tools_list = ((tools_resp or {}).get("result") or {}).get("tools") or []
+                    prompts_list = ((prompts_resp or {}).get("result") or {}).get("prompts") or []
+                    self._json(
+                        {
+                            "ok": True,
+                            "protocol_version": init_res.get("protocolVersion", ""),
+                            "server_info": init_res.get("serverInfo") or {},
+                            "tools_count": len(tools_list),
+                            "prompts_count": len(prompts_list),
+                            "catalog_models": state.get_models_count(),
+                            "catalog_reports": state.get_reports_count(),
+                        }
+                    )
+                except Exception as exc:
+                    self._json({"ok": False, "error": str(exc)}, code=500)
+                return
+
+            if parsed.path == "/api/skill-md":
+                qs = urllib.parse.parse_qs(parsed.query)
+                want_dl = (qs.get("download", ["0"])[0] or "0").strip() in ("1", "true", "yes")
+                pkg_skill = Path(__file__).resolve().parent / "resources" / "SKILL.md"
+                root_skill = Path(__file__).resolve().parent.parent / "SKILL.md"
+                chosen_skill = pkg_skill if pkg_skill.is_file() else (root_skill if root_skill.is_file() else None)
+                if chosen_skill is None:
+                    self._json({"ok": False, "error": "SKILL.md not found in package resources."}, code=404)
+                    return
+                skill_bytes = chosen_skill.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                if want_dl:
+                    self.send_header("Content-Disposition", 'attachment; filename="SKILL.md"')
+                self.send_header("Content-Length", str(len(skill_bytes)))
+                self.end_headers()
+                self.wfile.write(skill_bytes)
+                return
+
             if parsed.path == "/api/status":
                 leg_info = state.store.legacy_schema_info()
                 m_cnt = state.get_models_count()
+                r_cnt = state.get_reports_count()
                 portal_ready = bool(not leg_info["is_legacy"] and m_cnt > 0 and (state.store.portal_dir / "index.html").is_file())
                 self._json(
                     {
@@ -2013,6 +2442,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                         "scan_progress": state.get_scan_progress_snapshot(),
                         "last_scan_error": state.last_scan_error,
                         "models_count": m_cnt,
+                        "reports_count": r_cnt,
                         "portal_ready": portal_ready,
                         "legacy_catalog": leg_info,
                         "logs": state.logs[-80:],
@@ -2225,9 +2655,18 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                         dest.write_text(str(item.get("content") or ""), encoding="utf-8")
 
                     target_root = (staging_root / top_folder_name) if top_folder_name else staging_root
+                    has_fabric_dirs = bool(
+                        target_root.name.endswith((".Notebook", ".Lakehouse", ".Warehouse"))
+                        or list(target_root.rglob("*.Notebook"))
+                        or list(target_root.rglob("*.Lakehouse"))
+                        or list(target_root.rglob("*.Warehouse"))
+                    )
                     sem_dirs = sorted(target_root.rglob("*.SemanticModel"))
                     imported_names: list[str] = []
-                    if sem_dirs:
+                    if has_fabric_dirs:
+                        meta = WorkspaceScanner.register_local_any(state.store, str(target_root))
+                        imported_names.append(meta.get("name", target_root.name))
+                    elif sem_dirs:
                         for sdir in sem_dirs:
                             meta = WorkspaceScanner.register_local_any(state.store, str(sdir))
                             imported_names.append(meta.get("name", sdir.stem))
@@ -2402,11 +2841,13 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                         )
                         refresh_flag = bool(body.get("refresh"))
                         follow_outside = bool(body.get("follow_outside", False))
+                        pro_export_fallback = bool(body.get("pro_export_fallback", False))
                         scanner.scan_inventory(workspace_ids=ws_ids)
                         scanner.scan_model_definitions(
                             workspace_ids=ws_ids,
                             refresh=refresh_flag,
                             include_access=bool(body.get("include_access")),
+                            pro_export_fallback=pro_export_fallback,
                         )
                         if inc_rep:
                             scanner.scan_report_definitions(
@@ -2420,6 +2861,13 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                                 refresh=refresh_flag,
                                 follow_outside=follow_outside,
                             )
+                        try:
+                            scanner.scan_fabric_notebooks_and_tables(
+                                workspace_ids=ws_ids,
+                                refresh=refresh_flag,
+                            )
+                        except Exception as fab_exc:
+                            state.log(f"Fabric notebooks/tables scan skipped: {mask_secrets(str(fab_exc))[:160]}")
                         state.invalidate_cache()
                         state.log("Building interactive HTML documentation & lineage portal...")
                         state.update_scan_progress({"phase": "portal", "done": 0, "item": "Analyzing semantic models..."})

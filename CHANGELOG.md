@@ -3,6 +3,32 @@
 All notable changes to `pbi-doc-generator` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-30
+
+### Added
+- **Granular MCP Table Inspection, Tabular Editor `.csx` Cleanup, `DEV` vs. `PROD` Diffs & Agentic `SKILL.md` (#15):**
+  - Expanded the local MCP server to **14 canonical `pbi_<verb>_<noun>` tools** (adding `pbi_inspect_table`, `pbi_find_unused_fields`, `pbi_generate_cleanup_script`, and `pbi_diff_model`) plus **4 built-in MCP Slash Prompts** (`audit-semantic-model`, `trace-breaking-change`, `find-unused-bloat`, `explain-dax-chain`) and silent backwards-compatible aliases for all v1.1 tool names.
+  - Added CLI **`pbi-doc-generator diff`** command with workspace disambiguation (`--base-workspace`, `--target-workspace`), breaking-change classification, and base-report visual impact analysis.
+  - Added 1-click **Export Cleanup (`.csx`)** buttons in the Semantic Model portal page for unused columns and DAX measures (leaf-first ordering, safe `hide` default, `has_parsed_layouts` guard).
+  - Bundled the **`SKILL.md`** agent playbook at repository root and inside `pbi_catalog/resources/SKILL.md`.
+- **Glama TDQS `A` MCP Server Hardening:**
+  - Negotiates MCP protocol `2025-03-26` (compatible with `2024-11-05` and `2025-06-18`), advertises `capabilities.prompts`, attaches complete MCP tool `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and `additionalProperties: false` on every tool, explicitly disambiguates `pbi_get_measure_lineage` vs. `pbi_trace_measure_end_to_end`, discloses truncation (`total_matches`, `truncated`), and separates read-only tools (13) from local portal regeneration (`pbi_generate_portal`).
+- **Advanced Report & RLS-Bypass Security Governance Rules (#17):**
+  - **RLS-Bypass Security Radar:** Flags workspace `Admin`, `Member`, and `Contributor` principals on RLS-protected models (`category: "rls_bypass"`, `severity: "bad"`), with automatic principal redaction in `--anonymous` exports.
+  - **Hidden/Locked Hardcoded Filters & Stale Bookmarks:** Detects `isHiddenInViewMode` / `isLockedInViewMode` hardcoded literal filters (report, page, visual) and filter-restoring/stale bookmarks (`category: "hidden_filters"`), with full literal scrubbing in `redact_report_layout_literals()`.
+  - **Implicit Measures, Visual Overload (`>15`) & Custom Visuals Inventory:** Flags raw-column implicit aggregations and pages with `>15` non-decorative visuals (`category: "visual_perf"`), surfaces inspector badges in the Report X-Ray Drawer, adds category filter chips in Governance & Health, and renders a dedicated `#customVisualsInventory` table.
+- **Opt-In REST `.pbix` Export Fallback for Restricted Pro Workspaces (#16):**
+  - Added opt-in `--pro-export-fallback` (CLI and Studio Mode 1 unchecked-by-default checkbox) using the read-only `Export?downloadType=IncludeModel` bridge via `request_bytes()` (strictly enforced by `_assert_readonly()`), extracting TMDL and report layouts from temporary `.pbix` downloads and deleting temporary files immediately.
+- **Fabric PySpark / Spark SQL Notebook AST & Medallion Lineage (#18):**
+  - Added pure-Python `pbi_catalog/fabric_notebooks.py` AST and CTE-aware Spark SQL / Warehouse DDL parser (`spark.read.table`, `saveAsTable`, `DeltaTable.forName().merge()`, `MERGE INTO`, `# META default_lakehouse`, `.ipynb` magic cells) with automatic secret masking.
+  - Added local Fabric Git workspace folder import (`*.Notebook`, `*.Lakehouse`, `*.Warehouse`, `*.SemanticModel`, `*.Report`) via CLI `import-local` and Studio Mode 2 folder picker, plus live Fabric API support (with `--no-fabric-notebooks` opt-out and full `403`/`404` fault isolation).
+  - Added **Auto Vertical Swimlanes** in Live Lineage when a catalog activates 6+ Medallion layers, preserving the exact 5-column horizontal layout for pure Power BI catalogs.
+- **Studio Mode 3 (`Ask AI (MCP)`) & Live Demo Upgrades:**
+  - Added dedicated **Studio Mode 3** tab with client-specific JSON configs (VS Code Copilot `"servers"`, Claude Desktop, Cursor, Claude Code CLI, Antigravity), 5 copyable prompts, `/api/mcp-selftest`, and `/api/skill-md`.
+  - Upgraded the Live Demo (`docs/`) with 7-layer Medallion lineage, `Supply Chain - DEV` diffable model, RLS-bypass/hidden-filter/custom-visual showcase, and an interactive `Ask AI (MCP) ->` preview modal.
+- **Official PyPI Package Configuration:**
+  - Configured `pyproject.toml` `v1.2.0` with `[tool.setuptools.package-data]` for `pbi_catalog/resources/SKILL.md` for direct `pip install pbi-doc-generator` installation.
+
 ## [1.1.0] - 2026-11-15
 
 ### Added

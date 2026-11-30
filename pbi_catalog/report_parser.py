@@ -78,6 +78,28 @@ DECORATIVE_VISUAL_TYPES = {
     "bookmarkNavigator",
 }
 
+BUILTIN_VISUAL_TYPES: set[str] = (
+    set(VISUAL_TYPE_LABELS.keys())
+    | set(DECORATIVE_VISUAL_TYPES)
+    | {
+        "stackedAreaChart",
+        "hundredPercentStackedAreaChart",
+        "listSlicer",
+        "textSlicer",
+        "qnaVisual",
+        "scriptVisual",
+        "pythonVisual",
+        "aiNarratives",
+        "paginatedReport",
+        "powerApps",
+        "powerAutomate",
+        "scorecard",
+        "metrics",
+        "visual",
+    }
+)
+_BUILTIN_VISUAL_TYPES_LOWER: set[str] = {v.lower() for v in BUILTIN_VISUAL_TYPES}
+
 _AGG_LABELS = {
     0: "Sum",
     1: "Average",
@@ -92,10 +114,29 @@ _AGG_LABELS = {
 _CMP_OPS = {0: "=", 1: ">", 2: ">=", 3: "<", 4: "<="}
 
 
+def is_custom_visual_type(vtype: str) -> bool:
+    """Return True when `vtype` is non-empty, not 'visual', and not in BUILTIN_VISUAL_TYPES."""
+    clean = (vtype or "").strip()
+    if not clean:
+        return False
+    low = clean.lower()
+    if low == "visual":
+        return False
+    return low not in _BUILTIN_VISUAL_TYPES_LOWER
+
+
 def readable_visual_type(vtype: str) -> str:
     if not vtype:
         return "Visual"
     return VISUAL_TYPE_LABELS.get(vtype, vtype)
+
+
+def _make_field_entry(f_info: dict[str, Any], role: str, display: str) -> dict[str, Any]:
+    """Create a visual field binding dict and flag implicit column aggregations."""
+    entry: dict[str, Any] = {**f_info, "role": role, "display": display}
+    if (f_info.get("kind") or "").lower() == "column" and bool(f_info.get("agg")):
+        entry["is_implicit_measure"] = True
+    return entry
 
 
 def _loads(val: Any, default: Any = None) -> Any:
@@ -389,21 +430,119 @@ def _parse_filters_full(raw_filters: Any, level: str) -> tuple[list[str], list[d
             continue
         if not fld and not cond:
             continue
-        items.append(
-            {
-                "level": level,
-                "name": str(f.get("name") or ""),
-                "field": fld,
-                "field_refs": ast_refs,
-                "ref": fld["ref"] if fld else "",
-                "type": str(f.get("type") or ""),
-                "condition": cond,
-                "values": values,
-                "hidden": bool(f.get("isHiddenInViewMode")),
-                "locked": bool(f.get("isLockedInViewMode")),
-            }
-        )
+        is_hidden = bool(f.get("isHiddenInViewMode"))
+        is_locked = bool(f.get("isLockedInViewMode"))
+        how_created = str(f.get("howCreated") or "").strip()
+        has_hardcoded_literals = bool(values)
+        is_hidden_or_locked_hardcoded = bool((is_hidden or is_locked) and has_hardcoded_literals)
+        item_dict: dict[str, Any] = {
+            "level": level,
+            "name": str(f.get("name") or ""),
+            "field": fld,
+            "field_refs": ast_refs,
+            "ref": fld["ref"] if fld else "",
+            "type": str(f.get("type") or ""),
+            "condition": cond,
+            "values": values,
+            "hidden": is_hidden,
+            "locked": is_locked,
+            "has_hardcoded_literals": has_hardcoded_literals,
+            "is_hidden_or_locked_hardcoded": is_hidden_or_locked_hardcoded,
+        }
+        if how_created:
+            item_dict["how_created"] = how_created
+        items.append(item_dict)
     return refs, items, field_refs
+
+
+def _decode_embedded_json(node: Any) -> Any:
+    """Recursively decode JSON-encoded object/array strings inside legacy bookmark payloads."""
+    if isinstance(node, str):
+        s = node.strip()
+        if s.startswith(("{", "[")):
+            parsed = _loads(s)
+            if isinstance(parsed, (dict, list)):
+                return _decode_embedded_json(parsed)
+        return node
+    if isinstance(node, list):
+        return [_decode_embedded_json(x) for x in node]
+    if isinstance(node, dict):
+        return {k: _decode_embedded_json(v) for k, v in node.items()}
+    return node
+
+
+def _extract_bookmark_filters(node: Any) -> tuple[list[str], list[str]]:
+    """Recursively collect deduplicated `(filter_conditions, filter_values)` from bookmark explorationState."""
+    conditions: list[str] = []
+    seen_conds: set[str] = set()
+    values: list[str] = []
+    seen_vals: set[str] = set()
+
+    def _visit(cur: Any) -> None:
+        if isinstance(cur, list):
+            for elem in cur:
+                _visit(elem)
+            return
+        if not isinstance(cur, dict):
+            return
+        if "Where" in cur and isinstance(cur.get("Where"), list):
+            cond, vals = _parse_filter_def(cur)
+            if cond and cond not in seen_conds:
+                seen_conds.add(cond)
+                conditions.append(cond)
+            for v in vals:
+                if v and v not in seen_vals:
+                    seen_vals.add(v)
+                    values.append(v)
+            return
+        for sub in cur.values():
+            if isinstance(sub, (dict, list)):
+                _visit(sub)
+
+    _visit(node)
+    return conditions, values
+
+
+def _parse_bookmark_entry(raw_bm: Any, fallback_name: str = "") -> list[dict[str, Any]]:
+    """Normalize a single PBIR or PBIR-Legacy bookmark object (flattening bookmark groups if present)."""
+    bm_obj = _loads(raw_bm, {})
+    if not isinstance(bm_obj, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    children = bm_obj.get("children")
+    if isinstance(children, list) and children:
+        for ch in children:
+            if isinstance(ch, dict):
+                out.extend(_parse_bookmark_entry(ch))
+        if "explorationState" not in bm_obj:
+            return out
+
+    decoded = _decode_embedded_json(bm_obj)
+    if not isinstance(decoded, dict):
+        return out
+    name = str(decoded.get("name") or fallback_name or "").strip()
+    display_name = mask_secrets(str(decoded.get("displayName") or name or "Bookmark").strip())
+    options = decoded.get("options") if isinstance(decoded.get("options"), dict) else {}
+    captures_data = not bool(options.get("suppressData"))
+    exp_state = decoded.get("explorationState") if isinstance(decoded.get("explorationState"), dict) else {}
+    active_section = str(exp_state.get("activeSection") or "").strip()
+    filter_conditions, filter_values = _extract_bookmark_filters(exp_state)
+    referenced_fields = _walk_ast_field_refs(decoded)
+    has_hardcoded_filters = bool(captures_data and (bool(filter_conditions) or bool(filter_values)))
+
+    out.append(
+        {
+            "name": name,
+            "display_name": display_name,
+            "captures_data": captures_data,
+            "active_section": active_section,
+            "filter_conditions": filter_conditions,
+            "filter_values": filter_values,
+            "referenced_fields": referenced_fields,
+            "has_hardcoded_filters": has_hardcoded_filters,
+        }
+    )
+    return out
 
 
 def _parse_filters_rich(raw_filters: Any, level: str) -> tuple[list[str], list[dict[str, Any]]]:
@@ -489,7 +628,21 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
         report_measures.extend(_extract_model_extensions_measures(cfg_obj.get("modelExtensions")))
 
     report_filters, report_filter_items, report_filter_fields = _parse_filters_full(data.get("filters"), "report")
+    bookmarks: list[dict[str, Any]] = []
     if isinstance(cfg_obj, dict) and cfg_obj.get("bookmarks"):
+        raw_bms = _loads(cfg_obj.get("bookmarks"), [])
+        if isinstance(raw_bms, list):
+            for bm_item in raw_bms:
+                if isinstance(bm_item, dict):
+                    bookmarks.extend(_parse_bookmark_entry(bm_item))
+        for bm in bookmarks:
+            for b_ref in bm.get("referenced_fields") or []:
+                if not any(
+                    (x.get("kind", "").lower(), x.get("entity", "").lower(), x.get("property", "").lower())
+                    == (b_ref.get("kind", "").lower(), b_ref.get("entity", "").lower(), b_ref.get("property", "").lower())
+                    for x in report_filter_fields
+                ):
+                    report_filter_fields.append(b_ref)
         for b_ref in _walk_ast_field_refs(cfg_obj.get("bookmarks")):
             if not any(
                 (x.get("kind", "").lower(), x.get("entity", "").lower(), x.get("property", "").lower())
@@ -541,6 +694,8 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                         "type": "group",
                         "type_label": "Visual Group",
                         "decorative": True,
+                        "is_custom_visual": False,
+                        "implicit_measures_count": 0,
                         "title": mask_secrets(str(grp.get("displayName") or "")),
                         "x": vx,
                         "y": vy,
@@ -596,7 +751,7 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                     if rk not in seen_refs:
                         seen_refs.add(rk)
                         seen_field_sigs.add((f_info.get("kind", "").lower(), f_info.get("entity", "").lower(), f_info.get("property", "").lower()))
-                        fields.append({**f_info, "role": role, "display": disp})
+                        fields.append(_make_field_entry(f_info, role, disp))
 
             proj_role: dict[str, str] = {}
             for r_name, r_items in (sv.get("projections") or {}).items():
@@ -618,7 +773,7 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                 if rk not in seen_refs and sig not in seen_field_sigs:
                     seen_refs.add(rk)
                     seen_field_sigs.add(sig)
-                    fields.append({**f_info, "role": role, "display": disp})
+                    fields.append(_make_field_entry(f_info, role, disp))
 
             objs = sv.get("objects") or {}
             vc_objs = sv.get("vcObjects") or {}
@@ -626,12 +781,12 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                 sig = (s_ref.get("kind", "").lower(), s_ref.get("entity", "").lower(), s_ref.get("property", "").lower())
                 if sig not in seen_field_sigs:
                     seen_field_sigs.add(sig)
-                    fields.append({**s_ref, "role": "Sort By", "display": s_ref["property"]})
+                    fields.append(_make_field_entry(s_ref, "Sort By", s_ref["property"]))
             for fx_ref in _walk_ast_field_refs([objs, vc_objs], alias_map):
                 sig = (fx_ref.get("kind", "").lower(), fx_ref.get("entity", "").lower(), fx_ref.get("property", "").lower())
                 if sig not in seen_field_sigs:
                     seen_field_sigs.add(sig)
-                    fields.append({**fx_ref, "role": "Conditional Formatting", "display": fx_ref["property"]})
+                    fields.append(_make_field_entry(fx_ref, "Conditional Formatting", fx_ref["property"]))
 
             v_filters, v_filter_items, v_filter_fields = _parse_filters_full(vc.get("filters"), "visual")
             v_item: dict[str, Any] = {
@@ -639,6 +794,8 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                 "type": vtype,
                 "type_label": readable_visual_type(vtype),
                 "decorative": vtype in DECORATIVE_VISUAL_TYPES and not fields,
+                "is_custom_visual": is_custom_visual_type(vtype),
+                "implicit_measures_count": sum(1 for fld in fields if fld.get("is_implicit_measure")),
                 "title": title,
                 "x": vx,
                 "y": vy,
@@ -684,6 +841,7 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
         "report_filter_items": report_filter_items,
         "report_filter_fields": report_filter_fields,
         "report_measures": report_measures,
+        "bookmarks": bookmarks,
         "pages": pages,
     }
 
@@ -721,6 +879,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             "report_filters": [],
             "report_filter_items": [],
             "report_measures": [],
+            "bookmarks": [],
             "pages": [],
         }
 
@@ -742,9 +901,18 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
                 (rep_root.get("filterConfig") or {}).get("filters") or rep_root.get("filters"),
                 "report",
             )
+    bookmarks: list[dict[str, Any]] = []
     for b_path, b_txt in sorted(norm.items()):
         if re.match(r"(?i)^definition/bookmarks/.*\.json$", b_path):
             b_obj = _loads(b_txt, {})
+            if not isinstance(b_obj, dict):
+                continue
+            b_fname = b_path.rsplit("/", 1)[-1].lower()
+            if b_fname == "bookmarks.json" and "explorationState" not in b_obj:
+                continue
+            fallback_bm_name = b_path.rsplit("/", 1)[-1].split(".")[0]
+            parsed_bms = _parse_bookmark_entry(b_obj, fallback_name=fallback_bm_name)
+            bookmarks.extend(parsed_bms)
             for b_ref in _walk_ast_field_refs(b_obj):
                 if not any(
                     (x.get("kind", "").lower(), x.get("entity", "").lower(), x.get("property", "").lower())
@@ -824,6 +992,8 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
                     "type": "group",
                     "type_label": "Visual Group",
                     "decorative": True,
+                    "is_custom_visual": False,
+                    "implicit_measures_count": 0,
                     "title": mask_secrets(str(grp.get("displayName") or "")),
                     "x": vx,
                     "y": vy,
@@ -875,7 +1045,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
                     if rk not in seen_refs:
                         seen_refs.add(rk)
                         seen_field_sigs.add((f_info.get("kind", "").lower(), f_info.get("entity", "").lower(), f_info.get("property", "").lower()))
-                        fields.append({**f_info, "role": str(role), "display": disp})
+                        fields.append(_make_field_entry(f_info, str(role), disp))
 
         objs = vis.get("objects") or {}
         vc_objs = vis.get("visualContainerObjects") or vis.get("vcObjects") or {}
@@ -884,12 +1054,12 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             sig = (s_ref.get("kind", "").lower(), s_ref.get("entity", "").lower(), s_ref.get("property", "").lower())
             if sig not in seen_field_sigs:
                 seen_field_sigs.add(sig)
-                fields.append({**s_ref, "role": "Sort By", "display": s_ref["property"]})
+                fields.append(_make_field_entry(s_ref, "Sort By", s_ref["property"]))
         for fx_ref in _walk_ast_field_refs([objs, vc_objs]):
             sig = (fx_ref.get("kind", "").lower(), fx_ref.get("entity", "").lower(), fx_ref.get("property", "").lower())
             if sig not in seen_field_sigs:
                 seen_field_sigs.add(sig)
-                fields.append({**fx_ref, "role": "Conditional Formatting", "display": fx_ref["property"]})
+                fields.append(_make_field_entry(fx_ref, "Conditional Formatting", fx_ref["property"]))
 
         v_filters, v_filter_items, v_filter_fields = _parse_filters_full(
             (vdata.get("filterConfig") or {}).get("filters") or vdata.get("filters"),
@@ -900,6 +1070,8 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             "type": vtype,
             "type_label": readable_visual_type(vtype),
             "decorative": vtype in DECORATIVE_VISUAL_TYPES and not fields,
+            "is_custom_visual": is_custom_visual_type(vtype),
+            "implicit_measures_count": sum(1 for fld in fields if fld.get("is_implicit_measure")),
             "title": title,
             "x": vx,
             "y": vy,
@@ -932,6 +1104,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
         "report_filter_items": report_filter_items,
         "report_filter_fields": report_filter_fields,
         "report_measures": report_measures,
+        "bookmarks": bookmarks,
         "pages": [pages_by_id[pid] for pid in ordered_ids],
     }
 
@@ -951,7 +1124,26 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
             return "'<redacted>'"
 
         cleaned = re.sub(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"", _repl_quote, str(s or ""))
-        cleaned = re.sub(r"((?:=|<>|!=|>=|<=|>|<|\bin\b|\bcontains\b)\s*)(?!'<redacted>')[^\s,)]+", r"\1<redacted>", cleaned, flags=re.I)
+        cleaned = re.sub(
+            r"(\bin\s*\()([^)]+)(\))",
+            lambda m: m.group(1)
+            + ", ".join("table" if p.strip().lower() == "table" else "<redacted>" for p in m.group(2).split(","))
+            + m.group(3),
+            cleaned,
+            flags=re.I,
+        )
+        cleaned = re.sub(
+            r"(\bbetween\s+)(?!'<redacted>')[^\s,)]+(\s+and\s+)(?!'<redacted>')[^\s,)]+",
+            r"\1<redacted>\2<redacted>",
+            cleaned,
+            flags=re.I,
+        )
+        cleaned = re.sub(
+            r"((?:=|<>|!=|>=|<=|>|<|\bin\b|\bcontains\b|\bstarts with\b|\bends with\b)\s*)(?!'<redacted>'|\()[^\s,)]+",
+            r"\1<redacted>",
+            cleaned,
+            flags=re.I,
+        )
         return cleaned
 
     def _scrub_items(items: list[dict[str, Any]]) -> None:
@@ -969,15 +1161,33 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
 
     _scrub_items(out.get("report_filter_items") or [])
     _scrub_items(out.get("filter_items") or [])
+    _scrub_items(out.get("hidden_hardcoded_filters") or [])
     if "report_filters" in out:
         out["report_filters"] = _scrub_str_list(out.get("report_filters") or [])
 
+    for bm in out.get("bookmarks") or []:
+        if not isinstance(bm, dict):
+            continue
+        b_vals = bm.get("filter_values") or []
+        if "filter_conditions" in bm:
+            scrubbed_conds: list[str] = []
+            for cond in bm.get("filter_conditions") or []:
+                c_str = str(cond or "")
+                for val in sorted((str(v) for v in b_vals if v and v != "(blank)"), key=len, reverse=True):
+                    c_str = c_str.replace(val, "<redacted>")
+                scrubbed_conds.append(_scrub_str(c_str) if c_str else "")
+            bm["filter_conditions"] = scrubbed_conds
+        if b_vals:
+            bm["filter_values"] = ["<redacted>" for _ in b_vals]
+
     for pg in out.get("pages") or []:
         _scrub_items(pg.get("filter_items") or [])
+        _scrub_items(pg.get("hidden_hardcoded_filters") or [])
         if "filters" in pg:
             pg["filters"] = _scrub_str_list(pg.get("filters") or [])
         for vis in pg.get("visuals") or []:
             _scrub_items(vis.get("filter_items") or [])
+            _scrub_items(vis.get("hidden_hardcoded_filters") or [])
             if "filters" in vis:
                 vis["filters"] = _scrub_str_list(vis.get("filters") or [])
             if "selection" in vis:
@@ -1006,6 +1216,7 @@ def parse_report_definition_files(files: dict[str, str]) -> dict[str, Any]:
             "report_filters": [],
             "report_filter_items": [],
             "report_measures": [],
+            "bookmarks": [],
             "pages": [],
         }
     return parse_pbir_files_map(files)
@@ -1015,7 +1226,7 @@ def parse_pbix_report(pbix_path: str | Path) -> dict[str, Any]:
     """Extract report pages, visuals, filters, and report-level DAX measures from a `.pbix` file."""
     p = Path(pbix_path)
     if not p.is_file():
-        return {"version": LAYOUT_VERSION, "format": "PBIX", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "pages": []}
+        return {"version": LAYOUT_VERSION, "format": "PBIX", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "bookmarks": [], "pages": []}
     try:
         with zipfile.ZipFile(p, "r") as z:
             names = set(z.namelist())
@@ -1035,14 +1246,14 @@ def parse_pbix_report(pbix_path: str | Path) -> dict[str, Any]:
                 return parse_pbir_files_map(pbir_files)
     except Exception:
         pass
-    return {"version": LAYOUT_VERSION, "format": "PBIX", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "pages": []}
+    return {"version": LAYOUT_VERSION, "format": "PBIX", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "bookmarks": [], "pages": []}
 
 
 def parse_pbip_report_dir(report_dir: str | Path) -> dict[str, Any]:
     """Extract report pages, visuals, filters, and report-level DAX measures from a `.Report` folder."""
     rdir = Path(report_dir)
     if not rdir.is_dir():
-        return {"version": LAYOUT_VERSION, "format": "PBIP", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "pages": []}
+        return {"version": LAYOUT_VERSION, "format": "PBIP", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "bookmarks": [], "pages": []}
     files_map: dict[str, str] = {}
     pbir_ptr = rdir / "definition.pbir"
     if pbir_ptr.is_file():
@@ -1075,7 +1286,7 @@ def parse_pbip_report_dir(report_dir: str | Path) -> dict[str, Any]:
             return out
         except Exception:
             pass
-    return {"version": LAYOUT_VERSION, "format": "PBIP", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "pages": []}
+    return {"version": LAYOUT_VERSION, "format": "PBIP", "dataset_ref": "", "report_filters": [], "report_filter_items": [], "report_measures": [], "bookmarks": [], "pages": []}
 
 
 def parse_dataflow_model_json(data: dict[str, Any]) -> dict[str, Any]:

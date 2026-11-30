@@ -1,14 +1,15 @@
 """
-Unified Command-Line Interface for PBI Doc Generator v1.1.
+Unified Command-Line Interface for PBI Doc Generator v1.2.
 
 Commands:
   pbi-doc-generator                  Launch the Localhost Web Studio (default)
   pbi-doc-generator studio           Launch the Localhost Web Studio
-  pbi-doc-generator scan             Scan Power BI Service workspaces, TMDL, Reports & Dataflows
+  pbi-doc-generator scan             Scan Power BI Service workspaces, TMDL, Reports, Dataflows & Fabric Notebooks
   pbi-doc-generator portal           Generate offline HTML Documentation & Lineage Portal
   pbi-doc-generator export-site      Export SharePoint Single-File (.html) or Offline Bundle (.zip)
   pbi-doc-generator measure-doc      Export audit-ready End-to-End Measure Specification (.md)
-  pbi-doc-generator import-local     Import a local .pbix, .pbip, .xlsx, or .SemanticModel into catalog
+  pbi-doc-generator diff             Compare two semantic models (e.g. PROD vs DEV) for schema & report impact
+  pbi-doc-generator import-local     Import a local .pbix, .pbip, .xlsx, .SemanticModel, or Fabric Git folder into catalog
   pbi-doc-generator file <path>      Generate standalone HTML for a single .pbix, .pbip, or .xlsx
   pbi-doc-generator mcp              Start the Model Context Protocol (MCP) server over stdio
 """
@@ -16,6 +17,8 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import inspect
+import json
 import os
 import sys
 from pathlib import Path
@@ -25,6 +28,7 @@ from .auth import TokenProvider
 from .e2e_lineage import build_e2e_graph, find_nodes, render_measure_doc_markdown
 from .export_bundle import build_site_export
 from .mcp_server import CatalogMcpEngine, run_mcp_stdio
+from .mcp_tools import diff_semantic_models, render_diff_markdown
 from .portal import generate_portal
 from .scanner import WorkspaceScanner
 from .security import mask_secrets
@@ -38,6 +42,7 @@ KNOWN_SUBCOMMANDS = (
     "portal",
     "export-site",
     "measure-doc",
+    "diff",
     "import-local",
     "file",
     "mcp",
@@ -78,9 +83,9 @@ def _run_cli(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="pbi-doc-generator",
-        description="Power BI Workspace Catalog, Semantic Model Documentation, Dataflows, Report X-Ray, Live Lineage & MCP Server (v1.1.0)",
+        description="Power BI & Fabric Catalog, Semantic Model Documentation, Dataflows, Report X-Ray, Live Lineage & MCP Server (v1.2.0)",
     )
-    parser.add_argument("--version", action="version", version="pbi-doc-generator 1.1.0")
+    parser.add_argument("--version", action="version", version="pbi-doc-generator 1.2.0")
     sub = parser.add_subparsers(dest="command")
 
     # studio / ui
@@ -91,13 +96,15 @@ def _run_cli(argv: list[str] | None = None) -> int:
     p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser tab")
 
     # scan
-    p_scan = sub.add_parser("scan", help="Scan Power BI workspaces, semantic models, TMDL, reports, and dataflows")
+    p_scan = sub.add_parser("scan", help="Scan Power BI workspaces, semantic models, TMDL, reports, dataflows, and Fabric notebooks")
     p_scan.add_argument("--catalog", default=str(_default_catalog_dir()), help="Local catalog directory")
     p_scan.add_argument("--auth", default="oauth", choices=["oauth", "browser", "az", "spn", "token", "clipboard", "auto"], help="Authentication mode")
     p_scan.add_argument("--workspace", default="", help="Optional case-insensitive workspace name filter")
     p_scan.add_argument("--refresh", action="store_true", help="Re-fetch definitions even for already scanned items")
     p_scan.add_argument("--no-reports", action="store_true", help="Skip report visual layout scanning")
     p_scan.add_argument("--no-dataflows", action="store_true", help="Skip Dataflow Gen1/Gen2 definition scanning")
+    p_scan.add_argument("--no-fabric-notebooks", action="store_true", help="Skip Fabric PySpark/SQL Notebook and Lakehouse table lineage extraction")
+    p_scan.add_argument("--pro-export-fallback", action="store_true", help="Opt-in read-only .pbix export fallback when Fabric getDefinition is blocked on Pro workspaces")
     p_scan.add_argument("--follow-outside", action="store_true", help="Follow shared models and upstream dataflows outside filtered workspaces")
     p_scan.add_argument("--include-access", action="store_true", help="Fetch workspace and dataset user permissions")
     p_scan.add_argument("--anonymous", action="store_true", help="Redact owner, user names, and filter literals in generated portal")
@@ -124,9 +131,26 @@ def _run_cli(argv: list[str] | None = None) -> int:
     p_mdoc.add_argument("--model", default="", help="Optional semantic model name filter")
     p_mdoc.add_argument("-o", "--output", default="", help="Optional Markdown file path (prints to stdout if omitted)")
 
+    # diff
+    p_diff = sub.add_parser("diff", help="Compare two semantic models in the catalog for schema, DAX, RLS, and report impact")
+    p_diff.add_argument("base_model", help="Base semantic model name or dataset GUID (e.g. PROD)")
+    p_diff.add_argument("target_model", help="Target semantic model name or dataset GUID (e.g. DEV)")
+    p_diff.add_argument("--catalog", default=str(_default_catalog_dir()), help="Local catalog directory")
+    p_diff.add_argument("--base-workspace", default="", help="Optional workspace name filter for base_model")
+    p_diff.add_argument("--target-workspace", default="", help="Optional workspace name filter for target_model")
+    p_diff.add_argument("--format", default="markdown", choices=["markdown", "json"], help="Output format: 'markdown' (default) or 'json'")
+    p_diff.add_argument("--no-report-impact", action="store_true", help="Skip checking base model reports for impacted bindings")
+    p_diff.add_argument("-o", "--output", default="", help="Optional output file path (prints to stdout if omitted)")
+
     # import-local
-    p_imp = sub.add_parser("import-local", help="Import a local .pbix, .pbip, .xlsx, or .SemanticModel into the catalog")
-    p_imp.add_argument("path", help="Path to local .pbix, .pbip, .xlsx, or .SemanticModel directory")
+    p_imp = sub.add_parser(
+        "import-local",
+        help="Import a local .pbix, .pbip, .xlsx, .SemanticModel, or Fabric Git workspace folder (.Notebook / .Lakehouse / .Warehouse) into the catalog",
+    )
+    p_imp.add_argument(
+        "path",
+        help="Path to local .pbix, .pbip, .xlsx, .SemanticModel, or Fabric Git workspace folder (.Notebook / .Lakehouse / .Warehouse)",
+    )
     p_imp.add_argument("--catalog", default=str(_default_catalog_dir()), help="Local catalog directory")
     p_imp.add_argument("--workspace-name", default="Local Projects", help="Workspace label in catalog")
 
@@ -155,20 +179,26 @@ def _run_cli(argv: list[str] | None = None) -> int:
         if store.legacy_schema_info()["is_legacy"]:
             bak = store.archive_legacy_and_clear()
             print(
-                f"[v1.1 Upgrade Notice] Detected legacy v1.0 catalog cache. "
-                f"Backed up to {bak.name if bak else 'backup'} and starting from a clean v1.1 state.",
+                f"[v1.2 Upgrade Notice] Detected legacy v1.0 catalog cache. "
+                f"Backed up to {bak.name if bak else 'backup'} and starting from a clean state.",
                 file=sys.stderr,
             )
         auth = TokenProvider(mode=ns.auth)
         client = PowerBiReadOnlyClient(auth)
         scanner = WorkspaceScanner(client, store)
         scanner.scan_inventory(workspace_filter=ns.workspace)
-        scanner.scan_model_definitions(
-            workspace_filter=ns.workspace,
-            refresh=ns.refresh,
-            include_access=ns.include_access,
-            limit=ns.limit,
-        )
+
+        model_scan_kwargs: dict[str, object] = {
+            "workspace_filter": ns.workspace,
+            "refresh": ns.refresh,
+            "include_access": ns.include_access,
+            "limit": ns.limit,
+        }
+        sig = inspect.signature(scanner.scan_model_definitions)
+        if "pro_export_fallback" in sig.parameters:
+            model_scan_kwargs["pro_export_fallback"] = ns.pro_export_fallback
+        scanner.scan_model_definitions(**model_scan_kwargs)
+
         if not ns.no_reports:
             scanner.scan_report_definitions(
                 workspace_filter=ns.workspace,
@@ -183,6 +213,12 @@ def _run_cli(argv: list[str] | None = None) -> int:
                 limit=ns.limit,
                 follow_outside=ns.follow_outside,
             )
+        if not ns.no_fabric_notebooks and hasattr(scanner, "scan_fabric_notebooks_and_tables"):
+            scanner.scan_fabric_notebooks_and_tables(
+                workspace_filter=ns.workspace,
+                refresh=ns.refresh,
+                limit=ns.limit,
+            )
         idx = generate_portal(store, anonymous=ns.anonymous)
         print(f"Portal generated: {idx}")
         return 0
@@ -191,8 +227,8 @@ def _run_cli(argv: list[str] | None = None) -> int:
         store = CatalogStore(ns.catalog)
         if store.legacy_schema_info()["is_legacy"]:
             print(
-                "[v1.1 Upgrade Notice] Warning: local catalog was created by v1.0 and lacks Report X-Ray layouts, "
-                "thin-report DAX, and Dataflow M-lineage. Run 'pbi-doc-generator scan' to start clean in v1.1.",
+                "[v1.2 Upgrade Notice] Warning: local catalog was created by v1.0 and lacks Report X-Ray layouts, "
+                "thin-report DAX, and Dataflow M-lineage. Run 'pbi-doc-generator scan' to start clean.",
                 file=sys.stderr,
             )
         out = ns.output or None
@@ -204,7 +240,7 @@ def _run_cli(argv: list[str] | None = None) -> int:
         store = CatalogStore(ns.catalog)
         if store.legacy_schema_info()["is_legacy"]:
             print(
-                "[v1.1 Upgrade Notice] Warning: exporting from a legacy v1.0 cache. Run a clean v1.1 scan for complete lineage.",
+                "[v1.2 Upgrade Notice] Warning: exporting from a legacy v1.0 cache. Run a clean scan for complete lineage.",
                 file=sys.stderr,
             )
         is_single = ns.format == "single"
@@ -242,13 +278,61 @@ def _run_cli(argv: list[str] | None = None) -> int:
             sys.stdout.write(md_text + ("\n" if not md_text.endswith("\n") else ""))
         return 0
 
+    if cmd == "diff":
+        store = CatalogStore(ns.catalog)
+        engine = CatalogMcpEngine(store)
+        analyses = engine._load_analyses()
+        base_a, base_err = engine.resolve_model(
+            analyses,
+            ns.base_model,
+            ns.base_workspace,
+            role_label="base_model",
+        )
+        if base_err is not None or base_a is None:
+            print(mask_secrets((base_err or {}).get("error", "Base model not found.")), file=sys.stderr)
+            for cand in (base_err or {}).get("candidates") or []:
+                print(f"  - {cand['name']} (workspace: {cand['workspace']}, id: {cand['dataset_id']})", file=sys.stderr)
+            return 1
+
+        target_a, target_err = engine.resolve_model(
+            analyses,
+            ns.target_model,
+            ns.target_workspace,
+            role_label="target_model",
+        )
+        if target_err is not None or target_a is None:
+            print(mask_secrets((target_err or {}).get("error", "Target model not found.")), file=sys.stderr)
+            for cand in (target_err or {}).get("candidates") or []:
+                print(f"  - {cand['name']} (workspace: {cand['workspace']}, id: {cand['dataset_id']})", file=sys.stderr)
+            return 1
+
+        diff_payload = diff_semantic_models(
+            base_a,
+            target_a,
+            check_report_impact=not ns.no_report_impact,
+            ignore_formatting_only=True,
+        )
+        if ns.format == "json":
+            rendered = mask_secrets(json.dumps(diff_payload, indent=2, ensure_ascii=False)) + "\n"
+        else:
+            rendered = render_diff_markdown(diff_payload)
+
+        if ns.output:
+            out_f = Path(ns.output)
+            out_f.parent.mkdir(parents=True, exist_ok=True)
+            out_f.write_text(rendered, encoding="utf-8")
+            print(f"Semantic model diff written: {out_f}")
+        else:
+            sys.stdout.write(rendered)
+        return 0
+
     if cmd == "import-local":
         store = CatalogStore(ns.catalog)
         if store.legacy_schema_info()["is_legacy"]:
             bak = store.archive_legacy_and_clear()
             print(
-                f"[v1.1 Upgrade Notice] Detected legacy v1.0 catalog cache. "
-                f"Backed up to {bak.name if bak else 'backup'} and starting from a clean v1.1 state.",
+                f"[v1.2 Upgrade Notice] Detected legacy v1.0 catalog cache. "
+                f"Backed up to {bak.name if bak else 'backup'} and starting from a clean state.",
                 file=sys.stderr,
             )
         WorkspaceScanner.register_local_any(store, ns.path, workspace_name=ns.workspace_name)
@@ -274,7 +358,7 @@ def _run_cli(argv: list[str] | None = None) -> int:
         store = CatalogStore(ns.catalog)
         if store.legacy_schema_info()["is_legacy"]:
             print(
-                "[v1.1 Upgrade Notice] Local catalog was created by v1.0. Run a fresh v1.1 scan to populate report layouts and dataflow M-lineage.",
+                "[v1.2 Upgrade Notice] Local catalog was created by v1.0. Run a fresh scan to populate report layouts and dataflow M-lineage.",
                 file=sys.stderr,
             )
         run_mcp_stdio(ns.catalog)

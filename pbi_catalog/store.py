@@ -64,12 +64,14 @@ def scoped_state(state: dict) -> dict:
     out["models"] = {k: v for k, v in (state.get("models") or {}).items() if keep(k, v, True)}
     out["reports"] = {k: v for k, v in (state.get("reports") or {}).items() if keep(k, v, True)}
     out["dataflows"] = {k: v for k, v in (state.get("dataflows") or {}).items() if keep(k, v, False)}
-    out["fabric_items"] = {k: v for k, v in (state.get("fabric_items") or {}).items() if keep(k, v, False)}
+    out["fabric_items"] = {k: v for k, v in (state.get("fabric_items") or {}).items() if keep(k, v, True)}
+    out["fabric_notebooks"] = {k: v for k, v in (state.get("fabric_notebooks") or {}).items() if keep(k, v, True)}
+    out["lakehouse_tables"] = {k: v for k, v in (state.get("lakehouse_tables") or {}).items() if keep(k, v, True)}
     out["out_of_scope_models"] = {k: v for k, v in (state.get("models") or {}).items() if k not in out["models"]}
     out["out_of_scope_dataflows"] = {k: v for k, v in (state.get("dataflows") or {}).items() if k not in out["dataflows"]}
     used_ws = ws | {
         v.get("workspace_id", "")
-        for part in ("models", "reports", "dataflows", "fabric_items")
+        for part in ("models", "reports", "dataflows", "fabric_items", "fabric_notebooks", "lakehouse_tables")
         for v in out[part].values()
     }
     out["workspaces"] = {k: v for k, v in (state.get("workspaces") or {}).items() if k in used_ws}
@@ -132,6 +134,8 @@ class CatalogStore:
             "models": {},
             "dataflows": {},
             "fabric_items": {},
+            "fabric_notebooks": {},
+            "lakehouse_tables": {},
             "dataset_dataflow_links": {},
             "errors": [],
         }
@@ -330,5 +334,26 @@ class CatalogStore:
             return {}
         try:
             return json.loads(p.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return {}
+
+    # ----- Fabric Notebook definitions -----
+    def notebook_definition_path(self, nb_id: str) -> Path:
+        self.ensure_dirs()
+        clean_id = safe_filename(nb_id or "notebook")
+        return self.defs_dir / f"notebook__{clean_id}.json"
+
+    def write_notebook_definition(self, nb_id: str, parts: dict[str, str]) -> Path:
+        out_path = self.notebook_definition_path(nb_id)
+        out_path.write_text(json.dumps(parts or {}, ensure_ascii=False, indent=2), encoding="utf-8")
+        return out_path
+
+    def read_notebook_definition(self, nb_id: str) -> dict[str, str]:
+        p = self.notebook_definition_path(nb_id)
+        if not p.is_file():
+            return {}
+        try:
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
+            return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}

@@ -23,6 +23,7 @@ from .portal_widgets import (
     V11_WIDGETS_CSS,
     XRAY_DRAWER_JS,
     build_dataflow_xray_entry,
+    build_notebook_xray_entry,
     build_report_xray_entry,
     build_star_schema_json,
     middle_truncate,
@@ -623,33 +624,46 @@ code, pre {
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   margin-bottom: 18px;
   background: var(--surface);
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
 .filter-bar input[type="search"] {
-  flex: 1 1 280px;
-  padding: 8px 12px;
+  flex: 1 1 200px;
+  min-width: 160px;
+  padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-alt);
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 13px;
 }
 .chip-btn {
   border: 1px solid var(--border);
   background: var(--surface-alt);
   color: var(--fg);
-  padding: 6px 12px;
+  padding: 5px 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+}
+#tab-health .filter-bar {
+  gap: 6px;
+}
+#tab-health .filter-bar input[type="search"] {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+#tab-health .chip-btn {
+  padding: 5px 9px;
+  font-size: 11.5px;
 }
 .chip-btn.active, .chip-btn:hover {
   background: var(--accent);
@@ -869,6 +883,16 @@ table.data-table td a {
 }
 table.data-table td .badge {
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inspector-cell-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 table.data-table tr:last-child td { border-bottom: none; }
 table.data-table tr:hover td { background: rgba(11, 99, 206, 0.03); }
@@ -989,7 +1013,7 @@ details.m-script-toggle > summary {
   border: 1px solid var(--code-border);
   border-left: 3px solid var(--code-accent-bar);
   border-radius: 8px;
-  padding: 11px 74px 11px 14px;
+  padding: 11px 86px 11px 14px;
   overflow-x: hidden;
   font-size: 12.5px;
   line-height: 1.56;
@@ -1197,6 +1221,16 @@ body.lin-fullscreen-lock { overflow: hidden; }
   display: flex;
   flex-direction: column;
   gap: 22px;
+}
+.lin-columns.is-dense-cols {
+  gap: 8px;
+}
+.lin-columns.is-dense-cols .lin-node {
+  padding: 5px 7px;
+  font-size: 11px;
+}
+.lin-columns.is-dense-cols .lin-col-hdr {
+  font-size: 9.5px;
 }
 .lin-col { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .lin-columns.is-vertical .lin-col {
@@ -1625,7 +1659,8 @@ LINEAGE_WIDGET_JS = r"""
         var isPortfolio = (scriptId === "portfolioLineageData") || (graph.scope === "portfolio");
         var wsOptions = graph.workspaces || [];
         var mdlOptions = graph.models || [];
-        var savedOrient = (window.PbiStorage && window.PbiStorage.get("pbidoc-v11-lin-orient")) || "horizontal";
+        var rawSavedOrient = (window.PbiStorage && window.PbiStorage.get("pbidoc-v12-lin-orient")) || "";
+        var savedOrient = rawSavedOrient || "vertical";
 
         var state = {
             focusId: graph.defaultFocus || (allNodes[0] && allNodes[0].id) || null,
@@ -1634,7 +1669,8 @@ LINEAGE_WIDGET_JS = r"""
             search: "",
             connectedOnly: true,
             showKpis: !isPortfolio,
-            orientation: (savedOrient === "vertical") ? "vertical" : "horizontal",
+            orientation: (savedOrient === "horizontal") ? "horizontal" : "vertical",
+            userPickedOrient: Boolean(rawSavedOrient),
             wsFilter: "all",
             modelFilter: "all",
             expandedCols: {}
@@ -1801,12 +1837,18 @@ LINEAGE_WIDGET_JS = r"""
             return visited;
         }
 
+        function cleanLayerBase(lbl) {
+            return String(lbl || "").replace(/^\d+\.\s*/, "");
+        }
+
         function renderPills() {
             var html = '<button type="button" class="lin-pill ' + (state.layerFilter === "all" ? "active" : "") + '" data-layer="all">All (' + activeNodes.length + ')</button>';
+            var visIdx = 0;
             layers.forEach(function (l) {
                 var cnt = activeNodes.filter(function (n) { return n.layer === l.id; }).length;
                 if (!cnt) return;
-                html += '<button type="button" class="lin-pill ' + (state.layerFilter === l.id ? "active" : "") + '" data-layer="' + escHtml(l.id) + '">' + escHtml(l.label) + ' (' + cnt + ')</button>';
+                visIdx += 1;
+                html += '<button type="button" class="lin-pill ' + (state.layerFilter === l.id ? "active" : "") + '" data-layer="' + escHtml(l.id) + '">' + visIdx + '. ' + escHtml(cleanLayerBase(l.label)) + ' (' + cnt + ')</button>';
             });
             pillsWrap.innerHTML = html;
         }
@@ -1905,7 +1947,24 @@ LINEAGE_WIDGET_JS = r"""
             up.forEach(function (x) { connected.add(x); });
             down.forEach(function (x) { connected.add(x); });
 
+            var populatedCols = [];
+            layers.forEach(function (layer) {
+                var colNodes = activeNodes.filter(function (n) {
+                    if (n.layer !== layer.id) return false;
+                    if (state.focusId && state.connectedOnly && !connected.has(n.id)) return false;
+                    return true;
+                });
+                if (colNodes.length) {
+                    populatedCols.push({ layer: layer, nodes: colNodes });
+                }
+            });
+            var activeColCount = populatedCols.length;
+            if (activeColCount >= 6 && !state.userPickedOrient) {
+                state.orientation = "vertical";
+            }
+
             colsEl.classList.toggle("is-vertical", state.orientation === "vertical");
+            colsEl.classList.toggle("is-dense-cols", activeColCount >= 6 && state.orientation === "horizontal");
             if (btnOrient) {
                 btnOrient.textContent = state.orientation === "vertical" ? "Layout: Vertical" : "Layout: Horizontal";
                 btnOrient.classList.toggle("active", state.orientation === "vertical");
@@ -1931,13 +1990,9 @@ LINEAGE_WIDGET_JS = r"""
 
             var capPerCol = state.focusId ? 85 : 18;
             var colsHtml = [];
-            layers.forEach(function (layer) {
-                var colNodes = activeNodes.filter(function (n) {
-                    if (n.layer !== layer.id) return false;
-                    if (state.focusId && state.connectedOnly && !connected.has(n.id)) return false;
-                    return true;
-                });
-                if (!colNodes.length) return;
+            populatedCols.forEach(function (entry, colIdx) {
+                var layer = entry.layer;
+                var colNodes = entry.nodes;
                 var isExp = !!state.expandedCols[layer.id];
                 var shownNodes = isExp ? colNodes.slice(0, 120) : colNodes.slice(0, capPerCol);
                 var cards = shownNodes.map(function (n) {
@@ -1959,7 +2014,7 @@ LINEAGE_WIDGET_JS = r"""
                 } else if (isExp && colNodes.length > capPerCol) {
                     moreBtn = '<button type="button" class="lin-btn" style="margin-top:2px;text-align:center" data-collapse-col="' + escHtml(layer.id) + '">Show fewer</button>';
                 }
-                colsHtml.push('<div class="lin-col"><div class="lin-col-hdr">' + escHtml(layer.label) + ' (' + colNodes.length + ')</div>' + cards + moreBtn + '</div>');
+                colsHtml.push('<div class="lin-col"><div class="lin-col-hdr">' + (colIdx + 1) + '. ' + escHtml(cleanLayerBase(layer.label)) + ' (' + colNodes.length + ')</div>' + cards + moreBtn + '</div>');
             });
             colsEl.innerHTML = colsHtml.join("");
 
@@ -2106,8 +2161,9 @@ LINEAGE_WIDGET_JS = r"""
         btnAll.addEventListener("click", function () { state.focusId = null; state.connectedOnly = false; renderNav(); renderCanvasAndInspector(); });
         if (btnOrient) {
             btnOrient.addEventListener("click", function () {
+                state.userPickedOrient = true;
                 state.orientation = (state.orientation === "vertical") ? "horizontal" : "vertical";
-                if (window.PbiStorage) window.PbiStorage.set("pbidoc-v11-lin-orient", state.orientation);
+                if (window.PbiStorage) window.PbiStorage.set("pbidoc-v12-lin-orient", state.orientation);
                 renderCanvasAndInspector();
             });
         }
@@ -2238,7 +2294,7 @@ PORTAL_COMMON_JS = r"""
             });
         }
         var root = nodes[rootId];
-        var byKind = { source: [], dataflow_query: [], expression: [], table: [], calc_table: [], calc_column: [], measure: [] };
+        var byKind = { source: [], fabric_notebook: [], lakehouse_table: [], dataflow_query: [], expression: [], table: [], calc_table: [], calc_column: [], measure: [] };
         order.forEach(function (id) {
             var n = nodes[id];
             if (n && byKind[n.kind]) byKind[n.kind].push(n);
@@ -2291,6 +2347,20 @@ PORTAL_COMMON_JS = r"""
                 if (q.code) lines.push("", "```powerquery", q.code, "```");
                 lines.push("");
             });
+        }
+
+        if (byKind.fabric_notebook.length || byKind.lakehouse_table.length) {
+            lines.push("## 3b. Upstream Fabric Notebooks & Lakehouse / Warehouse Tables (" + (byKind.fabric_notebook.length + byKind.lakehouse_table.length) + ")", "");
+            byKind.lakehouse_table.forEach(function (lh) {
+                lines.push("- **" + (lh.item_type || "Lakehouse") + " Table:** `" + (lh.lakehouse ? (lh.lakehouse + ".") : "") + (lh.name || "") + "` (" + (lh.format || "Delta") + ")");
+            });
+            byKind.fabric_notebook.forEach(function (nb) {
+                lines.push("### Fabric Notebook: `" + (nb.name || "") + "` (" + (nb.language || "pyspark") + ")");
+                if (nb.default_lakehouse) lines.push("- **Default Lakehouse:** `" + nb.default_lakehouse + "`");
+                if (nb.code) lines.push("", "```" + (nb.lang || "python"), nb.code, "```");
+                lines.push("");
+            });
+            lines.push("");
         }
 
         var pqNodes = byKind.expression.concat(byKind.table).concat(byKind.calc_table);
@@ -2657,7 +2727,7 @@ PORTAL_COMMON_JS = r"""
                      '<button type="button" class="publish-top-btn" id="btnDirectPublishSp"' + (validInitialSp ? '' : ' disabled title="Paste a https:// SharePoint Document Library URL above first"') + '>Publish Directly to SharePoint &rarr;</button>' +
                      '<button type="button" class="lin-btn" id="btnDownloadSpFile">Download SharePoint File</button>' +
                    '</div>')
-                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-catalog studio</code> for 1-click direct URL publishing.</p>' +
+                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-doc-generator studio</code> for 1-click direct URL publishing.</p>' +
                    '<div class="publish-card-actions">' +
                      '<button type="button" class="publish-top-btn" id="btnDownloadSpFile">Download SharePoint File (.html)</button>' +
                    '</div>');
@@ -2978,6 +3048,22 @@ PORTAL_COMMON_JS = r"""
             if (window.PbiFocusLineage) window.PbiFocusLineage(traceBtn.getAttribute("data-trace-e2e"));
             return;
         }
+        var csxBtn = e.target.closest("[data-export-csx]");
+        if (csxBtn) {
+            e.preventDefault();
+            var csxKind = csxBtn.getAttribute("data-export-csx") || "all";
+            var csxTag = document.getElementById("csxCleanupData");
+            if (csxTag) {
+                try {
+                    var csxMap = JSON.parse(csxTag.textContent || "{}");
+                    var entry = csxMap[csxKind] || csxMap.all;
+                    if (entry && entry.script) {
+                        triggerDownload(entry.filename || ("cleanup_" + csxKind + ".csx"), "text/plain;charset=utf-8", entry.script);
+                    }
+                } catch (csxErr) {}
+            }
+            return;
+        }
         var mdBtn = e.target.closest("[data-export-measure-md]");
         if (mdBtn) {
             e.preventDefault();
@@ -3238,7 +3324,15 @@ def _compute_measure_depths(lineage: dict) -> dict[str, int]:
     return memo
 
 
-def _build_model_lineage_json(analysis: dict) -> dict:
+def _finding_detail_for_portal(finding: dict, anonymous: bool = False) -> str:
+    """Return finding detail with principal names redacted on rls_bypass findings when anonymous=True."""
+    detail = str(finding.get("detail") or "")
+    if anonymous and finding.get("category") == "rls_bypass":
+        detail = re.sub(r"\([^)]+\)", "(<redacted in anonymous export>)", detail, count=1)
+    return detail
+
+
+def _build_model_lineage_json(analysis: dict, e2e_graph: dict | None = None) -> dict:
     ds_id = analysis.get("dataset_id", "")
     layers = [
         {"id": "source", "label": "1. Sources, SQL & Dataflows"},
@@ -3382,6 +3476,80 @@ def _build_model_lineage_json(analysis: dict) -> dict:
                     add_node(sid, srv, "source", ep.get("label", "Database Source"), sub=ep.get("database", ""), sql_code=df_sql)
                     add_edge(sid, df_nid)
 
+    # Wire upstream Fabric Lakehouse/Warehouse tables & Notebooks for this model if present in e2e_graph
+    if e2e_graph and ds_id:
+        e2e_nodes = e2e_graph.get("nodes") or {}
+        e2e_edges = e2e_graph.get("edges") or []
+        if isinstance(e2e_nodes, dict) and any(
+            isinstance(v, dict) and v.get("kind") in ("lakehouse_table", "fabric_notebook")
+            for v in e2e_nodes.values()
+        ):
+            e2e_adj: dict[str, list[str]] = collections.defaultdict(list)
+            for ed in e2e_edges:
+                if isinstance(ed, dict) and ed.get("from") and ed.get("to"):
+                    e2e_adj[ed["from"]].append(ed["to"])
+
+            tbl_e2e_to_local = {
+                f"t:{ds_id}:{ts['name']}": f"tbl:{ts['name']}"
+                for ts in analysis["table_summaries"]
+            }
+            visited_fab: set[str] = set()
+            fab_queue: list[str] = []
+            for t_e2e, t_loc in tbl_e2e_to_local.items():
+                for up_id in e2e_adj.get(t_e2e, []):
+                    up_node = e2e_nodes.get(up_id)
+                    if isinstance(up_node, dict) and up_node.get("kind") in ("lakehouse_table", "fabric_notebook"):
+                        if up_id not in visited_fab:
+                            visited_fab.add(up_id)
+                            fab_queue.append(up_id)
+            while fab_queue:
+                cur_id = fab_queue.pop(0)
+                for nxt_id in e2e_adj.get(cur_id, []):
+                    nxt_node = e2e_nodes.get(nxt_id)
+                    if isinstance(nxt_node, dict) and nxt_node.get("kind") in ("lakehouse_table", "fabric_notebook"):
+                        if nxt_id not in visited_fab:
+                            visited_fab.add(nxt_id)
+                            fab_queue.append(nxt_id)
+
+            for fid in visited_fab:
+                fn = e2e_nodes.get(fid) or {}
+                fkind = fn.get("kind")
+                if fkind == "lakehouse_table":
+                    lh_lbl = f"{fn.get('lakehouse')}.{fn.get('name')}" if fn.get("lakehouse") else (fn.get("name") or fid)
+                    add_node(
+                        fid,
+                        lh_lbl,
+                        "source",
+                        f"{fn.get('item_type') or 'Lakehouse'} Table",
+                        sub=f"{fn.get('format') or 'Delta'}" + (f" - {fn.get('workspace')}" if fn.get("workspace") else ""),
+                        detail=fn.get("location") or "OneLake Delta table / Warehouse object",
+                        sql_code=fn.get("code") or "",
+                        e2e_id=fid,
+                    )
+                elif fkind == "fabric_notebook":
+                    raw_nb_id = fid[3:] if fid.startswith("nb:") else fid
+                    lang_lbl = "Spark SQL" if str(fn.get("language") or "").lower() == "sql" else "PySpark"
+                    add_node(
+                        fid,
+                        fn.get("name") or raw_nb_id,
+                        "source",
+                        f"Fabric Notebook ({lang_lbl})",
+                        sub=f"Lakehouse: {fn.get('default_lakehouse')}" if fn.get("default_lakehouse") else (fn.get("workspace") or "Fabric"),
+                        detail=f"Reads {len(fn.get('reads') or [])}, Writes {len(fn.get('writes') or [])}",
+                        xray_id=f"nb:{raw_nb_id}",
+                        xray_lbl="Inspect Notebook",
+                        e2e_id=fid,
+                    )
+
+            for t_e2e, t_loc in tbl_e2e_to_local.items():
+                for up_id in e2e_adj.get(t_e2e, []):
+                    if up_id in visited_fab and t_loc in seen_nodes:
+                        add_edge(up_id, t_loc)
+            for fid in visited_fab:
+                for up_id in e2e_adj.get(fid, []):
+                    if up_id in visited_fab:
+                        add_edge(up_id, fid)
+
     lin_measures = analysis["lineage"] or {}
     depths = _compute_measure_depths(lin_measures)
     m_meta_map: dict[str, dict] = {}
@@ -3504,14 +3672,53 @@ def _build_model_lineage_json(analysis: dict) -> dict:
     return {"layers": layers, "nodes": nodes, "edges": edges, "defaultFocus": default_focus}
 
 
-def _build_workspace_lineage_json(analyses: list[tuple[str, dict]], e2e_graph: dict | None = None) -> dict:
-    layers = [
-        {"id": "source", "label": "1. Sources & Native SQL"},
-        {"id": "object", "label": "2. Views & Dataflows (L2/L1)"},
-        {"id": "model", "label": "3. Semantic Models"},
-        {"id": "kpi", "label": "4. Core DAX KPIs"},
-        {"id": "report", "label": "5. Power BI Reports"},
-    ]
+def _build_workspace_lineage_json(
+    analyses: list[tuple[str, dict]],
+    e2e_graph: dict | None = None,
+    fabric_notebooks: dict | None = None,
+    lakehouse_tables: dict | None = None,
+) -> dict:
+    e2e_nodes_map = (e2e_graph.get("nodes") or {}) if isinstance(e2e_graph, dict) else {}
+    e2e_edges_list = (e2e_graph.get("edges") or []) if isinstance(e2e_graph, dict) else []
+    e2e_nb_nodes = (
+        {k: v for k, v in e2e_nodes_map.items() if isinstance(v, dict) and v.get("kind") == "fabric_notebook"}
+        if isinstance(e2e_nodes_map, dict)
+        else {}
+    )
+    e2e_lh_nodes = (
+        {k: v for k, v in e2e_nodes_map.items() if isinstance(v, dict) and v.get("kind") == "lakehouse_table"}
+        if isinstance(e2e_nodes_map, dict)
+        else {}
+    )
+    has_notebooks = bool(fabric_notebooks or e2e_nb_nodes)
+    has_lh_tables = bool(lakehouse_tables or e2e_lh_nodes)
+    has_fabric = has_notebooks or has_lh_tables
+
+    if not has_fabric:
+        layers = [
+            {"id": "source", "label": "1. Sources & Native SQL"},
+            {"id": "object", "label": "2. Views & Dataflows (L2/L1)"},
+            {"id": "model", "label": "3. Semantic Models"},
+            {"id": "kpi", "label": "4. Core DAX KPIs"},
+            {"id": "report", "label": "5. Power BI Reports"},
+        ]
+    else:
+        layer_specs: list[tuple[str, str]] = [
+            ("source", "Sources & Native SQL"),
+            ("object", "Views & Dataflows"),
+        ]
+        if has_notebooks:
+            layer_specs.append(("fabric_notebook", "Fabric Notebooks"))
+        if has_lh_tables:
+            layer_specs.append(("lakehouse_table", "Lakehouse / Warehouse"))
+        layer_specs.extend(
+            [
+                ("model", "Semantic Models"),
+                ("kpi", "Core DAX KPIs"),
+                ("report", "Power BI Reports"),
+            ]
+        )
+        layers = [{"id": lid, "label": f"{idx}. {lbl}"} for idx, (lid, lbl) in enumerate(layer_specs, 1)]
     nodes: list[dict] = []
     edges: list[dict] = []
     seen_nodes: set[str] = set()
@@ -3788,6 +3995,74 @@ def _build_workspace_lineage_json(analyses: list[tuple[str, dict]], e2e_graph: d
             else:
                 add_edge(mid, rid)
 
+    # Wire Fabric Lakehouse/Warehouse Delta tables & Notebooks upstream of Semantic Models when present
+    if has_fabric:
+        slug_by_ds = {a.get("dataset_id", ""): slug for slug, a in analyses if a.get("dataset_id")}
+
+        for lh_nid, lh_node in e2e_lh_nodes.items():
+            lh_ws = lh_node.get("workspace") or ""
+            if lh_ws:
+                ws_names.add(lh_ws)
+            lh_group = lh_node.get("lakehouse") or ""
+            lh_lbl = f"{lh_group}.{lh_node.get('name')}" if lh_group else (lh_node.get("name") or lh_nid)
+            add_node(
+                lh_nid,
+                lh_lbl,
+                "lakehouse_table",
+                f"{lh_node.get('item_type') or 'Lakehouse'} Table",
+                sub=f"{lh_node.get('format') or 'Delta'}" + (f" - {lh_ws}" if lh_ws else ""),
+                detail=lh_node.get("location") or "OneLake Delta table / Warehouse object",
+                sql_code=lh_node.get("code") or "",
+                e2e_id=lh_nid,
+                workspace=lh_ws,
+            )
+
+        for nb_nid, nb_node in e2e_nb_nodes.items():
+            nb_ws = nb_node.get("workspace") or ""
+            if nb_ws:
+                ws_names.add(nb_ws)
+            raw_nb_id = nb_nid[3:] if nb_nid.startswith("nb:") else nb_nid
+            nb_lang = "Spark SQL" if str(nb_node.get("language") or "").lower() == "sql" else "PySpark"
+            add_node(
+                nb_nid,
+                nb_node.get("name") or raw_nb_id,
+                "fabric_notebook",
+                f"Fabric Notebook ({nb_lang})",
+                sub=f"Lakehouse: {nb_node.get('default_lakehouse')}" if nb_node.get("default_lakehouse") else (nb_ws or "Fabric"),
+                detail=f"Reads {len(nb_node.get('reads') or [])}, Writes {len(nb_node.get('writes') or [])}",
+                xray_id=f"nb:{raw_nb_id}",
+                xray_lbl="Inspect Notebook",
+                e2e_id=nb_nid,
+                workspace=nb_ws,
+            )
+
+        # Edges in e2e_graph point consumer -> provider; Portal lineage flows provider -> consumer
+        for ed in e2e_edges_list:
+            if not isinstance(ed, dict):
+                continue
+            consumer = str(ed.get("from") or "")
+            provider = str(ed.get("to") or "")
+            if not consumer or not provider:
+                continue
+
+            # Direct Lake table in a Semantic Model -> Lakehouse/Warehouse table
+            if consumer.startswith("t:") and provider in seen_nodes and provider in e2e_lh_nodes:
+                parts_c = consumer.split(":", 2)
+                if len(parts_c) >= 2 and parts_c[1] in slug_by_ds:
+                    target_mid = f"mdl:{slug_by_ds[parts_c[1]]}"
+                    if target_mid in seen_nodes:
+                        add_edge(provider, target_mid)
+            # Lakehouse/Warehouse table written by Fabric Notebook or reading another table
+            elif consumer in seen_nodes and provider in seen_nodes and (consumer in e2e_lh_nodes or consumer in e2e_nb_nodes):
+                add_edge(provider, consumer)
+            # Lakehouse table loaded by Dataflow Gen2 query q:<df_id>:<qname>
+            elif consumer in seen_nodes and consumer in e2e_lh_nodes and provider.startswith("q:"):
+                parts_p = provider.split(":", 2)
+                if len(parts_p) >= 2:
+                    df_low = parts_p[1].lower()
+                    if df_low in all_df_nodes and all_df_nodes[df_low] in seen_nodes:
+                        add_edge(all_df_nodes[df_low], consumer)
+
     return {
         "scope": "portfolio",
         "layers": layers,
@@ -3832,7 +4107,7 @@ def render_model_html(
     # 1. Findings HTML
     if findings:
         findings_html = '<div class="finding-list">' + "".join(
-            f'<div class="finding {esc(f["severity"])}"><div><strong>{esc(f["title"])}</strong><span>{esc(f["detail"])}</span></div></div>'
+            f'<div class="finding {esc(f["severity"])}"><div><strong>{esc(f["title"])}</strong><span>{esc(_finding_detail_for_portal(f, anonymous))}</span></div></div>'
             for f in findings
         ) + "</div>"
     else:
@@ -4030,15 +4305,21 @@ def render_model_html(
 
     col_usage_pills_html = ""
     col_unused_scope_html = ""
+    unused_cols_stat = 0
     if has_layouts and stats["columns"] > 0:
         used_cols_stat = stats.get("used_columns", stats["columns"])
-        unused_cols_stat = stats.get("unused_columns", 0)
+        unused_cols_stat = int(stats.get("unused_columns", 0) or 0)
+        col_csx_btn_html = (
+            '<button type="button" class="lin-btn csx-export-btn" data-export-csx="columns" data-print-hide="1">Export Cleanup (.csx)</button>'
+            if unused_cols_stat > 0
+            else ""
+        )
         col_usage_pills_html = (
             f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
             f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
             f'<button type="button" class="view-btn" data-col-usage="used">Used ({used_cols_stat})</button>'
             f'<button type="button" class="view-btn" data-col-usage="unused" title="Columns with zero references in model internals or scanned reports">Unused ({unused_cols_stat})</button>'
-            f"</div>"
+            f"</div>{col_csx_btn_html}"
         )
         col_unused_scope_html = (
             f'<div class="usage-scope-note" id="colUnusedScopeNote" role="status">'
@@ -4204,13 +4485,19 @@ def render_model_html(
 
     dax_usage_pills_html = ""
     dax_unused_scope_html = ""
+    unused_measures_stat = int(stats.get("unused_measures", 0) or 0)
     if has_layouts and stats["measures"] > 0:
+        dax_csx_btn_html = (
+            '<button type="button" class="lin-btn csx-export-btn" data-export-csx="measures" data-print-hide="1">Export Cleanup (.csx)</button>'
+            if unused_measures_stat > 0
+            else ""
+        )
         dax_usage_pills_html = (
             f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
             f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
             f'<button type="button" class="view-btn" data-dax-usage="used">Used ({stats["used_measures"]})</button>'
-            f'<button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused ({stats["unused_measures"]})</button>'
-            f"</div>"
+            f'<button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused ({unused_measures_stat})</button>'
+            f"</div>{dax_csx_btn_html}"
         )
         dax_unused_scope_html = (
             f'<div class="usage-scope-note" id="daxUnusedScopeNote" role="status">'
@@ -4219,6 +4506,36 @@ def render_model_html(
             f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, or Paginated Reports reference these measures.</div>"
             f"</div>"
         )
+
+    csx_cleanup_script_tag = ""
+    if has_layouts and (unused_cols_stat > 0 or unused_measures_stat > 0):
+        from .mcp_tools import generate_cleanup_csx
+
+        def _with_delete_comment(raw_csx: str) -> str:
+            out_lines: list[str] = []
+            for ln in raw_csx.splitlines():
+                out_lines.append(ln)
+                if ln.strip() == "m.IsHidden = true;":
+                    out_lines.append("    // Optional permanent delete (review dependencies first): m.Delete();")
+                elif ln.strip() == "c.IsHidden = true;":
+                    out_lines.append("    // Optional permanent delete (review dependencies first): c.Delete();")
+            return "\n".join(out_lines) + "\n"
+
+        csx_payload: dict[str, dict[str, str]] = {}
+        if unused_cols_stat > 0:
+            col_res = generate_cleanup_csx(analysis, action="hide", field_type="columns")
+            csx_payload["columns"] = {
+                "filename": f"cleanup_{slugify(analysis['name'])}_unused_columns.csx",
+                "script": _with_delete_comment(col_res["script_csx"]),
+            }
+        if unused_measures_stat > 0:
+            meas_res = generate_cleanup_csx(analysis, action="hide", field_type="measures")
+            csx_payload["measures"] = {
+                "filename": f"cleanup_{slugify(analysis['name'])}_unused_measures.csx",
+                "script": _with_delete_comment(meas_res["script_csx"]),
+            }
+        csx_json_str = json.dumps(csx_payload, ensure_ascii=False).replace("</", "<\\/")
+        csx_cleanup_script_tag = f'<script type="application/json" id="csxCleanupData">{csx_json_str}</script>\n'
 
     if dax_groups_html:
         dax_scroll_cls = "table-scroll sticky-table-scroll" if len(dax_list_rows) > 12 else "table-scroll"
@@ -4232,7 +4549,7 @@ def render_model_html(
         dax_section_body = '<div class="card"><p style="margin:0;color:var(--fg-muted)">No DAX measures are defined in this semantic model.</p></div>'
 
     # 5. Model Live Lineage JSON
-    lineage_json = json.dumps(_build_model_lineage_json(analysis), ensure_ascii=False).replace("</", "<\\/")
+    lineage_json = json.dumps(_build_model_lineage_json(analysis, e2e_graph=e2e_graph), ensure_ascii=False).replace("</", "<\\/")
 
     # 6. RLS, Downstream Reports & Governance (Overflow-Safe & Proportioned)
     rls_blocks = []
@@ -4268,6 +4585,22 @@ def render_model_html(
     for df in analysis.get("upstream_dataflows") or []:
         did = f"df:{df['id']}"
         xray_items[did] = build_dataflow_xray_entry(df, _highlight_m, extract_m_steps)
+    if isinstance(e2e_graph, dict) and isinstance(e2e_graph.get("nodes"), dict):
+        for nid_k, n_obj in e2e_graph["nodes"].items():
+            if isinstance(n_obj, dict) and n_obj.get("kind") == "fabric_notebook":
+                raw_nb_id = nid_k[3:] if nid_k.startswith("nb:") else nid_k
+                xray_items[f"nb:{raw_nb_id}"] = build_notebook_xray_entry(
+                    {
+                        "id": raw_nb_id,
+                        "name": n_obj.get("name", raw_nb_id),
+                        "workspace": n_obj.get("workspace", ""),
+                        "language": n_obj.get("language", "pyspark"),
+                        "default_lakehouse": n_obj.get("default_lakehouse", ""),
+                        "reads": n_obj.get("reads") or [],
+                        "writes": n_obj.get("writes") or [],
+                        "code_preview": n_obj.get("code") or "",
+                    }
+                )
 
     xray_json = json.dumps({"items": xray_items, "reportOrder": report_order}, ensure_ascii=False).replace("</", "<\\/")
 
@@ -4302,7 +4635,7 @@ def render_model_html(
       <li><a href="#sec-security"><span>6. Security &amp; Reports</span><span class="toc-count">{len(analysis['reports'])}</span></a></li>
     </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
-      <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.1</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
+      <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
     </div>
   </aside>
 
@@ -4315,7 +4648,7 @@ def render_model_html(
       </div>
       <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
         <div><b>{stats['tables']}</b> Tables &bull; <b>{stats['measures']}</b> Measures &bull; <b>{stats['relationships']}</b> Rels</div>
-        <div style="margin-top:2px">PBI Doc Generator v1.1</div>
+        <div style="margin-top:2px">PBI Doc Generator v1.2</div>
       </div>
     </div>
     <div class="doc-topbar">
@@ -4328,6 +4661,7 @@ def render_model_html(
       </nav>
       <div class="doc-topbar-actions">
         <a class="lin-btn studio-only-link" href="/" style="display:none;text-decoration:none">&larr; 1. Scanner &amp; Setup</a>
+        <a class="lin-btn studio-only-link" href="/#mcp" style="display:none;text-decoration:none">AI Assistant (MCP)</a>
         {switcher_html}
         <button type="button" class="publish-top-btn" data-open-publish-modal="model" title="Export PDF, standalone HTML, SharePoint page, or Data Dictionary for this model">Export / Publish</button>
         <button type="button" class="theme-icon-btn surface-btn" data-toggle-theme="1" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
@@ -4425,7 +4759,7 @@ def render_model_html(
   </main>
 </div>
 
-<script type="application/json" id="xrayRegistryData">{xray_json}</script>
+{csx_cleanup_script_tag}<script type="application/json" id="xrayRegistryData">{xray_json}</script>
 <script src="../assets/e2e_graph.js"></script>
 <script src="../assets/portal_common.js"></script>
 <script src="../assets/star_schema_widget.js"></script>
@@ -4624,8 +4958,15 @@ def generate_portal(
     all_sources = sorted({s for _, a in analyses for s in a["source_types"]})
     total_findings = sum(len(a["findings"]) for _, a in analyses)
 
+    fabric_notebooks_map = state.get("fabric_notebooks") or {}
+    lakehouse_tables_map = state.get("lakehouse_tables") or {}
     portfolio_lineage_json = json.dumps(
-        _build_workspace_lineage_json(analyses, e2e_graph=e2e_graph),
+        _build_workspace_lineage_json(
+            analyses,
+            e2e_graph=e2e_graph,
+            fabric_notebooks=fabric_notebooks_map,
+            lakehouse_tables=lakehouse_tables_map,
+        ),
         ensure_ascii=False,
     ).replace("</", "<\\/")
 
@@ -4671,6 +5012,12 @@ def generate_portal(
             catalog_xray_items[f"df:{df_id}"] = build_dataflow_xray_entry(df_obj, _highlight_m, extract_m_steps)
         except Exception as exc:
             portal_warnings.append(f"[ERR_DATAFLOW_XRAY] Dataflow '{df_obj.get('name') or df_id}': {mask_secrets(str(exc))}")
+
+    for nb_id, nb_obj in fabric_notebooks_map.items():
+        try:
+            catalog_xray_items[f"nb:{nb_id}"] = build_notebook_xray_entry(nb_obj)
+        except Exception as exc:
+            portal_warnings.append(f"[ERR_NOTEBOOK_XRAY] Notebook '{nb_obj.get('name') or nb_id}': {mask_secrets(str(exc))}")
 
     catalog_xray_json = json.dumps({"items": catalog_xray_items, "reportOrder": catalog_report_order}, ensure_ascii=False).replace("</", "<\\/")
 
@@ -4723,15 +5070,15 @@ def generate_portal(
         if br_c:
             broken_reports_total += 1
         arch_badge = (
-            '<span class="badge badge-accent">Cross-Workspace Shared Dataset</span>'
+            '<span class="badge badge-accent" title="Cross-Workspace Shared Dataset">Cross-Workspace</span>'
             if cross
-            else '<span class="badge badge-ok">Same-Workspace Model</span>'
+            else '<span class="badge badge-ok" title="Same-Workspace Model">Same Workspace</span>'
         )
         pg_c = enr_rep.get("pages_count") or len((store.read_report_layout(rid_raw) or {}).get("pages", []))
         vis_c = enr_rep.get("visuals_count") or sum(len(p.get("visuals", [])) for p in (store.read_report_layout(rid_raw) or {}).get("pages", []))
         struct_cell = f"{pg_c} page(s) &bull; {vis_c} visual(s)" if pg_c else f"<code>{esc(rep.get('report_type', 'PowerBIReport'))}</code>"
         br_pill = (
-            f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="Jump directly to broken visual binding">! {br_c} broken</button> '
+            f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="Jump directly to broken visual binding">! {br_c} broken</button>'
             if br_c
             else ""
         )
@@ -4745,7 +5092,7 @@ def generate_portal(
             f"<td>{ds_link}</td>"
             f"<td>{struct_cell}</td>"
             f"<td>{arch_badge}</td>"
-            f'<td style="text-align:right;white-space:nowrap">{br_pill}{insp_btn}</td>'
+            f'<td><div class="inspector-cell-actions">{br_pill}{insp_btn}</div></td>'
             f"</tr>"
         )
 
@@ -4753,8 +5100,18 @@ def generate_portal(
     dataflows_map = enriched_dataflows
     fabric_map = state.get("fabric_items") or {}
     dataflows_section_html = ""
-    if dataflows_map or fabric_map:
+    if dataflows_map or fabric_map or fabric_notebooks_map or lakehouse_tables_map:
         df_rows = []
+        lh_tbl_counts_by_id: dict[str, int] = collections.Counter()
+        lh_tbl_counts_by_name: dict[str, int] = collections.Counter()
+        for lt in lakehouse_tables_map.values():
+            if not isinstance(lt, dict):
+                continue
+            if lt.get("lakehouse_id"):
+                lh_tbl_counts_by_id[str(lt["lakehouse_id"]).lower()] += 1
+            if lt.get("lakehouse_name"):
+                lh_tbl_counts_by_name[str(lt["lakehouse_name"]).lower()] += 1
+
         for df_id, df in sorted(dataflows_map.items(), key=lambda kv: ((kv[1].get("workspace") or "").lower(), (kv[1].get("name") or "").lower())):
             ent_cnt = len(df.get("queries") or df.get("entities") or [])
             ent_lbl = f"{ent_cnt} entit{'ies' if ent_cnt != 1 else 'y'}" if ent_cnt else "Metadata scanned"
@@ -4776,6 +5133,7 @@ def generate_portal(
                 f'<td style="text-align:right"><button type="button" class="xray-trigger-btn" data-open-xray="df:{esc(df_id)}">Inspect Dataflow &rarr;</button></td>'
                 f"</tr>"
             )
+        rendered_nb_ids: set[str] = set()
         for fi_id, fi in sorted(fabric_map.items(), key=lambda kv: ((kv[1].get("workspace") or "").lower(), (kv[1].get("name") or "").lower())):
             if fi.get("type") in ("SemanticModel", "Report", "Dataset"):
                 continue
@@ -4784,13 +5142,46 @@ def generate_portal(
             fi_nm = fi.get("name") or ""
             fi_ws = fi.get("workspace") or ""
             fi_tp = fi.get("type") or "Fabric Item"
+            if fi_id in fabric_notebooks_map:
+                rendered_nb_ids.add(fi_id)
+                nb_meta = fabric_notebooks_map[fi_id]
+                nb_lang = "Spark SQL" if str(nb_meta.get("language") or "").lower() == "sql" else "PySpark"
+                r_c = len(nb_meta.get("reads") or [])
+                w_c = len(nb_meta.get("writes") or [])
+                notes_cell = f"{nb_lang} &bull; Reads {r_c}, Writes {w_c}"
+                action_cell = f'<button type="button" class="xray-trigger-btn" data-open-xray="nb:{esc(fi_id)}">Inspect Notebook &rarr;</button>'
+            else:
+                tbl_c = lh_tbl_counts_by_id.get(fi_id.lower(), 0) or lh_tbl_counts_by_name.get(fi_nm.lower(), 0)
+                if tbl_c > 0:
+                    tbl_lbl = "SQL object(s)" if fi_tp.lower() == "warehouse" else "Delta table(s)"
+                    notes_cell = f"{tbl_c} {tbl_lbl}"
+                else:
+                    notes_cell = esc(fi.get("description") or "Auto-detected workspace item")
+                action_cell = '<span style="font-size:11.5px;color:var(--fg-muted)">Cataloged</span>'
             df_rows.append(
                 f'<tr data-wstab-row="1" data-wstab-search="{esc((fi_nm + " " + fi_ws + " " + fi_tp).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(fi_nm)}</b></td>"
                 f"<td><span class='badge badge-accent'>{esc(fi_tp)}</span></td>"
                 f"<td>{esc(fi_ws)}</td>"
-                f"<td>{esc(fi.get('description') or 'Auto-detected workspace item')}</td>"
-                f'<td style="text-align:right"><span style="font-size:11.5px;color:var(--fg-muted)">Cataloged</span></td>'
+                f"<td>{notes_cell}</td>"
+                f'<td style="text-align:right">{action_cell}</td>'
+                f"</tr>"
+            )
+        for nb_id, nb_meta in sorted(fabric_notebooks_map.items(), key=lambda kv: ((kv[1].get("workspace") or "").lower(), (kv[1].get("name") or "").lower())):
+            if nb_id in rendered_nb_ids:
+                continue
+            nb_nm = nb_meta.get("name") or nb_id
+            nb_ws = nb_meta.get("workspace") or ""
+            nb_lang = "Spark SQL" if str(nb_meta.get("language") or "").lower() == "sql" else "PySpark"
+            r_c = len(nb_meta.get("reads") or [])
+            w_c = len(nb_meta.get("writes") or [])
+            df_rows.append(
+                f'<tr data-wstab-row="1" data-wstab-search="{esc((nb_nm + " " + nb_ws + " notebook " + nb_lang).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f"<td><b>{esc(nb_nm)}</b></td>"
+                f"<td><span class='badge badge-accent'>Notebook</span></td>"
+                f"<td>{esc(nb_ws)}</td>"
+                f"<td>{nb_lang} &bull; Reads {r_c}, Writes {w_c}</td>"
+                f'<td style="text-align:right"><button type="button" class="xray-trigger-btn" data-open-xray="nb:{esc(nb_id)}">Inspect Notebook &rarr;</button></td>'
                 f"</tr>"
             )
         if df_rows:
@@ -4845,7 +5236,7 @@ def generate_portal(
     cards_html: list[str] = []
     list_rows_html: list[str] = []
     cards_by_ws: dict[str, list[tuple[str, dict, str]]] = collections.defaultdict(list)
-    health_entries: list[tuple[int, int, str, str]] = []
+    health_entries: list[tuple[int, int, str, str, str]] = []
 
     for slug, a in analyses:
         st = a["stats"]
@@ -4916,23 +5307,25 @@ def generate_portal(
             is_bad = f["severity"] == "bad"
             b_cls = "badge-bad" if is_bad else "badge-warn"
             sev_lbl = "CRITICAL" if is_bad else "WARN"
-            h_search = f"{a['name']} {a['workspace']} {f['title']} {f['detail']}".lower()
+            f_cat = str(f.get("category") or "general")
+            f_det = _finding_detail_for_portal(f, anonymous)
+            h_search = f"{a['name']} {a['workspace']} {f_cat} {f['title']} {f_det}".lower()
             row_str = (
-                f'<tr data-health-sev="{esc(f["severity"])}" data-health-search="{esc(h_search)}">'
+                f'<tr data-health-sev="{esc(f["severity"])}" data-health-cat="{esc(f_cat)}" data-health-search="{esc(h_search)}">'
                 f'<td><a href="models/{slug}.html"><b>{esc(a["name"])}</b></a></td>'
                 f"<td>{esc(a['workspace'])}</td>"
                 f"<td><span class='badge {b_cls}'>{sev_lbl}</span></td>"
                 f"<td><b>{esc(f['title'])}</b></td>"
-                f"<td>{esc(f['detail'])}</td>"
+                f"<td>{esc(f_det)}</td>"
                 f"</tr>"
             )
-            health_entries.append((0 if is_bad else 1, -len(a["reports"]), a["name"].lower(), row_str))
+            health_entries.append((0 if is_bad else 1, -len(a["reports"]), a["name"].lower(), row_str, f_cat))
 
     for w_msg in portal_warnings:
         clean_w = mask_secrets(str(w_msg))
         w_search = f"catalog scan warning {clean_w}".lower()
         w_row = (
-            f'<tr data-health-sev="warn" data-health-search="{esc(w_search)}">'
+            f'<tr data-health-sev="warn" data-health-cat="scanner" data-health-search="{esc(w_search)}">'
             f"<td><b>Catalog Scanner / Parser</b></td>"
             f"<td>Workspace / Local</td>"
             f"<td><span class='badge badge-warn'>WARN</span></td>"
@@ -4940,13 +5333,67 @@ def generate_portal(
             f"<td>{esc(clean_w)}</td>"
             f"</tr>"
         )
-        health_entries.append((1, 0, "zz_scanner", w_row))
+        health_entries.append((1, 0, "zz_scanner", w_row, "scanner"))
 
     total_findings = len(health_entries)
     health_entries.sort(key=lambda t: (t[0], t[1], t[2]))
     health_rows = [t[3] for t in health_entries]
     crit_findings_cnt = sum(1 for t in health_entries if t[0] == 0)
     warn_findings_cnt = sum(1 for t in health_entries if t[0] == 1)
+    cat_counts: dict[str, int] = collections.Counter(t[4] for t in health_entries)
+    health_cat_chips_parts: list[str] = []
+    if cat_counts.get("rls_bypass", 0) > 0:
+        health_cat_chips_parts.append(
+            f'<button type="button" class="chip-btn" data-health-cat-chip="rls_bypass">RLS Bypass ({cat_counts["rls_bypass"]})</button>'
+        )
+    if cat_counts.get("hidden_filters", 0) > 0:
+        health_cat_chips_parts.append(
+            f'<button type="button" class="chip-btn" data-health-cat-chip="hidden_filters" title="Hidden or locked hardcoded filters and stale bookmarks">Hidden Filters ({cat_counts["hidden_filters"]})</button>'
+        )
+    if cat_counts.get("visual_perf", 0) > 0:
+        health_cat_chips_parts.append(
+            f'<button type="button" class="chip-btn" data-health-cat-chip="visual_perf" title="Implicit column aggregations and overloaded report pages (&gt;15 visuals)">Visual Perf ({cat_counts["visual_perf"]})</button>'
+        )
+    health_cat_chips_html = "".join(health_cat_chips_parts)
+
+    # Tenant-wide Custom Visuals Governance Inventory (shown ONLY when custom_visuals count > 0)
+    tenant_cv_map: dict[str, dict[str, Any]] = {}
+    for _, a in analyses:
+        for cv in a.get("custom_visuals") or []:
+            vtype = str(cv.get("visual_type") or "").strip()
+            if not vtype:
+                continue
+            ckey = vtype.lower()
+            if ckey not in tenant_cv_map:
+                tenant_cv_map[ckey] = {"visual_type": vtype, "workspaces": set(), "reports": set(), "visual_count": 0}
+            tenant_cv_map[ckey]["workspaces"].update(cv.get("workspaces") or [])
+            tenant_cv_map[ckey]["reports"].update(cv.get("reports") or [])
+            tenant_cv_map[ckey]["visual_count"] += int(cv.get("visual_count") or 0)
+    custom_visuals_inventory_html = ""
+    if tenant_cv_map:
+        cv_rows = []
+        for _, cv_entry in sorted(tenant_cv_map.items(), key=lambda kv: (-kv[1]["visual_count"], kv[0])):
+            ws_txt = ", ".join(sorted(cv_entry["workspaces"])) or "-"
+            rep_txt = ", ".join(sorted(cv_entry["reports"])) or "-"
+            # CRITICAL ZERO-REGRESSION GUARD: no data-health-sev on these rows!
+            cv_rows.append(
+                f"<tr>"
+                f"<td><code>{esc(cv_entry['visual_type'])}</code></td>"
+                f"<td>{esc(ws_txt)}</td>"
+                f"<td>{esc(rep_txt)}</td>"
+                f"<td><b>{cv_entry['visual_count']}</b></td>"
+                f"</tr>"
+            )
+        custom_visuals_inventory_html = (
+            f'<details class="section-accordion" id="customVisualsInventory" style="margin-top:16px">'
+            f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Custom Visuals Governance Inventory</span>'
+            f'<span class="badge badge-warn">{len(cv_rows)} custom visual type(s)</span></summary>'
+            f'<div class="accordion-body">'
+            f'<p style="font-size:12.5px;color:var(--fg-muted);margin:0 0 10px 0">Non-core AppSource or organizational custom visuals detected across scanned report layouts (verify certification and tenant governance):</p>'
+            f'<div class="table-scroll sticky-table-scroll"><table class="data-table">'
+            f"<thead><tr><th>Custom Visual Type</th><th>Used In Workspaces</th><th>Used In Reports</th><th>Visual Count</th></tr></thead>"
+            f'<tbody>{"".join(cv_rows)}</tbody></table></div></div></details>'
+        )
 
     ws_groups_html: list[str] = []
     for ws_name in sorted(cards_by_ws.keys(), key=lambda s: s.lower()):
@@ -4969,17 +5416,14 @@ def generate_portal(
         )
 
     ws_sorted_list = sorted({a["workspace"] for _, a in analyses})
-    if len(ws_sorted_list) <= 4:
-        ws_chips = "".join(
-            f'<button type="button" class="chip-btn" data-ws-chip="{esc(ws.lower())}">Workspace: {esc(ws)}</button>'
-            for ws in ws_sorted_list
-        )
-    else:
+    if ws_sorted_list:
         ws_opts = "".join(f'<option value="{esc(ws.lower())}">{esc(ws)}</option>' for ws in ws_sorted_list)
         ws_chips = (
-            f'<select id="catalogWsSelect" class="sort-select" aria-label="Filter by workspace">'
+            f'<select id="catalogWsSelect" class="sort-select" aria-label="Filter by workspace" style="max-width:195px">'
             f'<option value="all">All Workspaces ({len(ws_sorted_list)})</option>{ws_opts}</select>'
         )
+    else:
+        ws_chips = ""
     broken_chip_html = (
         f'<button type="button" class="chip-btn" data-wstab-chip="broken">Broken Bindings ({broken_reports_total})</button>'
         if broken_reports_total
@@ -5017,6 +5461,7 @@ def generate_portal(
         <a href="/">&larr; 1. Scanner &amp; Setup</a>
         <span class="active-seg">2. Documentation Portal</span>
       </div>
+      <a class="btn-ghost studio-only-link" href="/#mcp" style="display:none;text-decoration:none">AI Assistant (MCP)</a>
       <button type="button" class="publish-top-btn" data-open-publish-modal="catalog" aria-label="Export or Publish Documentation">Export / Publish</button>
       <button type="button" class="theme-icon-btn" data-toggle-theme="1" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
         <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -5041,7 +5486,7 @@ def generate_portal(
     </div>
     <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
       <div><b>{total_ws}</b> Workspaces &bull; <b>{len(analyses)}</b> Models &bull; <b>{total_reports}</b> Reports</div>
-      <div style="margin-top:2px">PBI Doc Generator v1.1</div>
+      <div style="margin-top:2px">PBI Doc Generator v1.2</div>
     </div>
   </div>
   <div class="kpi-grid">
@@ -5165,7 +5610,7 @@ def generate_portal(
       <div class="accordion-body">
         <div class="table-scroll sticky-table-scroll">
           <table class="data-table fixed-table">
-            <colgroup><col style="width:24%"><col style="width:16%"><col style="width:22%"><col style="width:13%"><col style="width:11%"><col style="width:14%"></colgroup>
+            <colgroup><col style="width:22%"><col style="width:15%"><col style="width:20%"><col style="width:12%"><col style="width:12%"><col style="width:19%"></colgroup>
             <thead>
               <tr><th>Power BI Report</th><th>Report Workspace</th><th>Underlying Semantic Model</th><th>Pages &amp; Visuals</th><th>Binding</th><th style="text-align:right">Inspector</th></tr>
             </thead>
@@ -5191,13 +5636,14 @@ def generate_portal(
 
   <section class="tab-pane" id="tab-health">
     <div class="filter-bar" style="justify-content:space-between">
-      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:240px">
-        <input type="search" id="healthTabSearch" placeholder="Filter governance findings by model, workspace, or rule...">
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1;min-width:200px">
+        <input type="search" id="healthTabSearch" placeholder="Filter findings by model, workspace, or rule...">
         <button type="button" class="chip-btn active" data-health-chip="all">All ({total_findings})</button>
         <button type="button" class="chip-btn" data-health-chip="bad">Critical ({crit_findings_cnt})</button>
         <button type="button" class="chip-btn" data-health-chip="warn">Warnings ({warn_findings_cnt})</button>
+        {health_cat_chips_html}
       </div>
-      <button type="button" class="lin-btn" data-export-gov-csv="1">Export Backlog (.csv)</button>
+      <button type="button" class="lin-btn" data-export-gov-csv="1" style="white-space:nowrap">Export Backlog (.csv)</button>
     </div>
     <div class="table-scroll sticky-table-scroll">
       <table class="data-table">
@@ -5209,11 +5655,12 @@ def generate_portal(
         </tbody>
       </table>
     </div>
+    {custom_visuals_inventory_html}
   </section>
 </main>
 
 <footer style="max-width:1440px;margin:28px auto 14px auto;padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--fg-muted)">
-  <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.1</a> (MIT Open Source)</span>
+  <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> (MIT Open Source)</span>
   <span>Created by <a href="https://github.com/djrien-ai" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Rien Scheerlinck</a></span>
 </footer>
 
@@ -5347,12 +5794,14 @@ def generate_portal(
   // Tab 4 (Governance & Health) live filtering
   var healthSearch = document.getElementById("healthTabSearch");
   var healthChip = "all";
+  var healthCatChip = "all";
   function applyHealthFilters() {{
     var hq = (healthSearch && healthSearch.value || "").toLowerCase().trim();
     document.querySelectorAll("#tab-health tr[data-health-sev]").forEach(function (tr) {{
       var okSev = healthChip === "all" || tr.getAttribute("data-health-sev") === healthChip;
+      var okCat = healthCatChip === "all" || tr.getAttribute("data-health-cat") === healthCatChip;
       var okQ = !hq || (tr.getAttribute("data-health-search") || "").indexOf(hq) !== -1;
-      tr.style.display = (okSev && okQ) ? "" : "none";
+      tr.style.display = (okSev && okCat && okQ) ? "" : "none";
     }});
   }}
   if (healthSearch) healthSearch.addEventListener("input", applyHealthFilters);
@@ -5404,7 +5853,19 @@ def generate_portal(
     var hcb = e.target.closest("[data-health-chip]");
     if (hcb) {{
       healthChip = hcb.getAttribute("data-health-chip");
+      if (healthChip === "all") {{
+        healthCatChip = "all";
+        document.querySelectorAll("[data-health-cat-chip]").forEach(function (b) {{ b.classList.remove("active"); }});
+      }}
       document.querySelectorAll("[data-health-chip]").forEach(function (b) {{ b.classList.toggle("active", b === hcb); }});
+      applyHealthFilters();
+      return;
+    }}
+    var hcat = e.target.closest("[data-health-cat-chip]");
+    if (hcat) {{
+      var catVal = hcat.getAttribute("data-health-cat-chip");
+      healthCatChip = (healthCatChip === catVal) ? "all" : catVal;
+      document.querySelectorAll("[data-health-cat-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-health-cat-chip") === healthCatChip); }});
       applyHealthFilters();
       return;
     }}

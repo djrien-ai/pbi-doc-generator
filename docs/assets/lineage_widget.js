@@ -21,7 +21,8 @@
         var isPortfolio = (scriptId === "portfolioLineageData") || (graph.scope === "portfolio");
         var wsOptions = graph.workspaces || [];
         var mdlOptions = graph.models || [];
-        var savedOrient = (window.PbiStorage && window.PbiStorage.get("pbidoc-v11-lin-orient")) || "horizontal";
+        var rawSavedOrient = (window.PbiStorage && window.PbiStorage.get("pbidoc-v12-lin-orient")) || "";
+        var savedOrient = rawSavedOrient || "vertical";
 
         var state = {
             focusId: graph.defaultFocus || (allNodes[0] && allNodes[0].id) || null,
@@ -30,7 +31,8 @@
             search: "",
             connectedOnly: true,
             showKpis: !isPortfolio,
-            orientation: (savedOrient === "vertical") ? "vertical" : "horizontal",
+            orientation: (savedOrient === "horizontal") ? "horizontal" : "vertical",
+            userPickedOrient: Boolean(rawSavedOrient),
             wsFilter: "all",
             modelFilter: "all",
             expandedCols: {}
@@ -197,12 +199,18 @@
             return visited;
         }
 
+        function cleanLayerBase(lbl) {
+            return String(lbl || "").replace(/^\d+\.\s*/, "");
+        }
+
         function renderPills() {
             var html = '<button type="button" class="lin-pill ' + (state.layerFilter === "all" ? "active" : "") + '" data-layer="all">All (' + activeNodes.length + ')</button>';
+            var visIdx = 0;
             layers.forEach(function (l) {
                 var cnt = activeNodes.filter(function (n) { return n.layer === l.id; }).length;
                 if (!cnt) return;
-                html += '<button type="button" class="lin-pill ' + (state.layerFilter === l.id ? "active" : "") + '" data-layer="' + escHtml(l.id) + '">' + escHtml(l.label) + ' (' + cnt + ')</button>';
+                visIdx += 1;
+                html += '<button type="button" class="lin-pill ' + (state.layerFilter === l.id ? "active" : "") + '" data-layer="' + escHtml(l.id) + '">' + visIdx + '. ' + escHtml(cleanLayerBase(l.label)) + ' (' + cnt + ')</button>';
             });
             pillsWrap.innerHTML = html;
         }
@@ -301,7 +309,24 @@
             up.forEach(function (x) { connected.add(x); });
             down.forEach(function (x) { connected.add(x); });
 
+            var populatedCols = [];
+            layers.forEach(function (layer) {
+                var colNodes = activeNodes.filter(function (n) {
+                    if (n.layer !== layer.id) return false;
+                    if (state.focusId && state.connectedOnly && !connected.has(n.id)) return false;
+                    return true;
+                });
+                if (colNodes.length) {
+                    populatedCols.push({ layer: layer, nodes: colNodes });
+                }
+            });
+            var activeColCount = populatedCols.length;
+            if (activeColCount >= 6 && !state.userPickedOrient) {
+                state.orientation = "vertical";
+            }
+
             colsEl.classList.toggle("is-vertical", state.orientation === "vertical");
+            colsEl.classList.toggle("is-dense-cols", activeColCount >= 6 && state.orientation === "horizontal");
             if (btnOrient) {
                 btnOrient.textContent = state.orientation === "vertical" ? "Layout: Vertical" : "Layout: Horizontal";
                 btnOrient.classList.toggle("active", state.orientation === "vertical");
@@ -327,13 +352,9 @@
 
             var capPerCol = state.focusId ? 85 : 18;
             var colsHtml = [];
-            layers.forEach(function (layer) {
-                var colNodes = activeNodes.filter(function (n) {
-                    if (n.layer !== layer.id) return false;
-                    if (state.focusId && state.connectedOnly && !connected.has(n.id)) return false;
-                    return true;
-                });
-                if (!colNodes.length) return;
+            populatedCols.forEach(function (entry, colIdx) {
+                var layer = entry.layer;
+                var colNodes = entry.nodes;
                 var isExp = !!state.expandedCols[layer.id];
                 var shownNodes = isExp ? colNodes.slice(0, 120) : colNodes.slice(0, capPerCol);
                 var cards = shownNodes.map(function (n) {
@@ -355,7 +376,7 @@
                 } else if (isExp && colNodes.length > capPerCol) {
                     moreBtn = '<button type="button" class="lin-btn" style="margin-top:2px;text-align:center" data-collapse-col="' + escHtml(layer.id) + '">Show fewer</button>';
                 }
-                colsHtml.push('<div class="lin-col"><div class="lin-col-hdr">' + escHtml(layer.label) + ' (' + colNodes.length + ')</div>' + cards + moreBtn + '</div>');
+                colsHtml.push('<div class="lin-col"><div class="lin-col-hdr">' + (colIdx + 1) + '. ' + escHtml(cleanLayerBase(layer.label)) + ' (' + colNodes.length + ')</div>' + cards + moreBtn + '</div>');
             });
             colsEl.innerHTML = colsHtml.join("");
 
@@ -502,8 +523,9 @@
         btnAll.addEventListener("click", function () { state.focusId = null; state.connectedOnly = false; renderNav(); renderCanvasAndInspector(); });
         if (btnOrient) {
             btnOrient.addEventListener("click", function () {
+                state.userPickedOrient = true;
                 state.orientation = (state.orientation === "vertical") ? "horizontal" : "vertical";
-                if (window.PbiStorage) window.PbiStorage.set("pbidoc-v11-lin-orient", state.orientation);
+                if (window.PbiStorage) window.PbiStorage.set("pbidoc-v12-lin-orient", state.orientation);
                 renderCanvasAndInspector();
             });
         }
