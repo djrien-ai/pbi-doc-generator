@@ -44,7 +44,7 @@ jobs:
       - name: Compile all Python modules
         run: python -m compileall -q .
 
-      - name: Run v1.1 test suite & demo portal smoke check
+      - name: Run v1.2 test suite & demo portal smoke check
         run: |
           python tests/test_v1_suite.py
           python scripts/build_demo_portal.py

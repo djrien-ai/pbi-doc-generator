@@ -8,15 +8,15 @@ body:
       label: Area / Feature
       options:
         - Power BI Service / Microsoft Fabric Scanner
-        - Slide-Over Report X-Ray / Visual Layouts (PBIR or report.json)
+        - Slide-Over Report X-Ray / Visual Layouts / Filters & Bookmarks
         - Dataflow Gen1 / Fabric Dataflow Gen2 / Direct Lake Lineage
+        - Fabric Notebooks (PySpark / Spark SQL) & Lakehouse/Warehouse Lineage
+        - Governance Audits (RLS-Bypass, Unused Fields, .csx Cleanup, Custom Visuals)
         - Export / Print A4 PDF / SharePoint Online Publish
         - Documentation Portal UI / Star-Schema / DAX Catalog
-        - Local .pbix file
-        - Local .pbip / .SemanticModel project
-        - Local Excel PowerPivot (.xlsx)
-        - MCP Server (10 read-only tools)
-        - Windows Portable ZIP
+        - Local .pbix / .pbip / .xlsx / Fabric Git folder
+        - MCP Server (14 tools, 4 prompts, diff & SKILL.md)
+        - Windows Portable ZIP / PyPI pip package
     validations:
       required: true
   - type: textarea
@@ -30,4 +30,4 @@ body:
     id: env
     attributes:
       label: Version, OS & Installation Method
-      placeholder: e.g. Windows 11 - Portable ZIP v1.1.0, or Python 3.12 via pip
+      placeholder: e.g. Windows 11 - Portable ZIP v1.2.0, or Python 3.12 via pip install pbi-doc-generator

@@ -1,7 +1,7 @@
 > [!TIP]
 > **Direct Windows Download (No Python Required):** [**Click here to download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Right-click **Extract All...** -> double-click **`PBI_Doc_Generator.exe`**. *(Prefer a zero-install preview first? [**Open the Live Interactive `v1.2` Browser Demo**](https://djrien-ai.github.io/pbi-doc-generator/).)*
 
-![pbi-doc-generator Interactive Portal, Report X-Ray & Live Lineage Walkthrough](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_1_showcase_walkthrough.gif)
+![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_2_showcase_walkthrough.gif)
 
 > [!IMPORTANT]
 > **Now Also Live on PyPI (`pip install pbi-doc-generator`):** `v1.2.0` turns your offline documentation catalog into an active Power BI & Microsoft Fabric security auditor, refactoring assistant, and Glama `A`-ready local MCP server for VS Code Copilot, Claude, Cursor, and Antigravity.

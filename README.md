@@ -16,7 +16,7 @@
 
 Turn **Power BI Pro / Premium**, **Microsoft Fabric** (Direct Lake, Dataflow Gen2, PySpark/SQL Notebooks), and local **`.pbix` / `.pbip` / `.xlsx`** files into an offline interactive architecture portal with **16:9 Report X-Ray**, **Live End-to-End Lineage**, and **Governance Audits**. Connect the built-in **14-tool local MCP server** to **VS Code Copilot, Claude, and Cursor** so your AI assistant can trace KPIs to SQL, diff `DEV` vs. `PROD`, and generate safe Tabular Editor `.csx` cleanup scripts 100% locally.
 
-![pbi-doc-generator Interactive Portal, Report X-Ray & Live Lineage Walkthrough](docs/media/v1_1_showcase_walkthrough.gif)
+![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](docs/media/v1_2_showcase_walkthrough.gif)
 
 > [!TIP]
 > **Try `v1.2.0` in 30 Seconds**
