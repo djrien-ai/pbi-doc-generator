@@ -1843,7 +1843,8 @@ def test_start_studio_cmd_batch_launcher() -> None:
             shutil.copy2(cmd_file, isolated_cmd)
             clean_env = dict(os.environ)
             sys_root = os.environ.get("SystemRoot", r"C:\Windows")
-            clean_env["PATH"] = f"{sys_root}\\System32;{sys_root}"
+            # Keep System32 only (excludes C:\Windows\py.exe which lives in %SystemRoot% on GitHub Windows runners)
+            clean_env["PATH"] = f"{sys_root}\\System32"
             res_nopy = subprocess.run(
                 ["cmd.exe", "/c", str(isolated_cmd)],
                 cwd=str(tmp),
