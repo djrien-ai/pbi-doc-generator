@@ -9,12 +9,12 @@ if exist ".venv\Scripts\python.exe" (
     if not errorlevel 1 set "PY_CMD=.venv\Scripts\python.exe"
 )
 if not defined PY_CMD (
-    py -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
-    if not errorlevel 1 set "PY_CMD=py"
-)
-if not defined PY_CMD (
     python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
     if not errorlevel 1 set "PY_CMD=python"
+)
+if not defined PY_CMD (
+    py -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>nul
+    if not errorlevel 1 set "PY_CMD=py"
 )
 
 if defined PY_CMD goto :have_python
