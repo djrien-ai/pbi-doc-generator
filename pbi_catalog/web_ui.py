@@ -2413,9 +2413,15 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
             if parsed.path == "/api/skill-md":
                 qs = urllib.parse.parse_qs(parsed.query)
                 want_dl = (qs.get("download", ["0"])[0] or "0").strip() in ("1", "true", "yes")
-                pkg_skill = Path(__file__).resolve().parent / "resources" / "SKILL.md"
-                root_skill = Path(__file__).resolve().parent.parent / "SKILL.md"
-                chosen_skill = pkg_skill if pkg_skill.is_file() else (root_skill if root_skill.is_file() else None)
+                meipass = getattr(sys, "_MEIPASS", None)
+                candidates = [
+                    Path(__file__).resolve().parent / "resources" / "SKILL.md",
+                    Path(__file__).resolve().parent.parent / "SKILL.md",
+                ]
+                if meipass:
+                    candidates.insert(0, Path(meipass) / "pbi_catalog" / "resources" / "SKILL.md")
+                    candidates.append(Path(meipass) / "SKILL.md")
+                chosen_skill = next((p for p in candidates if p.is_file()), None)
                 if chosen_skill is None:
                     self._json({"ok": False, "error": "SKILL.md not found in package resources."}, code=404)
                     return
