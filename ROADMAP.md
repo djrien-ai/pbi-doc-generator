@@ -25,13 +25,14 @@
 - **Multi-Workspace Power BI Service Scanner:** Incremental TMDL extraction, workspace capacity inventory, and cross-workspace thin-report mapping.
 - **Interactive Live Lineage Explorer:** Upstream source -> table -> column -> DAX measure -> downstream report impact tracing.
 - **Unified Local + Service Studio (`http://127.0.0.1:8765`):** Single web workflow supporting Power BI Service, `.pbix`, `.pbip` / `.SemanticModel`, and Excel PowerPivot `.xlsx`.
-- **Structured DAX & Visual Power Query Catalog:** Auto-formatted SQLBI-style DAX formulas, Star-Schema SVG Explorer, and step-by-step M pipelines.
+- **Structured DAX & Visual Power Query Catalog:** Auto-formatted multi-line DAX formulas, Star-Schema SVG Explorer, and step-by-step M pipelines.
 - **Built-in MCP Server & Zero-Install Windows Portable ZIP:** Automated cloud builds and clean-VM end-to-end verification via GitHub Actions.
 
 ---
 
 ## Exploring for `v1.3`
 
+- **Optional `.vpax` (VertiPaq Analyzer) Ingestion ([#27](https://github.com/djrien-ai/pbi-doc-generator/issues/27)):** Parse `DaxVpaView.json` from `.vpax` exports (DAX Studio / Bravo / Tabular Editor) to display actual table/column memory footprint (MB) and cardinality alongside unused-column audits, `.csx` cleanup scripts, and MCP tool outputs.
 - **Fabric Data Pipeline & Copy Activity Lineage:** Trace Fabric Data Factory pipeline Copy/Notebook activities into the Medallion graph alongside Notebooks and Dataflows Gen2.
 - **Historical Drift Snapshots & CI/CD Diff Gates:** Optional GitHub Action / Azure DevOps PR summary comment powered by `pbi-doc-generator diff` for automated breaking-change review before deployment.
 - **Paginated Reports (`.rdl`) & Analyze in Excel Telemetry Hints:** Surface additional downstream consumer references alongside Power BI thin reports.
