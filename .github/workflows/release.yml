@@ -163,7 +163,7 @@ jobs:
 
       - name: Attest build provenance for Portable ZIP
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/PBI_Doc_Generator_Windows_Portable.zip
 
