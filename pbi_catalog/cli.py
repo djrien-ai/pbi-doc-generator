@@ -23,6 +23,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import __version__
 from .api import PowerBiReadOnlyClient
 from .auth import TokenProvider
 from .e2e_lineage import build_e2e_graph, find_nodes, render_measure_doc_markdown
@@ -83,9 +84,9 @@ def _run_cli(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="pbi-doc-generator",
-        description="Power BI & Fabric Catalog, Semantic Model Documentation, Dataflows, Report X-Ray, Live Lineage & MCP Server (v1.2.0)",
+        description=f"Power BI & Fabric Catalog, Semantic Model Documentation, Dataflows, Report X-Ray, Live Lineage & MCP Server (v{__version__})",
     )
-    parser.add_argument("--version", action="version", version="pbi-doc-generator 1.2.0")
+    parser.add_argument("--version", action="version", version=f"pbi-doc-generator {__version__}")
     sub = parser.add_subparsers(dest="command")
 
     # studio / ui

@@ -66,6 +66,116 @@ def _unquote(name: str) -> str:
     return (name or "").strip().strip("'").replace("''", "'")
 
 
+_FILTER_COND_OP_RE = re.compile(
+    r"(?:\s(?:in|not\s+in|between|contains|starts\s+with|ends\s+with|and|or)\s|(?:!=|<>|>=|<=|[=<>]|,))",
+    re.I,
+)
+_FILTER_STR_RE = re.compile(
+    r"('(?:[^']|'')+'|"
+    r"(?:(?:\[[^\[\]]+\]|\([^()[\]=<>]+\))\s*)*[A-Za-z0-9_#%$][^\[\]=<>,'\"()]*?(?<!\s)|"
+    r"(?:\[[^\[\]]+\]|\([^()[\]=<>]+\)))\[([^\]]+)\]"
+)
+
+
+def split_qualified_ref(ref: str) -> tuple[str, str]:
+    """Split a qualified `Table[Field]` string on the last `[` so table names like `[D] Customer` stay intact."""
+    s = (ref or "").strip()
+    if not s or "[" not in s:
+        return "", s
+    if s.endswith("]"):
+        tbl_part, prop_part = s[:-1].rsplit("[", 1)
+        return _unquote(tbl_part), prop_part.strip()
+    tbl_part, prop_part = s.rsplit("[", 1)
+    return _unquote(tbl_part), prop_part.rstrip("]").strip()
+
+
+def parse_filter_string_refs(
+    raw_str: str,
+    known_tables_low: dict[str, str] | set[str] | None = None,
+) -> list[tuple[str, str]]:
+    """Extract `(entity, property)` pairs from a legacy/plain-text filter string.
+
+    Handles table names with bracketed or parenthesized prefixes (e.g. `[D] Customer`, `(F) Sales`),
+    single-quoted table names, and compound filter condition strings.
+    """
+    s = str(raw_str or "").strip()
+    if not s or "[" not in s or "]" not in s:
+        return []
+
+    known_set: set[str] = set()
+    known_list: list[str] = []
+    if isinstance(known_tables_low, dict):
+        known_set = {k.lower() for k in known_tables_low}
+        known_list = sorted(known_tables_low.values(), key=len, reverse=True)
+    elif known_tables_low:
+        known_set = {str(k).lower() for k in known_tables_low}
+        known_list = sorted((str(k) for k in known_tables_low), key=len, reverse=True)
+
+    # 1. Exact plain-ref fast path (`Entity[Property]` as emitted by report_parser)
+    if s.endswith("]"):
+        cand_ent, cand_prop = split_qualified_ref(s)
+        if cand_ent and cand_prop:
+            if cand_ent.lower() in known_set:
+                return [(cand_ent, cand_prop)]
+            if not _FILTER_COND_OP_RE.search(cand_ent):
+                return [(cand_ent, cand_prop)]
+
+    out: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    spans_to_blank: list[tuple[int, int]] = []
+
+    def _record(ent_raw: str, prop_raw: str) -> None:
+        ent_nm = _unquote(ent_raw)
+        prop_nm = (prop_raw or "").strip()
+        if not ent_nm or not prop_nm:
+            return
+        sig = (ent_nm.lower(), prop_nm.lower())
+        if sig not in seen:
+            seen.add(sig)
+            out.append((ent_nm, prop_nm))
+
+    # Mask standalone quoted string literals (not followed by `[`) in a single pass so quoted
+    # table names like `'[D] Customer'[Col] = 'Acme'` are preserved intact while `'A[B]'` is ignored.
+    cleaned = re.sub(
+        r"'(?:[^']|'')+'(\s*\[)?",
+        lambda m: m.group(0) if m.group(1) else " '' ",
+        s,
+    )
+
+    # 2. Match known model table names (longest-first) inside compound filter conditions.
+    if known_list:
+        known_pat = re.compile(
+            r"(?:'("
+            + "|".join(re.escape(t.replace("'", "''")) for t in known_list)
+            + r")'|(?<![\w\]'])("
+            + "|".join(re.escape(t) for t in known_list)
+            + r"))\[([^\]]+)\]",
+            re.I,
+        )
+        for km in known_pat.finditer(cleaned):
+            ent_hit = km.group(1) or km.group(2) or ""
+            _record(ent_hit, km.group(3))
+            spans_to_blank.append(km.span())
+
+    if spans_to_blank:
+        chars = list(cleaned)
+        for s_i, e_i in spans_to_blank:
+            for idx_c in range(s_i, e_i):
+                chars[idx_c] = " "
+        rem = "".join(chars)
+    else:
+        rem = cleaned
+
+    # 3. General fallback regex for quoted or unknown/deleted table names
+    for fm in _FILTER_STR_RE.finditer(rem):
+        raw_ent = fm.group(1).strip()
+        if not raw_ent.startswith("'"):
+            raw_ent = re.sub(r"^(?:and|or|not)\s+", "", raw_ent, flags=re.I).strip()
+        _record(raw_ent, fm.group(2))
+
+    return out
+
+
 def _dedent(lines: list[str]) -> str:
     items = list(lines)
     while items and not items[-1].strip():
@@ -1245,8 +1355,8 @@ def analyze_full_model(
     for m_key, m_info in lineage.items():
         for uc in m_info.get("upstream_columns", []):
             if "[" in uc and uc.endswith("]"):
-                ut, ucol = uc.split("[", 1)
-                upair = (ut.lower(), ucol[:-1].lower())
+                ut, ucol = split_qualified_ref(uc)
+                upair = (ut.lower(), ucol.lower())
                 if upair in col_canon_by_low:
                     dax_ref_counts[upair] += 1
         m_full_code = (m_info.get("expr") or "") + ("\n" + m_info["format_expr"] if m_info.get("format_expr") else "")
@@ -1291,8 +1401,6 @@ def analyze_full_model(
     overloaded_pages: list[dict] = []
     custom_vis_map: dict[str, dict] = {}
 
-    filter_str_re = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_ .&-]*?)\[([^\]]+)\]")
-
     def _extract_filter_candidates(
         structured_fields: list[dict] | None,
         raw_strings: list[str] | None,
@@ -1306,16 +1414,13 @@ def analyze_full_model(
             if sig not in seen_f:
                 seen_f.add(sig)
                 out_f.append(sf)
+        # When structured AST filter_fields are present, they are authoritative and already cover
+        # every ref in raw_strings; skip re-parsing plain-text strings to avoid false positives
+        # on table names containing brackets, parentheses, or special characters.
+        if out_f:
+            return out_f
         for rs in raw_strings or []:
-            for fm in filter_str_re.finditer(str(rs or "")):
-                raw_ent = fm.group(1).strip()
-                # Strip leading logical keywords like 'and ', 'or ', 'not ' if unquoted
-                if not raw_ent.startswith("'"):
-                    raw_ent = re.sub(r"^(?:and|or|not)\s+", "", raw_ent, flags=re.I).strip()
-                ent_nm = _unquote(raw_ent)
-                prop_nm = fm.group(2).strip()
-                if not ent_nm or not prop_nm:
-                    continue
+            for ent_nm, prop_nm in parse_filter_string_refs(str(rs or ""), known_tables_low=table_name_by_low):
                 ent_l = ent_nm.lower()
                 prop_l = prop_nm.lower()
                 kind_guess = "measure" if (ent_l, prop_l) in measure_by_qual_low else "column"

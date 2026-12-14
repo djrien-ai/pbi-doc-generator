@@ -479,6 +479,7 @@
                       '<label><input type="checkbox" class="pub-ch-chk" value="sec-dax" checked> 4. DAX Catalog</label>' +
                       '<label><input type="checkbox" class="pub-ch-chk" value="sec-lineage"> 5. Lineage</label>' +
                       '<label><input type="checkbox" class="pub-ch-chk" value="sec-security" checked> 6. RLS &amp; Reports</label>' +
+                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-health" checked> 7. Health Checks</label>' +
                     '</div>';
             }
 

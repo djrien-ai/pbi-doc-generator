@@ -1617,7 +1617,7 @@ details.section-accordion[open] > summary {
   .measure-actions-row, .star-toolbar, .star-shell, .lin-toolbar, .lin-left, .lin-right,
   .pbi-modal-backdrop, .xray-backdrop, .xray-drawer, [data-print-hide="1"],
   .csx-export-btn, .studio-only-link, [data-details-toggle], .view-toggle, .star-jump-link,
-  #sec-schema .section-header .hint, #sec-dax .section-header .hint, #sec-lineage .section-header .hint,
+  #sec-schema .section-header .hint, #sec-dax .section-header .hint, #sec-lineage .section-header .hint, #sec-health .section-header .hint,
   div:has(+ .pq-pipeline) > span:last-child,
   #boundReportsSearch, .principals-body > div:first-child,
   details.principals-details > summary span:last-child,

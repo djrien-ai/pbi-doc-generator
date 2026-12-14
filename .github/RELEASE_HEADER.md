@@ -4,9 +4,9 @@
 ![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_2_showcase_walkthrough.gif)
 
 > [!IMPORTANT]
-> **Now Also Live on PyPI (`pip install pbi-doc-generator`):** `v1.2.0` turns your offline documentation catalog into an active Power BI & Microsoft Fabric security auditor, refactoring assistant, and Glama `A`-ready local MCP server for VS Code Copilot, Claude, Cursor, and Antigravity.
+> **Now Also Live on PyPI (`pip install --upgrade pbi-doc-generator`):** `v1.2.1` fixes false broken field bindings on bracketed/parenthesized table names (e.g. `[D] Customer`, `(F) Sales`, #30) and moves model-page Health Checks to a dedicated **Section 7** at the bottom so Section 1 stays a clean executive overview.
 
-## What's New in `v1.2.0` (At a Glance)
+## What's New in `v1.2.x` (At a Glance)
 
 - **RLS-Bypass Security Radar & Report Governance (`#17`):** Automatically detects workspace `Admin` / `Member` / `Contributor` principals silently bypassing Row-Level Security, flags hidden or locked hardcoded filters and stale/filter-restoring bookmarks, spots implicit column aggregations and overloaded report pages (`>15` data visuals), and builds a tenant-wide **Custom Visuals Inventory**.
 - **1-Click Tabular Editor `.csx` Unused Field Cleanup (`#15`):** Export reviewable C# (`.csx`) cleanup scripts directly from the Model Detail page or via MCP (`pbi_generate_cleanup_script`), defaulting to non-destructive soft-deprecation (`IsHidden = true`) while protecting keys, `SortByColumn`, hierarchies, Field Parameters, and RLS.

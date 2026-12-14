@@ -35,12 +35,13 @@
     </div>
     <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter measures &amp; tables (Ctrl+K)">
     <ul class="toc-list">
-      <li><a href="#sec-overview"><span>1. Overview &amp; Health</span><span class="toc-count">0</span></a></li>
+      <li><a href="#sec-overview"><span>1. Executive Overview</span><span class="toc-count">Summary</span></a></li>
       <li><a href="#sec-schema"><span>2. Data Model &amp; Star Schema</span><span class="toc-count">4</span></a></li>
       <li><a href="#sec-tables"><span>3. Sources &amp; Tables</span><span class="toc-count">5</span></a></li>
       <li><a href="#sec-dax"><span>4. DAX Measure Catalog</span><span class="toc-count">7</span></a></li>
       <li><a href="#sec-lineage"><span>5. Live Lineage Explorer</span><span class="toc-count">Interactive</span></a></li>
       <li><a href="#sec-security"><span>6. Security &amp; Reports</span><span class="toc-count">0</span></a></li>
+      <li><a href="#sec-health"><span>7. Health Checks</span><span class="toc-count">0</span></a></li>
     </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
       <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
@@ -82,7 +83,7 @@
     <section class="section" id="sec-overview">
       <div class="section-header">
         <div>
-          <h2>1. Executive Overview &amp; Health Summary</h2>
+          <h2>1. Executive Overview</h2>
           <div class="hint">Owner: <b>clara.vance@northwind-global.example</b> &bull; Upstream Connectors: <b>SAP HANA, Snowflake</b></div>
         </div>
         <span class="badge badge-ok">Refresh: Completed</span>
@@ -96,8 +97,6 @@
         <div class="kpi-card"><div class="val">11</div><div class="lbl">Power Query Steps</div></div>
         <div class="kpi-card"><div class="val">0</div><div class="lbl">Bound Reports</div></div>
       </div>
-
-      <div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or local file dependencies detected.</span></div></div>
     </section>
 
     <section class="section" id="sec-schema">
@@ -197,6 +196,17 @@
       <div class="card"><p style="margin:0;color:var(--fg-muted)">No Row-Level Security (RLS) roles defined in this model.</p></div>
       <div class="card" style="margin-top:14px"><p style="margin:0;color:var(--fg-muted)">No Power BI reports are bound to this semantic model in the scanned workspaces.</p></div>
       <div style="margin-top:16px"><div style="margin-bottom:8px"><b>Workspace &amp; Model Access (1)</b> <span style="font-size:12px;color:var(--fg-muted)">(1 Admin)</span></div><div class="table-scroll"><table class="data-table fixed-table"><colgroup><col style="width:42%"><col style="width:16%"><col style="width:20%"><col style="width:22%"></colgroup><thead><tr><th>Principal / Account</th><th>Type</th><th>Access Role</th><th>RLS &amp; Governance Note</th></tr></thead><tbody id="principalsTableBody"><tr data-principal-row="clara vance user admin" data-principal-role="admin"><td title="Clara Vance"><b>Clara Vance</b></td><td><code>User</code></td><td><span class='badge badge-accent'>Admin</span></td><td><span style="color:var(--fg-muted);font-size:11.5px">Standard access</span></td></tr></tbody></table></div></div>
+    </section>
+
+    <section class="section" id="sec-health">
+      <div class="section-header">
+        <div>
+          <h2>7. Health Checks &amp; Governance Findings</h2>
+          <div class="hint">Refresh health, architecture best practices, broken references, and governance checks</div>
+        </div>
+        <span class="badge badge-ok">Healthy</span>
+      </div>
+      <div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or local file dependencies detected.</span></div></div>
     </section>
   </main>
 </div>

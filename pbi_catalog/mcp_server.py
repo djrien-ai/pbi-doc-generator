@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .analyzer import analyze_model
+from . import __version__
+from .analyzer import analyze_model, split_qualified_ref
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import (
     build_e2e_graph,
@@ -36,7 +37,7 @@ from .report_parser import redact_report_layout_literals
 from .security import mask_secrets
 from .store import CatalogStore
 
-SERVER_INFO = {"name": "pbi-doc-generator-mcp", "version": "1.2.0"}
+SERVER_INFO = {"name": "pbi-doc-generator-mcp", "version": __version__}
 PROTOCOL_VERSION = "2025-03-26"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
@@ -1074,7 +1075,7 @@ class CatalogMcpEngine:
                     impacted_measures = [
                         mi["name"]
                         for mi in (a["lineage"] or {}).values()
-                        if mi["table"] in t_set or any(c.split("[", 1)[0] in t_set for c in mi.get("upstream_columns", []))
+                        if mi["table"] in t_set or any(split_qualified_ref(c)[0] in t_set for c in mi.get("upstream_columns", []))
                     ]
                     impacts.append(
                         {

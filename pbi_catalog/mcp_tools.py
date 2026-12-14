@@ -12,7 +12,7 @@ import collections
 import re
 from typing import Any
 
-from .analyzer import analyze_m_partition
+from .analyzer import analyze_m_partition, parse_filter_string_refs
 from .portal import extract_m_steps, format_dax_pretty
 from .security import mask_secrets, slugify
 
@@ -28,7 +28,6 @@ UNUSED_SCOPE_CAVEAT = (
 
 _DAX_TBL_COL_RE = re.compile(r"('(?:[^']|'')+'|[^\W\d]\w*)\s*\[((?:[^\]]|\]\])+)\]")
 _DAX_BARE_RE = re.compile(r"(?<![\w'\]])\[((?:[^\]]|\]\])+)\]")
-_FILTER_STR_RE = re.compile(r"('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_ .&-]*?)\[([^\]]+)\]")
 
 
 def _unquote(name: str) -> str:
@@ -706,6 +705,14 @@ def _collect_impacted_base_reports(
         if (el, pl) in removed_measures_low:
             _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model")
 
+    base_tables_low = {
+        str(t.get("name") or "").lower(): str(t.get("name") or "")
+        for t in ((base_analysis.get("parsed") or {}).get("tables") or [])
+        if isinstance(t, dict) and t.get("name")
+    }
+    for t_low in removed_tables_low:
+        base_tables_low.setdefault(t_low, t_low)
+
     def _check_filters(
         rep_name: str,
         rep_ws: str,
@@ -714,8 +721,10 @@ def _collect_impacted_base_reports(
         structured: list[dict] | None,
         raw_strs: list[str] | None,
     ) -> None:
+        has_structured = False
         for sf in structured or []:
-            if isinstance(sf, dict):
+            if isinstance(sf, dict) and (sf.get("property") or sf.get("name")):
+                has_structured = True
                 _check_field(
                     rep_name,
                     rep_ws,
@@ -725,12 +734,11 @@ def _collect_impacted_base_reports(
                     sf.get("property") or sf.get("name") or "",
                     (sf.get("kind") or "column").lower(),
                 )
+        if has_structured:
+            return
         for rs in raw_strs or []:
-            for fm in _FILTER_STR_RE.finditer(str(rs or "")):
-                raw_ent = fm.group(1).strip()
-                if not raw_ent.startswith("'"):
-                    raw_ent = re.sub(r"^(?:and|or|not)\s+", "", raw_ent, flags=re.I).strip()
-                _check_field(rep_name, rep_ws, page, visual, _unquote(raw_ent), fm.group(2).strip(), "column")
+            for ent_nm, prop_nm in parse_filter_string_refs(str(rs or ""), known_tables_low=base_tables_low):
+                _check_field(rep_name, rep_ws, page, visual, ent_nm, prop_nm, "column")
 
     for rep in base_analysis.get("reports") or []:
         rep_name = rep.get("name", "Report")

@@ -3,6 +3,14 @@
 All notable changes to `pbi-doc-generator` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-14
+
+### Fixed
+- **False "Broken Field Bindings" on Bracketed or Parenthesized Table Names (#30):** Fixed filter validation in `pbi_catalog/analyzer.py` and `pbi_catalog/mcp_tools.py` where plain-text filter strings were re-parsed on top of already-extracted structured AST `filter_fields`, causing false broken bindings on table names starting with `[` or `(` (e.g. `[D] Customer`, `(F) Sales`). Added a bracket-safe `parse_filter_string_refs()` fallback for legacy layouts and `split_qualified_ref()` (splitting on the last `[`) so DAX column usage counts, upstream impact lookups, lineage nodes, dependency chips, and Report X-Ray measure anchors all stay intact for bracketed table names. Reported by `@ankepaelman-coder`.
+
+### Changed
+- **Model Documentation Layout (Health Checks Moved to Section 7):** Moved the yellow/red Health Checks & Governance Findings block from Section 1 (`Executive Overview`) to a dedicated **Section 7 (`7. Health Checks & Governance Findings`)** at the bottom of each model documentation page, keeping Section 1 focused on the clean executive KPI overview. Updated the sidebar table of contents, Export/Publish chapter picker, and Catalog Governance tab links (`#sec-health`).
+
 ## [1.2.0] - 2026-11-30
 
 ### Added

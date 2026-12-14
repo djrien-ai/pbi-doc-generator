@@ -11,6 +11,7 @@ import json
 import re
 from typing import Any, Callable
 
+from .analyzer import split_qualified_ref
 from .mparse import extract_native_sql
 from .pq_steps import interpret_query
 from .report_parser import redact_report_layout_literals
@@ -659,7 +660,7 @@ details.section-accordion[open] > summary {
   .measure-actions-row, .star-toolbar, .star-shell, .lin-toolbar, .lin-left, .lin-right,
   .pbi-modal-backdrop, .xray-backdrop, .xray-drawer, [data-print-hide="1"],
   .csx-export-btn, .studio-only-link, [data-details-toggle], .view-toggle, .star-jump-link,
-  #sec-schema .section-header .hint, #sec-dax .section-header .hint, #sec-lineage .section-header .hint,
+  #sec-schema .section-header .hint, #sec-dax .section-header .hint, #sec-lineage .section-header .hint, #sec-health .section-header .hint,
   div:has(+ .pq-pipeline) > span:last-child,
   #boundReportsSearch, .principals-body > div:first-child,
   details.principals-details > summary span:last-child,
@@ -2818,8 +2819,8 @@ def build_report_xray_entry(
                 m_key = f.get("measure_key") or ""
                 anchor_href = ""
                 if m_key and "[" in m_key and not f.get("is_report_measure"):
-                    t_part, m_part = m_key.split("[", 1)
-                    m_anchor = "#m-" + slugify(f"{t_part}-{m_part.rstrip(']')}")
+                    t_part, m_part = split_qualified_ref(m_key)
+                    m_anchor = "#m-" + slugify(f"{t_part}-{m_part}")
                     anchor_href = f"models/{model_slug}.html{m_anchor}" if from_index and model_slug else m_anchor
                 elif f.get("entity") and not f.get("broken"):
                     t_anchor = "#t-" + slugify(str(f.get("entity") or ""))

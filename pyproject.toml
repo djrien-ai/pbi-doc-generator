@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pbi-doc-generator"
-version = "1.2.0"
+version = "1.2.1"
 description = "Power BI & Microsoft Fabric Architecture Portal, Report X-Ray, Live Lineage & Local AI (MCP) Studio"
 readme = "README.md"
 license = {text = "MIT"}

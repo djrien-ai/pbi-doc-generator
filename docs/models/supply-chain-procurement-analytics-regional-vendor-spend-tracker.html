@@ -35,12 +35,13 @@
     </div>
     <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter measures &amp; tables (Ctrl+K)">
     <ul class="toc-list">
-      <li><a href="#sec-overview"><span>1. Overview &amp; Health</span><span class="toc-count">6</span></a></li>
+      <li><a href="#sec-overview"><span>1. Executive Overview</span><span class="toc-count">Summary</span></a></li>
       <li><a href="#sec-schema"><span>2. Data Model &amp; Star Schema</span><span class="toc-count">1</span></a></li>
       <li><a href="#sec-tables"><span>3. Sources &amp; Tables</span><span class="toc-count">2</span></a></li>
       <li><a href="#sec-dax"><span>4. DAX Measure Catalog</span><span class="toc-count">1</span></a></li>
       <li><a href="#sec-lineage"><span>5. Live Lineage Explorer</span><span class="toc-count">Interactive</span></a></li>
       <li><a href="#sec-security"><span>6. Security &amp; Reports</span><span class="toc-count">1</span></a></li>
+      <li><a href="#sec-health"><span>7. Health Checks</span><span class="toc-count">6</span></a></li>
     </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
       <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
@@ -82,7 +83,7 @@
     <section class="section" id="sec-overview">
       <div class="section-header">
         <div>
-          <h2>1. Executive Overview &amp; Health Summary</h2>
+          <h2>1. Executive Overview</h2>
           <div class="hint">Owner: <b>marcus.lindqvist@northwind-global.example</b> &bull; Upstream Connectors: <b>Excel, File, SQL Server / Azure SQL</b></div>
         </div>
         <span class="badge badge-bad">Refresh: Failed</span>
@@ -96,8 +97,6 @@
         <div class="kpi-card"><div class="val">2</div><div class="lbl">Power Query Steps</div></div>
         <div class="kpi-card"><div class="val">1</div><div class="lbl">Bound Reports</div></div>
       </div>
-
-      <div class="finding-list"><div class="finding bad"><div><strong>Last scheduled refresh failed</strong><span>Last attempt ended 2026-11-13T23:10:00Z. Downstream reports may show stale figures.</span></div></div><div class="finding bad"><div><strong>Connected to non-production source endpoint</strong><span>Detected non-prod identifier in: sql-procurement-dev.northwind.internal.</span></div></div><div class="finding bad"><div><strong>Reads from local or mapped network drive</strong><span>Tables (Dim Vendor) reference a file path that breaks cloud refresh without a personal gateway.</span></div></div><div class="finding warn"><div><strong>1 embedded native SQL query</strong><span>Embedded native SQL requires manual impact checks during database schema changes; confirm EnableFolding=true if downstream Power Query steps rely on query folding.</span></div></div><div class="finding warn"><div><strong>1 bidirectional relationship(s)</strong><span>Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.</span></div></div><div class="finding bad"><div><strong>1 broken visual field reference(s) in 1 bound report(s)</strong><span>Reports (Vendor Rebate &amp; Spend Variance) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.</span></div></div></div>
     </section>
 
     <section class="section" id="sec-schema">
@@ -173,6 +172,17 @@
       <div class="card"><p style="margin:0;color:var(--fg-muted)">No Row-Level Security (RLS) roles defined in this model.</p></div>
       <div style="margin:14px 0 8px 0"><b>Downstream Bound Reports (1)</b></div><div class="table-scroll"><table class="data-table fixed-table"><colgroup><col style="width:32%"><col style="width:20%"><col style="width:17%"><col style="width:13%"><col style="width:18%"></colgroup><thead><tr><th>Downstream Report</th><th>Report Workspace</th><th>Pages &amp; Visuals</th><th>Report DAX</th><th style='text-align:right'>Inspector</th></tr></thead><tbody id="boundReportsBody"><tr data-report-row="vendor rebate &amp; spend variance supply chain &amp; procurement analytics broken "><td><b>Vendor Rebate &amp; Spend Variance</b></td><td>Supply Chain &amp; Procurement Analytics</td><td>1 page(s) &bull; 2 visual(s)</td><td><span style="color:var(--fg-muted)">0 (Clean)</span></td><td style="text-align:right"><button type="button" class="badge-bad-btn" data-open-xray="rep:r-4" data-xray-jump-broken="0" title="Jump directly to broken visual field">1 broken ref(s) &rarr;</button> <button type="button" class="xray-trigger-btn" data-open-xray="rep:r-4">Inspect Layout &rarr;</button></td></tr></tbody></table></div>
       
+    </section>
+
+    <section class="section" id="sec-health">
+      <div class="section-header">
+        <div>
+          <h2>7. Health Checks &amp; Governance Findings</h2>
+          <div class="hint">Refresh health, architecture best practices, broken references, and governance checks</div>
+        </div>
+        <span class="badge badge-bad">6 Findings</span>
+      </div>
+      <div class="finding-list"><div class="finding bad"><div><strong>Last scheduled refresh failed</strong><span>Last attempt ended 2026-11-13T23:10:00Z. Downstream reports may show stale figures.</span></div></div><div class="finding bad"><div><strong>Connected to non-production source endpoint</strong><span>Detected non-prod identifier in: sql-procurement-dev.northwind.internal.</span></div></div><div class="finding bad"><div><strong>Reads from local or mapped network drive</strong><span>Tables (Dim Vendor) reference a file path that breaks cloud refresh without a personal gateway.</span></div></div><div class="finding warn"><div><strong>1 embedded native SQL query</strong><span>Embedded native SQL requires manual impact checks during database schema changes; confirm EnableFolding=true if downstream Power Query steps rely on query folding.</span></div></div><div class="finding warn"><div><strong>1 bidirectional relationship(s)</strong><span>Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.</span></div></div><div class="finding bad"><div><strong>1 broken visual field reference(s) in 1 bound report(s)</strong><span>Reports (Vendor Rebate &amp; Spend Variance) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.</span></div></div></div>
     </section>
   </main>
 </div>

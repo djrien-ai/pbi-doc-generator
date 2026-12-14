@@ -15,7 +15,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
-from .analyzer import analyze_model
+from .analyzer import analyze_model, split_qualified_ref
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import build_e2e_graph
 from .portal_widgets import (
@@ -2713,6 +2713,7 @@ PORTAL_COMMON_JS = r"""
                       '<label><input type="checkbox" class="pub-ch-chk" value="sec-dax" checked> 4. DAX Catalog</label>' +
                       '<label><input type="checkbox" class="pub-ch-chk" value="sec-lineage"> 5. Lineage</label>' +
                       '<label><input type="checkbox" class="pub-ch-chk" value="sec-security" checked> 6. RLS &amp; Reports</label>' +
+                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-health" checked> 7. Health Checks</label>' +
                     '</div>';
             }
 
@@ -3592,7 +3593,7 @@ def _build_model_lineage_json(analysis: dict, e2e_graph: dict | None = None) -> 
 
         for col_ref in m_info.get("upstream_columns", []):
             cid = f"col:{col_ref}"
-            tbl_part = col_ref.split("[", 1)[0]
+            tbl_part, _ = split_qualified_ref(col_ref)
             add_node(
                 cid,
                 col_ref,
@@ -4104,14 +4105,18 @@ def render_model_html(
             + "</select>"
         )
 
-    # 1. Findings HTML
+    # 7. Health Checks & Governance Findings HTML (placed at bottom as Section 7)
     if findings:
         findings_html = '<div class="finding-list">' + "".join(
             f'<div class="finding {esc(f["severity"])}"><div><strong>{esc(f["title"])}</strong><span>{esc(_finding_detail_for_portal(f, anonymous))}</span></div></div>'
             for f in findings
         ) + "</div>"
+        health_badge_cls = "badge-bad" if any(f.get("severity") == "bad" for f in findings) else "badge-warn"
+        health_badge_lbl = f"{len(findings)} Finding{'s' if len(findings) != 1 else ''}"
     else:
         findings_html = '<div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or local file dependencies detected.</span></div></div>'
+        health_badge_cls = "badge-ok"
+        health_badge_lbl = "Healthy"
 
     # 2. Modern HTML+SVG Star-Schema Explorer + Relationships Table
     star_payload, facts, dims = build_star_schema_json(analysis)
@@ -4383,7 +4388,7 @@ def render_model_html(
                     um_info = lin_measures.get(um_key) or {"table": tbl["name"], "name": um_key}
                     up_chips.append(f'<a class="dep-chip" href="#{_measure_anchor(um_info["table"], um_info["name"])}">[{esc(um_info["name"])}]</a>')
                 for uc in li.get("upstream_columns", []):
-                    uc_tbl = uc.split("[", 1)[0]
+                    uc_tbl, _ = split_qualified_ref(uc)
                     up_chips.append(f'<a class="dep-chip" href="#{_table_anchor(uc_tbl)}">{esc(uc)}</a>')
 
                 down_chips = []
@@ -4627,12 +4632,13 @@ def render_model_html(
     </div>
     <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter measures &amp; tables (Ctrl+K)">
     <ul class="toc-list">
-      <li><a href="#sec-overview"><span>1. Overview &amp; Health</span><span class="toc-count">{len(findings)}</span></a></li>
+      <li><a href="#sec-overview"><span>1. Executive Overview</span><span class="toc-count">Summary</span></a></li>
       <li><a href="#sec-schema"><span>2. Data Model &amp; Star Schema</span><span class="toc-count">{stats['relationships']}</span></a></li>
       <li><a href="#sec-tables"><span>3. Sources &amp; Tables</span><span class="toc-count">{stats['tables']}</span></a></li>
       <li><a href="#sec-dax"><span>4. DAX Measure Catalog</span><span class="toc-count">{stats['measures']}</span></a></li>
       <li><a href="#sec-lineage"><span>5. Live Lineage Explorer</span><span class="toc-count">Interactive</span></a></li>
       <li><a href="#sec-security"><span>6. Security &amp; Reports</span><span class="toc-count">{len(analysis['reports'])}</span></a></li>
+      <li><a href="#sec-health"><span>7. Health Checks</span><span class="toc-count">{len(findings)}</span></a></li>
     </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
       <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
@@ -4674,7 +4680,7 @@ def render_model_html(
     <section class="section" id="sec-overview">
       <div class="section-header">
         <div>
-          <h2>1. Executive Overview &amp; Health Summary</h2>
+          <h2>1. Executive Overview</h2>
           <div class="hint">Owner: <b>{esc(owner_txt)}</b> &bull; Upstream Connectors: <b>{esc(', '.join(analysis['source_types']) or 'Internal')}</b></div>
         </div>
         <span class="badge {ref_badge}">Refresh: {esc(ref_status)}</span>
@@ -4688,8 +4694,6 @@ def render_model_html(
         <div class="kpi-card"><div class="val">{stats['pq_steps']}</div><div class="lbl">Power Query Steps</div></div>
         <div class="kpi-card"><div class="val">{len(analysis['reports'])}</div><div class="lbl">Bound Reports</div></div>
       </div>
-
-      {findings_html}
     </section>
 
     <section class="section" id="sec-schema">
@@ -4755,6 +4759,17 @@ def render_model_html(
       {rls_html}
       {reports_html}
       {access_html}
+    </section>
+
+    <section class="section" id="sec-health">
+      <div class="section-header">
+        <div>
+          <h2>7. Health Checks &amp; Governance Findings</h2>
+          <div class="hint">Refresh health, architecture best practices, broken references, and governance checks</div>
+        </div>
+        <span class="badge {health_badge_cls}">{health_badge_lbl}</span>
+      </div>
+      {findings_html}
     </section>
   </main>
 </div>
@@ -5312,7 +5327,7 @@ def generate_portal(
             h_search = f"{a['name']} {a['workspace']} {f_cat} {f['title']} {f_det}".lower()
             row_str = (
                 f'<tr data-health-sev="{esc(f["severity"])}" data-health-cat="{esc(f_cat)}" data-health-search="{esc(h_search)}">'
-                f'<td><a href="models/{slug}.html"><b>{esc(a["name"])}</b></a></td>'
+                f'<td><a href="models/{slug}.html#sec-health"><b>{esc(a["name"])}</b></a></td>'
                 f"<td>{esc(a['workspace'])}</td>"
                 f"<td><span class='badge {b_cls}'>{sev_lbl}</span></td>"
                 f"<td><b>{esc(f['title'])}</b></td>"

@@ -1809,7 +1809,7 @@ def test_start_studio_cmd_batch_launcher() -> None:
 
     # Verify `python -m pbi_catalog --version` works when Scripts folder is not on PATH
     res_mod = subprocess.run([sys.executable, "-m", "pbi_catalog", "--version"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
-    assert res_mod.returncode == 0 and "1.2.0" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
+    assert res_mod.returncode == 0 and "1.2.1" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
 
     cmd_file = ROOT / "Start_Studio.cmd"
     assert cmd_file.is_file(), "Missing Start_Studio.cmd in repository root"
@@ -1900,7 +1900,7 @@ def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
             assert r_init is not None and "result" in r_init
             res = r_init["result"]
             assert res["protocolVersion"] == exp_ver, f"Got {res['protocolVersion']} for {req_ver}"
-            assert res["serverInfo"]["version"] == "1.2.0"
+            assert res["serverInfo"]["version"] == "1.2.1"
             assert "prompts" in res["capabilities"] and "tools" in res["capabilities"]
 
         # 3. tools/list: exact 14 canonical pbi_<verb>_<noun> tools, annotations, additionalProperties=False, readOnly split
@@ -2906,6 +2906,345 @@ def test_v12_ui_contracts_and_zero_regression() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_issue_30_bracket_and_paren_table_names() -> None:
+    """Regression test for GitHub Issue #30: table names starting with brackets or parentheses
+    such as `[D] Customer` and `(F) Sales` must not trigger false broken field bindings or lose
+    column/measure lineage and portal anchor links.
+    """
+    import copy
+    from pbi_catalog.analyzer import (
+        analyze_model,
+        bundle_from_local_tmdl_dir,
+        parse_filter_string_refs,
+        split_qualified_ref,
+    )
+    from pbi_catalog.mcp_tools import diff_semantic_models
+    from pbi_catalog.portal_widgets import build_report_xray_entry
+    from pbi_catalog.report_parser import parse_pbip_report_dir
+
+    # 1. Helper unit assertions
+    assert split_qualified_ref("[D] Customer[Customer Name]") == ("[D] Customer", "Customer Name")
+    assert split_qualified_ref("(F) Sales[Sales]") == ("(F) Sales", "Sales")
+    assert split_qualified_ref("Customer [D][Code]") == ("Customer [D]", "Code")
+    assert split_qualified_ref("Fact Sales[Margin %]") == ("Fact Sales", "Margin %")
+
+    known = {"[d] customer": "[D] Customer", "(f) sales": "(F) Sales"}
+    assert parse_filter_string_refs("[D] Customer[Customer Name]", known) == [("[D] Customer", "Customer Name")]
+    assert parse_filter_string_refs("(F) Sales[Sales]", known) == [("(F) Sales", "Sales")]
+    assert parse_filter_string_refs("[D] Deleted Table[Ghost Col]", known) == [("[D] Deleted Table", "Ghost Col")]
+    assert parse_filter_string_refs(
+        "([D] Customer[Customer Name] = 'A[B]' and (F) Sales[Amount] > 0)",
+        known,
+    ) == [("[D] Customer", "Customer Name"), ("(F) Sales", "Amount")]
+    assert parse_filter_string_refs("Sum((F) Sales[Amount]) > 0", known) == [("(F) Sales", "Amount")]
+    assert parse_filter_string_refs("'[D] Customer'[Customer Name] in (Acme, Contoso)", known) == [
+        ("[D] Customer", "Customer Name")
+    ]
+    assert parse_filter_string_refs("'[D] Customer'[Customer Name] = 'Acme'", known) == [
+        ("[D] Customer", "Customer Name")
+    ]
+    assert parse_filter_string_refs("'O''Brien [D]'[Name] = 'x'", known) == [
+        ("O'Brien [D]", "Name")
+    ]
+    assert parse_filter_string_refs("DeletedCustomer[Name] = 'Acme'", {"customer": "Customer"}) == [
+        ("DeletedCustomer", "Name")
+    ]
+    assert parse_filter_string_refs("Sales[A]=Sales[B]", {"sales": "Sales"}) == [
+        ("Sales", "A"),
+        ("Sales", "B"),
+    ]
+    assert parse_filter_string_refs("Customer [D][Region] = 'EU'", {"customer [d]": "Customer [D]"}) == [
+        ("Customer [D]", "Region")
+    ]
+
+    # 2. Full PBIP end-to-end repro matching Issue #30 steps
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_issue30_"))
+    try:
+        proj_dir = tmp / "BracketModel"
+        tbl_dir = proj_dir / "BracketModel.SemanticModel" / "definition" / "tables"
+        rep_dir = proj_dir / "BracketModel.Report"
+        pg_dir = rep_dir / "definition" / "pages" / "Page1"
+        vis_dir = pg_dir / "visuals" / "Vis1"
+        tbl_dir.mkdir(parents=True)
+        vis_dir.mkdir(parents=True)
+
+        (proj_dir / "BracketModel.pbip").write_text('{"version": "1.0"}', encoding="utf-8")
+        (tbl_dir.parent / "model.tmdl").write_text("model Model\n\tculture: en-US\n", encoding="utf-8")
+        (tbl_dir / "[D] Customer.tmdl").write_text(
+            "table '[D] Customer'\n"
+            "\tcolumn 'Customer ID'\n"
+            "\t\tdataType: int64\n"
+            "\t\tsourceColumn: CustomerID\n"
+            "\tcolumn 'Customer Name'\n"
+            "\t\tdataType: string\n"
+            "\t\tsourceColumn: CustomerName\n"
+            "\tcolumn 'Unused Note'\n"
+            "\t\tdataType: string\n"
+            "\t\tsourceColumn: UnusedNote\n"
+            "\tmeasure 'Customer Count' = DISTINCTCOUNT('[D] Customer'[Customer ID])\n"
+            "\tpartition '[D] Customer' = m\n"
+            "\t\tmode: import\n"
+            "\t\tsource =\n"
+            "\t\t\tlet Source = Sql.Database(\"srv\", \"db\") in Source\n",
+            encoding="utf-8",
+        )
+        (tbl_dir / "(F) Sales.tmdl").write_text(
+            "table '(F) Sales'\n"
+            "\tcolumn 'Customer ID'\n"
+            "\t\tdataType: int64\n"
+            "\t\tsourceColumn: CustomerID\n"
+            "\tcolumn Amount\n"
+            "\t\tdataType: decimal\n"
+            "\t\tsourceColumn: Amount\n"
+            "\tmeasure Sales = SUM('(F) Sales'[Amount])\n"
+            "\tpartition '(F) Sales' = m\n"
+            "\t\tmode: import\n"
+            "\t\tsource =\n"
+            "\t\t\tlet Source = Sql.Database(\"srv\", \"db\") in Source\n",
+            encoding="utf-8",
+        )
+
+        (rep_dir / "definition" / "report.json").write_text(
+            json.dumps(
+                {
+                    "filterConfig": {
+                        "filters": [
+                            {
+                                "name": "rf1",
+                                "field": {
+                                    "Column": {
+                                        "Expression": {"SourceRef": {"Entity": "[D] Customer"}},
+                                        "Property": "Customer Name",
+                                    }
+                                },
+                                "type": "Categorical",
+                            }
+                        ]
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        (pg_dir / "page.json").write_text(
+            json.dumps(
+                {
+                    "name": "Page1",
+                    "displayName": "Overview",
+                    "filterConfig": {
+                        "filters": [
+                            {
+                                "name": "pf1",
+                                "field": {
+                                    "Column": {
+                                        "Expression": {"SourceRef": {"Entity": "[D] Customer"}},
+                                        "Property": "Customer Name",
+                                    }
+                                },
+                                "type": "Categorical",
+                            }
+                        ]
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        (vis_dir / "visual.json").write_text(
+            json.dumps(
+                {
+                    "name": "Vis1",
+                    "visual": {
+                        "visualType": "tableEx",
+                        "query": {
+                            "queryState": {
+                                "Values": {
+                                    "projections": [
+                                        {
+                                            "field": {
+                                                "Column": {
+                                                    "Expression": {"SourceRef": {"Entity": "[D] Customer"}},
+                                                    "Property": "Customer Name",
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "field": {
+                                                "Measure": {
+                                                    "Expression": {"SourceRef": {"Entity": "[D] Customer"}},
+                                                    "Property": "Customer Count",
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "field": {
+                                                "Measure": {
+                                                    "Expression": {"SourceRef": {"Entity": "(F) Sales"}},
+                                                    "Property": "Sales",
+                                                }
+                                            }
+                                        },
+                                    ]
+                                }
+                            }
+                        },
+                    },
+                    "filterConfig": {
+                        "filters": [
+                            {
+                                "name": "vf_sales",
+                                "field": {
+                                    "Measure": {
+                                        "Expression": {"SourceRef": {"Entity": "(F) Sales"}},
+                                        "Property": "Sales",
+                                    }
+                                },
+                                "type": "Advanced",
+                                "filter": {
+                                    "From": [{"Name": "f", "Entity": "(F) Sales"}],
+                                    "Where": [
+                                        {
+                                            "Condition": {
+                                                "Comparison": {
+                                                    "ComparisonKind": 2,
+                                                    "Left": {
+                                                        "Measure": {
+                                                            "Expression": {"SourceRef": {"Source": "f"}},
+                                                            "Property": "Sales",
+                                                        }
+                                                    },
+                                                    "Right": {"Literal": {"Value": "0D"}},
+                                                }
+                                            }
+                                        }
+                                    ],
+                                },
+                            },
+                            {
+                                "name": "vf_cust",
+                                "field": {
+                                    "Column": {
+                                        "Expression": {"SourceRef": {"Entity": "[D] Customer"}},
+                                        "Property": "Customer Name",
+                                    }
+                                },
+                                "type": "Categorical",
+                            },
+                            {
+                                "name": "vf_cnt",
+                                "field": {
+                                    "Measure": {
+                                        "Expression": {"SourceRef": {"Entity": "[D] Customer"}},
+                                        "Property": "Customer Count",
+                                    }
+                                },
+                                "type": "Advanced",
+                            },
+                        ]
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        m_name, tmdl_bundle = bundle_from_local_tmdl_dir(proj_dir / "BracketModel.pbip")
+        layout = parse_pbip_report_dir(rep_dir)
+        model_meta = {"id": "ds-issue30", "name": m_name, "workspace": "Local"}
+        reports = [{"id": "rep-issue30", "name": "BracketReport", "workspace": "Local", "layout": layout}]
+        analysis = analyze_model(model_meta, tmdl_bundle, reports=reports)
+
+        assert analysis["stats"]["broken_report_refs"] == 0, f"Unexpected broken refs: {analysis['reports'][0]['broken_refs']}"
+        assert analysis["reports"][0]["broken_refs"] == []
+        vis_parsed = analysis["reports"][0]["layout"]["pages"][0]["visuals"][0]
+        assert vis_parsed["broken_refs"] == []
+
+        # Verify column usage via DAX (split_qualified_ref) and filters
+        cust_tbl = next(t for t in analysis["parsed"]["tables"] if t["name"] == "[D] Customer")
+        sales_tbl = next(t for t in analysis["parsed"]["tables"] if t["name"] == "(F) Sales")
+        cust_id_col = next(c for c in cust_tbl["columns"] if c["name"] == "Customer ID")
+        cust_name_col = next(c for c in cust_tbl["columns"] if c["name"] == "Customer Name")
+        unused_col = next(c for c in cust_tbl["columns"] if c["name"] == "Unused Note")
+        amount_col = next(c for c in sales_tbl["columns"] if c["name"] == "Amount")
+        assert cust_id_col["usage"]["dax_count"] >= 1, "DAX upstream_columns for [D] Customer must be counted"
+        assert amount_col["usage"]["dax_count"] >= 1, "DAX upstream_columns for (F) Sales must be counted"
+        assert cust_name_col["usage"]["filter_count"] >= 1, "Filter refs for [D] Customer must be counted"
+        assert unused_col["usage"]["status"] == "unused"
+
+        # Verify portal widget measure anchors stay intact for bracketed table names
+        xray = build_report_xray_entry(
+            analysis["reports"][0],
+            model_name="BracketModel",
+            model_slug="bracketmodel",
+            model_workspace="Local",
+            highlight_dax_fn=lambda expr: expr,
+            from_index=False,
+        )
+        vis_fields = xray["pages"][0]["visuals"][0]["fields"]
+        cnt_fld = next(f for f in vis_fields if f["property"] == "Customer Count")
+        assert cnt_fld["anchor_href"] == "#m-d-customer-customer-count", f"Bad measure anchor: {cnt_fld['anchor_href']}"
+
+        # 3. Real broken binding on bracketed table is still caught with the full table name
+        broken_layout = copy.deepcopy(layout)
+        broken_layout["pages"][0]["visuals"][0]["filter_fields"].append(
+            {
+                "entity": "[D] Customer",
+                "property": "Deleted Col",
+                "kind": "column",
+                "ref": "[D] Customer[Deleted Col]",
+            }
+        )
+        broken_analysis = analyze_model(
+            model_meta,
+            tmdl_bundle,
+            reports=[{"id": "rep-broken", "name": "BrokenReport", "workspace": "Local", "layout": broken_layout}],
+        )
+        assert broken_analysis["stats"]["broken_report_refs"] == 1
+        assert broken_analysis["reports"][0]["broken_refs"][0]["ref"] == "[D] Customer[Deleted Col]"
+
+        # 4. Legacy raw-strings-only layout (no filter_fields) also avoids false positives
+        legacy_layout = {
+            "version": 1,
+            "format": "PBIX",
+            "report_filters": ["[D] Customer[Customer Name]"],
+            "pages": [
+                {
+                    "name": "LegacyPage",
+                    "filters": ["[D] Customer[Customer Name] = 'Acme'"],
+                    "visuals": [
+                        {
+                            "type": "tableEx",
+                            "title": "Sales Table",
+                            "fields": [],
+                            "filters": ["(F) Sales[Sales]", "Sum((F) Sales[Amount]) > 0"],
+                        }
+                    ],
+                }
+            ],
+        }
+        legacy_analysis = analyze_model(
+            model_meta,
+            tmdl_bundle,
+            reports=[{"id": "rep-legacy", "name": "LegacyReport", "workspace": "Local", "layout": legacy_layout}],
+        )
+        assert legacy_analysis["stats"]["broken_report_refs"] == 0, f"Unexpected legacy broken refs: {legacy_analysis['reports'][0]['broken_refs']}"
+
+        # 5. diff_semantic_models in mcp_tools.py handles bracketed/paren table filters cleanly
+        diff_same = diff_semantic_models(analysis, analysis)
+        assert diff_same["impacted_base_reports"] == []
+
+        # 6. Verify Health Checks render at the bottom as Section 7 (#sec-health), not inside Section 1 (#sec-overview)
+        from pbi_catalog.portal import render_model_html
+
+        model_html = render_model_html(broken_analysis, slug="bracketmodel", anonymous=False)
+        pos_overview = model_html.index('id="sec-overview"')
+        pos_security = model_html.index('id="sec-security"')
+        pos_health = model_html.index('id="sec-health"')
+        pos_findings = model_html.index('class="finding-list"')
+        assert pos_overview < pos_security < pos_health < pos_findings
+        assert 'href="#sec-health"' in model_html
+        assert "7. Health Checks" in model_html
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -2927,4 +3266,5 @@ if __name__ == "__main__":
     test_v12_pro_pbix_export_fallback()
     test_v12_fabric_notebooks_ast_and_medallion_lineage()
     test_v12_ui_contracts_and_zero_regression()
-    print("ALL 20 V1.2 TEST SUITES PASSED SUCCESSFULLY!")
+    test_issue_30_bracket_and_paren_table_names()
+    print("ALL 21 V1.2 TEST SUITES PASSED SUCCESSFULLY!")
