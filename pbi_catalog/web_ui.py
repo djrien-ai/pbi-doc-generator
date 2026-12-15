@@ -1649,7 +1649,7 @@ async function handleNativeFiles(fileList) {
   try {
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      setBanner("localBanner", "info", "<span style='display:flex;align-items:center;gap:10px'><span class='spin'></span><span>Importing <b>" + escHtml(f.name) + "</b> (" + (i + 1) + "/" + files.length + ") and building v1.1 Portal...</span></span>");
+      setBanner("localBanner", "info", "<span style='display:flex;align-items:center;gap:10px'><span class='spin'></span><span>Importing <b>" + escHtml(f.name) + "</b> (" + (i + 1) + "/" + files.length + ") and building Documentation Portal...</span></span>");
       appendLog("Importing " + f.name + " ...", "localLogBox");
       var resp = await fetch("/api/upload-local-file?name=" + encodeURIComponent(f.name), {
         method: "POST",
@@ -1670,7 +1670,7 @@ async function handleNativeFiles(fileList) {
     }
     await refreshStatus();
     setBanner("localBanner", "ok",
-      "<span><b>Imported " + escHtml(imported.join(", ")) + "!</b> Added to your v1.1 Documentation &amp; Live Lineage Portal.</span>" +
+      "<span><b>Imported " + escHtml(imported.join(", ")) + "!</b> Added to your Documentation &amp; Live Lineage Portal.</span>" +
       "<a class='btn btn-success' style='padding:6px 14px;font-size:12.5px' href='/portal/index.html'>Open Documentation Portal &rarr;</a>"
     );
   } catch (err) {
@@ -1713,7 +1713,7 @@ async function handleNativeFolder(fileList) {
       await refreshStatus();
       appendLog("Done! Imported '" + res.model_name + "' into Portal.", "localLogBox");
       setBanner("localBanner", "ok",
-        "<span><b>Imported '" + escHtml(res.model_name) + "'!</b> Added to your v1.1 Documentation &amp; Live Lineage Portal.</span>" +
+        "<span><b>Imported '" + escHtml(res.model_name) + "'!</b> Added to your Documentation &amp; Live Lineage Portal.</span>" +
         "<a class='btn btn-success' style='padding:6px 14px;font-size:12.5px' href='/portal/index.html'>Open Documentation Portal &rarr;</a>"
       );
     } else {
@@ -1752,14 +1752,14 @@ async function importLocalPath() {
   }
   var btn = document.getElementById("btnImportLocal");
   if (btn) btn.disabled = true;
-  setBanner("localBanner", "info", "<span style='display:flex;align-items:center;gap:10px'><span class='spin'></span><span>Extracting metadata and building v1.1 Portal for <b>" + escHtml(p) + "</b>...</span></span>");
-  appendLog("Importing " + p + " into v1.1 Portal ...", "localLogBox");
+  setBanner("localBanner", "info", "<span style='display:flex;align-items:center;gap:10px'><span class='spin'></span><span>Extracting metadata and building Documentation Portal for <b>" + escHtml(p) + "</b>...</span></span>");
+  appendLog("Importing " + p + " into Portal ...", "localLogBox");
   try {
     var res = await apiPost("/api/import-local", { path: p });
     if (res.ok) {
       appendLog("Done! Imported '" + (res.model_name || "") + "' into Portal (" + res.output + ").", "localLogBox");
       setBanner("localBanner", "ok",
-        "<span><b>Imported '" + escHtml(res.model_name || p) + "'!</b> Added to your v1.1 Documentation &amp; Live Lineage Portal.</span>" +
+        "<span><b>Imported '" + escHtml(res.model_name || p) + "'!</b> Added to your Documentation &amp; Live Lineage Portal.</span>" +
         "<a class='btn btn-success' style='padding:6px 14px;font-size:12.5px' href='/portal/index.html'>Open Documentation Portal &rarr;</a>"
       );
     } else {
@@ -2615,7 +2615,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                     meta = WorkspaceScanner.register_local_any(state.store, str(staged_file))
                     state.invalidate_cache()
                     idx = generate_portal(state.store)
-                    state.log(f"Imported '{meta.get('name', safe_name)}' into v1.1 Portal: {idx}")
+                    state.log(f"Imported '{meta.get('name', safe_name)}' into Portal: {idx}")
                     self._json({"ok": True, "model_name": meta.get("name", staged_file.stem), "output": str(idx)})
                 except Exception as exc:
                     state.log(f"File upload import error: {exc}")
@@ -2683,7 +2683,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                     state.invalidate_cache()
                     idx = generate_portal(state.store)
                     joined = ", ".join(imported_names)
-                    state.log(f"Imported '{joined}' into v1.1 Portal: {idx}")
+                    state.log(f"Imported '{joined}' into Portal: {idx}")
                     self._json({"ok": True, "model_name": joined, "output": str(idx)})
                 except Exception as exc:
                     state.log(f"Folder upload import error: {exc}")
@@ -2915,7 +2915,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                     meta = WorkspaceScanner.register_local_any(state.store, str(p))
                     state.invalidate_cache()
                     idx = generate_portal(state.store)
-                    state.log(f"Imported '{meta.get('name', p.name)}' into v1.1 Portal: {idx}")
+                    state.log(f"Imported '{meta.get('name', p.name)}' into Portal: {idx}")
                     self._json({"ok": True, "model_name": meta.get("name", p.stem), "output": str(idx)})
                 except Exception as exc:
                     state.log(f"Local import error: {exc}")

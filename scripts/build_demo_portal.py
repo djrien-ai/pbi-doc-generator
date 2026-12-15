@@ -1,6 +1,6 @@
 """
 Builds a rich, realistic, 100% fictional multi-workspace demo catalog in `demo_catalog/`
-so users (and visual QA) can immediately explore the generated v1.1 HTML Portal:
+so users (and visual QA) can immediately explore the generated v1.2 HTML Portal:
 - Modern Interactive Star-Schema Explorer with Focused Star switching (2 Fact stars + All Tables)
 - SQLBI-style DAX formatting across all expressions + Collapsible Display Folders + Usage Filter Pills
 - Slide-Over Report X-Ray Inspector (16:9 SVG wireframes, visual field bindings, report-level DAX, broken refs)

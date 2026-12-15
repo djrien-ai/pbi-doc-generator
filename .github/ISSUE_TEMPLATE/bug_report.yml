@@ -30,4 +30,4 @@ body:
     id: env
     attributes:
       label: Version, OS & Installation Method
-      placeholder: e.g. Windows 11 - Portable ZIP v1.2.0, or Python 3.12 via pip install pbi-doc-generator
+      placeholder: e.g. Windows 11 - Portable ZIP v1.2.1, or Python 3.12 via pip install pbi-doc-generator

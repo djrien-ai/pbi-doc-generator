@@ -14,7 +14,7 @@
 ![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](docs/media/v1_2_showcase_walkthrough.gif)
 
 > [!TIP]
-> **Try `v1.2.0` in 30 Seconds**
+> **Try `v1.2.1` in 30 Seconds**
 > - **Interactive Browser Demo (Zero Install):** [**Explore the Live `v1.2` Architecture Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
 > - **Via PyPI (Windows / macOS / Linux):** `pip install pbi-doc-generator` -> run `pbi-doc-generator` *(package on [PyPI](https://pypi.org/project/pbi-doc-generator/))*
 > - **Windows Portable (No Python required):** [**Download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Extract All -> run `PBI_Doc_Generator.exe`
@@ -203,7 +203,7 @@ pbi-doc-generator mcp
 
 ## Community & Support
 
-Created and maintained by [Rien Scheerlinck](https://www.linkedin.com/in/rienscheerlinck/) (`@djrien-ai`), with thanks to community contributors `@andreasfelder` (PR #19 contributions toward #13/#14 Dataflow Gen1, thin-report parsing & single-file SharePoint export), `@jakubpokusa` (PR #10 relationship viewer), `@okiyuki99` (PR #11 Xpress9 `pbixray` support), and `@nblankes` (Issue #12 TMDL table doc-comment report).
+Created and maintained by [Rien Scheerlinck](https://www.linkedin.com/in/rienscheerlinck/) (`@djrien-ai`), with thanks to community contributors `@andreasfelder` (PR #19 contributions toward #13/#14 Dataflow Gen1, thin-report parsing & single-file SharePoint export), `@jakubpokusa` (PR #10 relationship viewer), `@okiyuki99` (PR #11 Xpress9 `pbixray` support), `@nblankes` (Issue #12 TMDL table doc-comment report), and `@ankepaelman-coder` (Issue #30 bracketed/parenthesized table-name report).
 
 If `pbi-doc-generator` saves your BI team hours of manual documentation or impact analysis, consider starring the repository, connecting on [LinkedIn](https://www.linkedin.com/in/rienscheerlinck/), or [supporting ongoing open-source development on Ko-fi](https://ko-fi.com/rienscheerlinck). For enterprise Power BI architecture reviews or custom CI/CD integrations, feel free to reach out via [LinkedIn](https://www.linkedin.com/in/rienscheerlinck/).
 

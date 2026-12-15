@@ -1,9 +1,9 @@
 ---
 name: pbi-doc-generator
-description: Agentic BI playbook for pbi-doc-generator v1.2.0: Power BI & Microsoft Fabric semantic model catalog, DAX-to-SQL end-to-end lineage, report layout X-Ray, unused-field Tabular Editor (.csx) cleanup scripts, semantic model diffing, and MCP server setup.
+description: Agentic BI playbook for pbi-doc-generator v1.2.1: Power BI & Microsoft Fabric semantic model catalog, DAX-to-SQL end-to-end lineage, report layout X-Ray, unused-field Tabular Editor (.csx) cleanup scripts, semantic model diffing, and MCP server setup.
 ---
 
-# pbi-doc-generator Agent Playbook (v1.2.0)
+# pbi-doc-generator Agent Playbook (v1.2.1)
 
 `pbi-doc-generator` turns local or Power BI / Microsoft Fabric workspaces into a queryable, read-only local catalog with an offline HTML Documentation Portal and a 14-tool Model Context Protocol (MCP) server (`pbi-doc-generator-mcp`).
 
@@ -19,7 +19,7 @@ pip install pbi-doc-generator
 ```
 
 ### Windows Portable `.zip` (No Python Required)
-Download the latest Windows Portable `.zip` from GitHub Releases, extract it anywhere, and launch `Start_Studio.cmd` (or invoke the bundled executable for `mcp` / `scan` / `diff`).
+Download the latest Windows Portable `.zip` from GitHub Releases, extract it anywhere, and double-click `PBI_Doc_Generator.exe` (or invoke `PBI_Doc_Generator.exe` for `mcp` / `scan` / `diff`).
 
 ### Build or Refresh Your Local Catalog
 ```bash

@@ -1,6 +1,13 @@
 # Roadmap
 
-## Delivered in `v1.2.0` (Latest Stable)
+## Delivered in `v1.2.1` (Latest Stable)
+
+- **Bracketed & Parenthesized Table-Name Parsing ([#30](https://github.com/djrien-ai/pbi-doc-generator/issues/30)):** Fixed false "broken field bindings" in Report X-Ray and Governance Health when Power BI tables use bracketed or parenthesized naming prefixes such as `[D] Customer` or `(F) Sales`.
+- **Cleaner Model Detail Hierarchy:** Moved model-page **Health Checks & Governance Findings** into a dedicated **Section 7** at the bottom so Section 1 remains a focused Executive Overview.
+
+---
+
+## Delivered in `v1.2.0`
 
 - **Fabric PySpark / Spark SQL Notebook & Standalone Lakehouse/Warehouse Table Lineage ([#18](https://github.com/djrien-ai/pbi-doc-generator/issues/18)):** Pure-Python AST and CTE-aware Spark SQL / Warehouse DDL parser tracing Medallion `Bronze -> Silver -> Gold` lineage across `notebook-content.py` / `.ipynb` (`spark.read.table`, `saveAsTable`, `DeltaTable.forName().merge()`, `MERGE INTO`), local Fabric Git workspace folder import, standalone Lakehouse/Warehouse Delta tables, and Auto Vertical Swimlanes for 6+ lineage layers.
 - **Advanced Report & RLS-Bypass Security Governance Rules ([#17](https://github.com/djrien-ai/pbi-doc-generator/issues/17)):** RLS-Bypass Security Radar (cross-checking RLS models against workspace `Admin`/`Member`/`Contributor` roles with anonymous redaction), hidden/locked hardcoded filter & stale bookmark detection, implicit measure & page visual overload (`>15`) flags, third-party Custom Visuals inventory, Governance category filter chips, and Report X-Ray Drawer badges.
@@ -33,6 +40,7 @@
 ## Exploring for `v1.3`
 
 - **Optional `.vpax` (VertiPaq Analyzer) Ingestion ([#27](https://github.com/djrien-ai/pbi-doc-generator/issues/27)):** Parse `DaxVpaView.json` from `.vpax` exports (DAX Studio / Bravo / Tabular Editor) to display actual table/column memory footprint (MB) and cardinality alongside unused-column audits, `.csx` cleanup scripts, and MCP tool outputs.
+- **Nested Fabric / Power BI Git Workspace Subfolders & Local Dataflows ([#31](https://github.com/djrien-ai/pbi-doc-generator/issues/31)):** Full multi-model, cross-subfolder `.Report` binding (`definition.pbir`), and local `.Dataflow` support in `pbi-doc-generator import-local`.
 - **Fabric Data Pipeline & Copy Activity Lineage:** Trace Fabric Data Factory pipeline Copy/Notebook activities into the Medallion graph alongside Notebooks and Dataflows Gen2.
 - **Historical Drift Snapshots & CI/CD Diff Gates:** Optional GitHub Action / Azure DevOps PR summary comment powered by `pbi-doc-generator diff` for automated breaking-change review before deployment.
 - **Paginated Reports (`.rdl`) & Analyze in Excel Telemetry Hints:** Surface additional downstream consumer references alongside Power BI thin reports.

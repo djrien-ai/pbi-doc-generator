@@ -17,7 +17,7 @@
 pbi-doc-generator/
 ├── SKILL.md                     # Bundled agent playbook for Copilot, Claude, Cursor & Antigravity
 ├── pbi_catalog/
-│   ├── __init__.py              # Package version (1.2.0) & public API
+│   ├── __init__.py              # Package version (1.2.1) & public API
 │   ├── __main__.py              # Module entrypoint (`python -m pbi_catalog`)
 │   ├── security.py              # Secret redaction, Dataflow storage URL stripping & anonymization
 │   ├── auth.py                  # In-memory OAuth2 PKCE (with auto-refresh), Web SSO, Azure CLI & SPN auth
@@ -49,7 +49,7 @@ pbi-doc-generator/
 ├── excel_extractor.py           # Excel Power Query & PowerPivot DataModel extractor
 ├── html_template.py             # Standalone single-file HTML renderer
 └── tests/
-    └── test_v1_suite.py         # 20-test automated verification & UI contract harness
+    └── test_v1_suite.py         # 21-test automated verification & UI contract harness
 ```
 
 ---
