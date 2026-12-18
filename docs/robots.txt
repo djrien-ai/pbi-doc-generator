@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://djrien-ai.github.io/pbi-doc-generator/sitemap.xml

@@ -1,0 +1,28 @@
+# Power BI & Microsoft Fabric Doc Generator (pbi-doc-generator)
+
+> 100% local, zero-admin, open-source (MIT) Power BI & Microsoft Fabric Architecture Portal, Report X-Ray, End-to-End Lineage Explorer, and 14-Tool Local MCP Server.
+
+`pbi-doc-generator` inspects Power BI semantic models (`TMDL`, `.pbix`, `.pbip`, `.xlsx`) and Microsoft Fabric estates completely locally and read-only, generating a rich interactive HTML documentation portal, DAX dependency graphs, cross-workspace lineage, governance audits, and a Model Context Protocol (MCP) server for Claude, Copilot, and Gemini.
+
+## Live Demo & Links
+
+- Live Interactive Portal Demo: https://djrien-ai.github.io/pbi-doc-generator/
+- GitHub Repository: https://github.com/djrien-ai/pbi-doc-generator
+- PyPI Package (`pip install pbi-doc-generator`): https://pypi.org/project/pbi-doc-generator/
+- Latest Release & Portable Windows `.zip` (No Python required): https://github.com/djrien-ai/pbi-doc-generator/releases/latest
+- Glama MCP Server Listing: https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator
+
+## Core Capabilities
+
+- **Zero-Admin Local Scanning:** Scan `.pbix`, `.pbip`, `TMDL`, Power BI Workspaces, and Excel Power Pivot models without requiring Fabric Tenant Admin privileges.
+- **16:9 Report X-Ray & Hidden Filter Audit:** Inspect exact visual layouts on a 16:9 canvas, surface hidden hardcoded report/page/visual filters, and catch workspace Contributors silently bypassing Row-Level Security (RLS).
+- **Unused Columns & 1-Click Tabular Editor `.csx` Cleanup:** Automatically detect unreferenced columns and measures across reports and export ready-to-run Tabular Editor `.csx` cleanup scripts.
+- **End-to-End Medallion Lineage (Bronze-to-Gold):** Trace data lineage from SQL databases, Power Query / Dataflows, and Microsoft Fabric Notebooks to Direct Lake semantic models, DAX measures, and exact report visuals.
+- **DEV vs. PROD Semantic Model Diff:** Compare environments to spot schema drift, changed DAX expressions, relationship modifications, and broken report bindings before deployment.
+- **14-Tool Local MCP Server (Model Context Protocol):** Query your Power BI & Fabric metadata directly from AI assistants (Claude Desktop, GitHub Copilot, Cursor, Antigravity) without uploading proprietary data to the cloud.
+- **Interactive Star Schema & Mermaid Relationship Viewer:** Visualize fact/dimension relationships, cardinality, and filter directions directly in the browser.
+
+## Licensing & Author
+
+- **License:** MIT License (100% open-source, free for personal and commercial use).
+- **Author:** Rien Scheerlinck (Bohan VOF, Belgium).
