@@ -1809,7 +1809,7 @@ def test_start_studio_cmd_batch_launcher() -> None:
 
     # Verify `python -m pbi_catalog --version` works when Scripts folder is not on PATH
     res_mod = subprocess.run([sys.executable, "-m", "pbi_catalog", "--version"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
-    assert res_mod.returncode == 0 and "1.2.1" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
+    assert res_mod.returncode == 0 and "1.2.2" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
 
     cmd_file = ROOT / "Start_Studio.cmd"
     assert cmd_file.is_file(), "Missing Start_Studio.cmd in repository root"
@@ -1900,7 +1900,7 @@ def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
             assert r_init is not None and "result" in r_init
             res = r_init["result"]
             assert res["protocolVersion"] == exp_ver, f"Got {res['protocolVersion']} for {req_ver}"
-            assert res["serverInfo"]["version"] == "1.2.1"
+            assert res["serverInfo"]["version"] == "1.2.2"
             assert "prompts" in res["capabilities"] and "tools" in res["capabilities"]
 
         # 3. tools/list: exact 14 canonical pbi_<verb>_<noun> tools, annotations, additionalProperties=False, readOnly split
@@ -3245,6 +3245,233 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_v122_redos_and_governance_precision() -> None:
+    """v1.2.2: O(n) Spark SQL ReDoS fix (GHSA-g32g-q2r2-pj48) + Issue #28 precision & security improvements."""
+    import time
+    from pbi_catalog.fabric_notebooks import parse_spark_sql_lineage
+    from pbi_catalog.mcp_tools import diff_semantic_models, render_diff_markdown
+
+    # 1. ReDoS fix (GHSA-g32g-q2r2-pj48): O(n) performance + exact semantic equivalence
+    sql_from_adv = "SELECT " + ("FROM a " * 4000)
+    t0 = time.perf_counter()
+    res_from_adv = parse_spark_sql_lineage(sql_from_adv)
+    dt_from = time.perf_counter() - t0
+    assert dt_from < 0.5, f"FROM ReDoS regression: took {dt_from:.3f}s"
+    assert [r["table"] for r in res_from_adv["reads"]] == ["a"]
+
+    sql_using_adv = "CREATE TABLE t " + ("USING x " * 4000)
+    t0 = time.perf_counter()
+    res_using_adv = parse_spark_sql_lineage(sql_using_adv)
+    dt_using = time.perf_counter() - t0
+    assert dt_using < 0.5, f"USING ReDoS regression: took {dt_using:.3f}s"
+    assert res_using_adv["reads"] == []
+
+    # Semantic equivalence on SQL edge cases: EXTRACT/TRIM/SUBSTRING FROM, DELETE FROM, CREATE TABLE USING DELTA vs MERGE USING
+    sql_edge = """
+    SELECT EXTRACT(YEAR FROM order_date), TRIM(BOTH 'x' FROM customer_name), SUBSTRING(code FROM 1 FOR 3)
+    FROM silver.orders o
+    JOIN gold.customers c ON o.cust_id = c.id;
+    DELETE   FROM staging.old_orders WHERE dt < '2025-01-01';
+    CREATE OR REPLACE TABLE gold.summary USING DELTA AS SELECT * FROM silver.orders;
+    MERGE INTO gold.summary t USING silver.delta_batch s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.v = s.v;
+    """
+    edge_res = parse_spark_sql_lineage(sql_edge)
+    read_tables = {r["table"].lower() for r in edge_res["reads"]}
+    assert "orders" in read_tables and "customers" in read_tables and "delta_batch" in read_tables
+    assert "order_date" not in read_tables and "customer_name" not in read_tables and "code" not in read_tables
+    assert "old_orders" not in read_tables and "delta" not in read_tables
+
+    # 2. Issue #28 Item 1: MCP pbi_inspect_report_layout defaults redact_literals to True
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v122_"))
+    try:
+        store = CatalogStore(tmp)
+        st = store.load()
+        tmdl_base = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/Sales.tmdl": (
+                "table Sales\n"
+                "\tmeasure 'Total Sales' = SUM(Sales[Amount])\n"
+                "\tmeasure 'Unused Measure' = COUNTROWS(Sales)\n"
+                "\tcolumn Amount\n\t\tdataType: double\n\t\tsourceColumn: Amount\n"
+                "\tcolumn UnusedCol\n\t\tdataType: string\n\t\tsourceColumn: UnusedCol\n"
+                "\tcolumn Region\n\t\tdataType: string\n\t\tsourceColumn: Region\n"
+            ),
+        }
+        rep_layout = {
+            "source_format": "pbir",
+            "report_filters": ["Sales[Region] = 'CONFIDENTIAL_CLIENT_42'"],
+            "report_filter_fields": [{"entity": "Sales", "property": "Region", "kind": "column", "literals": ["CONFIDENTIAL_CLIENT_42"]}],
+            "pages": [
+                {
+                    "name": "Overview",
+                    "filters": ["Sales[Region] = 'CONFIDENTIAL_CLIENT_42'"],
+                    "visuals": [
+                        {
+                            "type": "card",
+                            "title": "Revenue",
+                            "fields": [
+                                {"entity": "Sales", "property": "Total Sales", "kind": "measure"},
+                                {"entity": "Sales", "property": "Amount", "kind": "column"},
+                            ],
+                            "filters": [],
+                        }
+                    ],
+                }
+            ],
+        }
+        st["models"]["ds-base"] = {"id": "ds-base", "name": "SalesModel", "workspace": "PROD", "workspace_id": "ws-p", "definition_status": "ok"}
+        st["reports"]["rep-1"] = {"id": "rep-1", "name": "SalesRep", "workspace": "PROD", "workspace_id": "ws-p", "dataset_id": "ds-base", "definition_status": "ok"}
+        store.save(st)
+        store.write_tmdl_bundle("SalesModel", "ds-base", tmdl_base)
+        store.write_report_layout("rep-1", rep_layout)
+
+        from pbi_catalog.mcp_server import CatalogMcpEngine, handle_jsonrpc_message
+
+        engine = CatalogMcpEngine(store)
+        list_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 0, "method": "tools/list"})
+        layout_tool = next(t for t in list_resp["result"]["tools"] if t["name"] == "pbi_inspect_report_layout")
+        assert layout_tool["inputSchema"]["properties"]["redact_literals"]["default"] is True
+
+        # Default call (omitting redact_literals) MUST scrub literals
+        resp_default = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "pbi_inspect_report_layout", "arguments": {"report": "SalesRep"}}})
+        txt_default = resp_default["result"]["content"][0]["text"]
+        assert "CONFIDENTIAL_CLIENT_42" not in txt_default
+
+        # Explicit opt-out redact_literals=False returns literal
+        resp_unredacted = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "pbi_inspect_report_layout", "arguments": {"report": "SalesRep", "redact_literals": False}}})
+        txt_unredacted = resp_unredacted["result"]["content"][0]["text"]
+        assert "CONFIDENTIAL_CLIENT_42" in txt_unredacted
+
+        # 3. Issue #28 Item 2: Non-prod endpoint split (acc/test -> warn, dev/uat -> bad)
+        tmdl_acc_prod = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/GL.tmdl": (
+                "table GL\n"
+                "\tcolumn ID\n\t\tdataType: int64\n\t\tsourceColumn: ID\n"
+                "\tpartition GL = m\n"
+                "\t\tmode: import\n"
+                "\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = Sql.Database(\"sql-acc-01.contoso.com\", \"fin_db\")\n"
+                "\t\t\tin Source\n"
+            ),
+        }
+        a_acc = analyze_model({"id": "ds-acc", "name": "FinanceGL", "workspace": "PROD"}, tmdl_acc_prod)
+        non_prod_bad = [f for f in a_acc["findings"] if "non-production" in f["title"].lower() and f["severity"] == "bad"]
+        non_prod_warn = [f for f in a_acc["findings"] if "non-production" in f["title"].lower() and f["severity"] == "warn"]
+        assert not non_prod_bad, f"acc/test should not be Critical bad: {non_prod_bad}"
+        assert len(non_prod_warn) == 1
+
+        tmdl_dev = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/GL.tmdl": (
+                "table GL\n"
+                "\tcolumn ID\n\t\tdataType: int64\n\t\tsourceColumn: ID\n"
+                "\tpartition GL = m\n"
+                "\t\tmode: import\n"
+                "\t\tsource =\n"
+                "\t\t\tlet\n"
+                "\t\t\t\tSource = Sql.Database(\"sql-dev-01.contoso.com\", \"fin_db\")\n"
+                "\t\t\tin Source\n"
+            ),
+        }
+        a_dev = analyze_model({"id": "ds-dev", "name": "DevGL", "workspace": "PROD"}, tmdl_dev)
+        assert any("non-production" in f["title"].lower() and f["severity"] == "bad" for f in a_dev["findings"])
+
+        # 4. Issue #28 Item 3: RLS bypass split by principalType + App distribution context
+        tmdl_rls = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/roles/R1.tmdl": "role R1\n\tmodelPermission: read\n\ttablePermission Sales = [Region] == \"EU\"\n",
+            "definition/tables/Sales.tmdl": "table Sales\n\tcolumn Region\n\t\tdataType: string\n\t\tsourceColumn: Region\n",
+        }
+        a_spn_only = analyze_model(
+            {
+                "id": "ds-spn",
+                "name": "SPN Model",
+                "workspace": "PROD",
+                "workspace_users": [
+                    {"displayName": "CI-Deploy-SPN", "principalType": "App", "groupUserAccessRight": "Admin"},
+                    {"displayName": "Viewer User", "principalType": "User", "groupUserAccessRight": "Viewer"},
+                ],
+            },
+            tmdl_rls,
+            reports=[{"id": "r-app", "name": "AppRep", "app_id": "app-123"}],
+        )
+        rls_spn = [f for f in a_spn_only["findings"] if f["category"] == "rls_bypass"]
+        assert len(rls_spn) == 1 and rls_spn[0]["severity"] == "warn"
+        assert "Service Principal/App" in rls_spn[0]["title"]
+        assert "App distribution detected" in rls_spn[0]["detail"]
+        assert a_spn_only["stats"]["rls_bypass_breakdown"]["service_principals"] == 1
+        assert a_spn_only["stats"]["rls_bypass_breakdown"]["users"] == 0
+
+        # 5. Issue #28 Item 4: Model Diff silent DAX changes vs unused removals
+        tmdl_target = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/Sales.tmdl": (
+                "table Sales\n"
+                "\tmeasure 'Total Sales' = SUM(Sales[Amount]) * 1.1\n"
+                "\tcolumn Amount\n\t\tdataType: double\n\t\tsourceColumn: Amount\n"
+                "\tcolumn Region\n\t\tdataType: string\n\t\tsourceColumn: Region\n"
+            ),
+        }
+        base_a = analyze_model(
+            {"id": "ds-base", "name": "SalesModel", "workspace": "PROD"},
+            tmdl_base,
+            reports=[{"id": "rep-1", "name": "SalesRep", "workspace": "PROD", "layout": rep_layout}],
+        )
+        target_a = analyze_model({"id": "ds-tgt", "name": "SalesModel", "workspace": "DEV"}, tmdl_target)
+        diff = diff_semantic_models(base_a, target_a)
+        assert diff["summary"]["silent_logic_changes"] == 1
+        bcs = diff["breaking_changes"]
+        logic_bc = [b for b in bcs if b["category"] == "measure_logic_changed"]
+        assert len(logic_bc) == 1 and logic_bc[0]["severity"] == "high" and "SalesRep" in logic_bc[0]["detail"]
+        unused_col_bc = [b for b in bcs if b["category"] == "column_removed" and b["object"] == "Sales[UnusedCol]"]
+        assert len(unused_col_bc) == 1 and unused_col_bc[0]["severity"] == "low" and unused_col_bc[0].get("unused") is True
+        unused_meas_bc = [b for b in bcs if b["category"] == "measure_removed" and b["object"] == "Sales[Unused Measure]"]
+        assert len(unused_meas_bc) == 1 and unused_meas_bc[0]["severity"] == "low" and unused_meas_bc[0].get("unused") is True
+        md = render_diff_markdown(diff)
+        assert "Silent DAX Logic Changes: 1" in md
+
+        # 6. Issue #28 Item 5: Bidirectional relationship trap prioritization (M2M / ambiguous cycle vs benign bridge)
+        tmdl_bi_trap = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/FactA.tmdl": "table FactA\n\tcolumn K\n\t\tdataType: int64\n\t\tsourceColumn: K\n",
+            "definition/tables/FactB.tmdl": "table FactB\n\tcolumn K\n\t\tdataType: int64\n\t\tsourceColumn: K\n",
+            "definition/relationships.tmdl": (
+                "relationship r1\n"
+                "\tfromColumn: FactA.K\n"
+                "\ttoColumn: FactB.K\n"
+                "\tfromCardinality: many\n"
+                "\ttoCardinality: many\n"
+                "\tcrossFilteringBehavior: bothDirections\n"
+            ),
+        }
+        a_trap = analyze_model({"id": "ds-trap", "name": "TrapModel", "workspace": "PROD"}, tmdl_bi_trap)
+        bi_trap_f = [f for f in a_trap["findings"] if "bidirectional" in f["title"].lower()]
+        assert len(bi_trap_f) == 1 and bi_trap_f[0]["severity"] == "bad" and "many-to-many" in bi_trap_f[0]["detail"]
+        assert a_trap["stats"]["high_risk_bidirectional_relationships"] == 1
+
+        tmdl_bi_benign = {
+            "definition/model.tmdl": "model Model\n",
+            "definition/tables/FactSales.tmdl": "table FactSales\n\tcolumn CustKey\n\t\tdataType: int64\n\t\tsourceColumn: CustKey\n",
+            "definition/tables/BridgeCust.tmdl": "table BridgeCust\n\tcolumn CustKey\n\t\tdataType: int64\n\t\tsourceColumn: CustKey\n",
+            "definition/relationships.tmdl": (
+                "relationship r1\n"
+                "\tfromColumn: FactSales.CustKey\n"
+                "\ttoColumn: BridgeCust.CustKey\n"
+                "\tfromCardinality: many\n"
+                "\ttoCardinality: one\n"
+                "\tcrossFilteringBehavior: bothDirections\n"
+            ),
+        }
+        a_benign = analyze_model({"id": "ds-benign", "name": "BenignModel", "workspace": "PROD"}, tmdl_bi_benign)
+        bi_benign_f = [f for f in a_benign["findings"] if "bidirectional" in f["title"].lower()]
+        assert len(bi_benign_f) == 1 and bi_benign_f[0]["severity"] == "warn" and "single-path" in bi_benign_f[0]["title"].lower()
+        assert a_benign["stats"]["high_risk_bidirectional_relationships"] == 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -3267,4 +3494,5 @@ if __name__ == "__main__":
     test_v12_fabric_notebooks_ast_and_medallion_lineage()
     test_v12_ui_contracts_and_zero_regression()
     test_issue_30_bracket_and_paren_table_names()
-    print("ALL 21 V1.2 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v122_redos_and_governance_precision()
+    print("ALL 22 V1.2 TEST SUITES PASSED SUCCESSFULLY!")

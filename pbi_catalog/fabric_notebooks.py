@@ -12,6 +12,7 @@ Extracts table-level read/write lineage from:
 from __future__ import annotations
 
 import ast
+import bisect
 import hashlib
 import json
 import re
@@ -61,12 +62,14 @@ _CREATE_PROC_RE = re.compile(
 _FROM_JOIN_USING_RE = re.compile(
     rf"(?is)\b(FROM|JOIN|USING)\s+(?!\()({_SQL_OBJ_RE})"
 )
-_FUNC_FROM_GUARD_RE = re.compile(
-    r"(?is)\b(?:EXTRACT|TRIM|SUBSTRING|OVERLAY|POSITION)\s*\([^()]*$"
+_FUNC_NAME_END_RE = re.compile(
+    r"(?is)\b(?:EXTRACT|TRIM|SUBSTRING|OVERLAY|POSITION)$"
 )
-_CREATE_USING_GUARD_RE = re.compile(
-    r"(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:GLOBAL\s+)?(?:TEMP|TEMPORARY)\s+)?TABLE\b[^;]*$"
+_DELETE_END_RE = re.compile(r"(?is)\bDELETE$")
+_CREATE_TABLE_HEAD_RE = re.compile(
+    r"(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:GLOBAL\s+)?(?:TEMP|TEMPORARY)\s+)?TABLE\b"
 )
+_MERGE_KW_RE = re.compile(r"(?is)\bMERGE\b")
 
 _ABFSS_LAKEHOUSE_RE = re.compile(
     r"(?i)(?:abfss?|wasbs?|https?)://[^/]+/(?:[^/]+/)*?([^/]+?)\.(?:Lakehouse|Warehouse)/(Tables|Files)/(.+?)(?:[?#].*)?$"
@@ -321,20 +324,49 @@ def parse_spark_sql_lineage(sql: str, default_lakehouse: str = "") -> dict[str, 
             if ref["table"] and ref["table"].lower() not in _SQL_KEYWORDS:
                 writes.append(ref)
 
-        # Reads (FROM / JOIN / USING)
+        # Reads (FROM / JOIN / USING) - single-pass O(n) guards without prefix slicing
+        create_ends = [cm.end() for cm in _CREATE_TABLE_HEAD_RE.finditer(stmt)]
+        merge_m = _MERGE_KW_RE.search(stmt)
+        first_merge_end = merge_m.end() if merge_m else len(stmt) + 1
+        semi_positions = [idx for idx, ch in enumerate(stmt) if ch == ";"]
+
+        cursor = 0
+        last_lp = -1
+        last_rp = -1
+        last_non_ws = -1
+        lp_word_end = -1
+
         for m in _FROM_JOIN_USING_RE.finditer(stmt):
             kw = m.group(1).upper()
             obj = m.group(2).strip()
-            prefix = stmt[: m.start()]
+            pos = m.start()
 
-            if kw == "FROM" and _FUNC_FROM_GUARD_RE.search(prefix):
-                continue
-            if kw == "FROM" and re.search(r"(?is)\bDELETE\s+$", prefix):
-                continue
-            if kw == "USING":
+            while cursor < pos:
+                ch = stmt[cursor]
+                if ch == "(":
+                    last_lp = cursor
+                    lp_word_end = last_non_ws
+                elif ch == ")":
+                    last_rp = cursor
+                if not ch.isspace():
+                    last_non_ws = cursor
+                cursor += 1
+
+            if kw == "FROM":
+                if last_lp > last_rp and lp_word_end >= 0:
+                    if _FUNC_NAME_END_RE.search(stmt[max(0, lp_word_end - 16) : lp_word_end + 1]):
+                        continue
+                if pos > 0 and stmt[pos - 1].isspace() and last_non_ws >= 0:
+                    if _DELETE_END_RE.search(stmt[max(0, last_non_ws - 12) : last_non_ws + 1]):
+                        continue
+            elif kw == "USING":
                 # In CREATE TABLE foo USING DELTA ..., USING specifies storage format, not a source table.
-                if _CREATE_USING_GUARD_RE.search(prefix) and not re.search(r"(?is)\bMERGE\b", prefix):
-                    continue
+                if first_merge_end > pos and create_ends:
+                    si = bisect.bisect_left(semi_positions, pos)
+                    last_semi = semi_positions[si - 1] if si > 0 else -1
+                    ci = bisect.bisect_right(create_ends, pos)
+                    if ci > 0 and create_ends[ci - 1] > last_semi:
+                        continue
                 if obj.lower() in _SQL_KEYWORDS:
                     continue
 

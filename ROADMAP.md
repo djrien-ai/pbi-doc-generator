@@ -1,6 +1,13 @@
 # Roadmap
 
-## Delivered in `v1.2.1` (Latest Stable)
+## Delivered in `v1.2.2` (Latest Stable)
+
+- **Spark SQL Parser ReDoS Hardening (`GHSA-g32g-q2r2-pj48`):** Replaced repeated prefix slicing in `parse_spark_sql_lineage()` with a single-pass `O(n)` cursor and precomputed statement offsets.
+- **Governance Precision, Diff Risk Signals & MCP Redaction Default ([#28](https://github.com/djrien-ai/pbi-doc-generator/issues/28)):** Defaulted MCP `pbi_inspect_report_layout` `redact_literals` to `true`, split `acc`/`test` non-prod endpoint warnings from Critical signals, broke down RLS-bypass findings by `principalType` + App context, added silent DAX logic-change detection & usage-weighted removals in `diff`, and prioritized high-risk bidirectional relationship traps (`many-to-many`, ambiguous cycles, `fact-to-fact`).
+
+---
+
+## Delivered in `v1.2.1`
 
 - **Bracketed & Parenthesized Table-Name Parsing ([#30](https://github.com/djrien-ai/pbi-doc-generator/issues/30)):** Fixed false "broken field bindings" in Report X-Ray and Governance Health when Power BI tables use bracketed or parenthesized naming prefixes such as `[D] Customer` or `(F) Sales`.
 - **Cleaner Model Detail Hierarchy:** Moved model-page **Health Checks & Governance Findings** into a dedicated **Section 7** at the bottom so Section 1 remains a focused Executive Overview.

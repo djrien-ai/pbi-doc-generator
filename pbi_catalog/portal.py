@@ -3327,10 +3327,12 @@ def _compute_measure_depths(lineage: dict) -> dict[str, int]:
 
 def _finding_detail_for_portal(finding: dict, anonymous: bool = False) -> str:
     """Return finding detail with principal names redacted on rls_bypass findings when anonymous=True."""
-    detail = str(finding.get("detail") or "")
     if anonymous and finding.get("category") == "rls_bypass":
-        detail = re.sub(r"\([^)]+\)", "(<redacted in anonymous export>)", detail, count=1)
-    return detail
+        if finding.get("detail_anonymous"):
+            return str(finding["detail_anonymous"])
+        detail = str(finding.get("detail") or "")
+        return re.sub(r"\([^)]+\)", "(<redacted in anonymous export>)", detail, count=1)
+    return str(finding.get("detail") or "")
 
 
 def _build_model_lineage_json(analysis: dict, e2e_graph: dict | None = None) -> dict:

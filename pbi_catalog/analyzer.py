@@ -13,6 +13,8 @@ from pathlib import Path
 from .security import mask_secrets
 
 AUTO_DATE_RE = re.compile(r"^'?(LocalDateTable|DateTableTemplate)_[0-9a-fA-F-]{36}'?$")
+NON_PROD_STRONG_RE = re.compile(r"(?i)(?:^|[-_./\s])(dev|tst|uat|qa|sandbox|staging)(?:$|[-_./\s0-9])")
+NON_PROD_AMBIGUOUS_RE = re.compile(r"(?i)(?:^|[-_./\s])(acc|test)(?:$|[-_./\s0-9])")
 NON_PROD_ENV_RE = re.compile(r"(?i)(?:^|[-_./\s])(dev|tst|test|uat|acc|qa|sandbox|staging)(?:$|[-_./\s0-9])")
 
 SOURCE_PATTERNS: list[tuple[str, str]] = [
@@ -835,7 +837,8 @@ def analyze_full_model(
     dq_count = 0
     local_drive_tables = []
     manual_tables = []
-    non_prod_targets: set[str] = set()
+    non_prod_strong_targets: set[str] = set()
+    non_prod_ambiguous_targets: set[str] = set()
     table_df_links: list[dict] = []
 
     code_by_table = {
@@ -871,8 +874,11 @@ def analyze_full_model(
                     det = f"{s['type']}: {s['detail']}" if s["detail"] else s["type"]
                     if det not in t_details:
                         t_details.append(det)
-                    if s["detail"] and NON_PROD_ENV_RE.search(s["detail"]):
-                        non_prod_targets.add(s["detail"])
+                    if s["detail"]:
+                        if NON_PROD_STRONG_RE.search(s["detail"]):
+                            non_prod_strong_targets.add(s["detail"])
+                        elif NON_PROD_AMBIGUOUS_RE.search(s["detail"]):
+                            non_prod_ambiguous_targets.add(s["detail"])
                     if re.search(r"^[A-Za-z]:\\|^\\\\", s["detail"] or ""):
                         local_drive_tables.append(tbl["name"])
                     ep_key = (s["type"], s["detail"], ", ".join(minfo["objects"]))
@@ -1006,13 +1012,25 @@ def analyze_full_model(
             }
         )
 
-    if non_prod_targets:
+    if non_prod_strong_targets:
         findings.append(
             {
                 "severity": "bad",
                 "category": "architecture",
                 "title": "Connected to non-production source endpoint",
-                "detail": f"Detected non-prod identifier in: {', '.join(sorted(non_prod_targets))}.",
+                "detail": f"Detected non-prod identifier in: {', '.join(sorted(non_prod_strong_targets))}.",
+            }
+        )
+    if non_prod_ambiguous_targets:
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "architecture",
+                "title": "Possible non-production source endpoint (confirm)",
+                "detail": (
+                    f"Matched name token ('acc'/'test') in: {', '.join(sorted(non_prod_ambiguous_targets))}. "
+                    "Verify whether this is a non-production environment or a legitimate production domain name (e.g. accounting, stress_test)."
+                ),
             }
         )
     if local_drive_tables:
@@ -1062,15 +1080,108 @@ def analyze_full_model(
             }
         )
     bi_rels = [r for r in parsed["relationships"] if r["bidirectional"]]
+    high_risk_bi_rels: list[tuple[dict, list[str]]] = []
+    benign_bi_rels: list[dict] = []
     if bi_rels:
-        findings.append(
-            {
-                "severity": "warn",
-                "category": "architecture",
-                "title": f"{len(bi_rels)} bidirectional relationship(s)",
-                "detail": "Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.",
-            }
-        )
+        active_rels = [r for r in parsed["relationships"] if r.get("active", True)]
+        # Build active undirected graph for cycle / multiple-active-path ambiguity detection
+        pair_counts: dict[tuple[str, str], int] = collections.Counter()
+        adj: dict[str, list[tuple[str, int]]] = collections.defaultdict(list)
+        many_side_counts: dict[str, int] = collections.Counter()
+        for idx_r, r in enumerate(active_rels):
+            u = (r.get("from_table") or "").lower()
+            v = (r.get("to_table") or "").lower()
+            if u and v:
+                pair_counts[(min(u, v), max(u, v))] += 1
+                adj[u].append((v, idx_r))
+                adj[v].append((u, idx_r))
+                card = (r.get("cardinality") or "").lower()
+                if card == "many-to-one":
+                    many_side_counts[u] += 1
+                elif card == "one-to-many":
+                    many_side_counts[v] += 1
+                elif card == "many-to-many":
+                    many_side_counts[u] += 1
+                    many_side_counts[v] += 1
+
+        def _has_alt_active_path(start: str, target: str, skip_idx: int) -> bool:
+            if not start or not target or start == target:
+                return False
+            visited = {start}
+            q = collections.deque([start])
+            while q:
+                cur = q.popleft()
+                for nxt, e_idx in adj.get(cur, ()):
+                    if e_idx == skip_idx:
+                        continue
+                    if nxt == target:
+                        return True
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        q.append(nxt)
+            return False
+
+        rel_idx_map = {id(r): idx_r for idx_r, r in enumerate(active_rels)}
+        for r in bi_rels:
+            reasons: list[str] = []
+            u = (r.get("from_table") or "").lower()
+            v = (r.get("to_table") or "").lower()
+            card = (r.get("cardinality") or "").lower()
+            if card == "many-to-many":
+                reasons.append("many-to-many")
+            if r.get("active", True) and u and v:
+                e_idx = rel_idx_map.get(id(r), -1)
+                if pair_counts[(min(u, v), max(u, v))] > 1 or (e_idx >= 0 and _has_alt_active_path(u, v, e_idx)):
+                    reasons.append("ambiguous multi-path")
+            # Fact-to-fact: both endpoints act as many-side tables in other active relationships
+            u_other_many = many_side_counts[u] - (1 if card in {"many-to-one", "many-to-many"} else 0)
+            v_other_many = many_side_counts[v] - (1 if card in {"one-to-many", "many-to-many"} else 0)
+            if u_other_many > 0 and v_other_many > 0:
+                reasons.append("fact-to-fact")
+
+            if reasons:
+                high_risk_bi_rels.append((r, reasons))
+            else:
+                benign_bi_rels.append(r)
+
+        if high_risk_bi_rels:
+            has_critical_trap = any(
+                "many-to-many" in reasons or "ambiguous multi-path" in reasons
+                for _, reasons in high_risk_bi_rels
+            )
+            sample_traps = ", ".join(
+                f"{r['from_table']} <-> {r['to_table']} ({', '.join(reasons)})"
+                for r, reasons in high_risk_bi_rels[:4]
+            )
+            extra_traps = f" and {len(high_risk_bi_rels) - 4} more" if len(high_risk_bi_rels) > 4 else ""
+            benign_note = (
+                f" ({len(benign_bi_rels)} additional single-path bridge bidirectional relationship(s) appear lower risk.)"
+                if benign_bi_rels
+                else ""
+            )
+            findings.append(
+                {
+                    "severity": "bad" if has_critical_trap else "warn",
+                    "category": "architecture",
+                    "title": f"{len(high_risk_bi_rels)} high-risk bidirectional relationship(s)",
+                    "detail": (
+                        f"High-signal bidirectional graph trap(s) detected: {sample_traps}{extra_traps}. "
+                        f"Ambiguous filter paths, many-to-many cross-filters, and direct fact-to-fact joins can cause unpredictable DAX results and slow queries.{benign_note}"
+                    ),
+                }
+            )
+        else:
+            findings.append(
+                {
+                    "severity": "warn",
+                    "category": "architecture",
+                    "title": f"{len(benign_bi_rels)} single-path bidirectional relationship(s) (verify bridge pattern)",
+                    "detail": (
+                        "No ambiguous multi-path, many-to-many, or direct fact-to-fact bidirectional traps were detected. "
+                        "Single-path bridge patterns are often benign, but confirm CROSSFILTER() in DAX cannot replace static bidirectional filtering."
+                    ),
+                }
+            )
     if len(auto_dates) >= 1:
         findings.append(
             {
@@ -1093,6 +1204,7 @@ def analyze_full_model(
 
     workspace_users = model_meta.get("workspace_users") or []
     rls_bypass_principals: list[dict] = []
+    rls_bypass_breakdown = {"users": 0, "groups": 0, "service_principals": 0, "other": 0}
     if parsed["roles"] and workspace_users:
         for wu in workspace_users:
             if not isinstance(wu, dict):
@@ -1104,6 +1216,15 @@ def analyze_full_model(
                 ident = str(wu.get("identifier") or wu.get("graphId") or "").strip()
                 ptype = str(wu.get("principalType") or wu.get("principal_type") or "").strip()
                 label = disp_nm or email_addr or ident or "Principal"
+                ptype_low = ptype.lower()
+                if ptype_low == "user":
+                    rls_bypass_breakdown["users"] += 1
+                elif ptype_low in {"group", "securitygroup"}:
+                    rls_bypass_breakdown["groups"] += 1
+                elif ptype_low in {"app", "serviceprincipal", "service_principal", "spn"}:
+                    rls_bypass_breakdown["service_principals"] += 1
+                else:
+                    rls_bypass_breakdown["other"] += 1
                 rls_bypass_principals.append(
                     {
                         "displayName": label,
@@ -1114,16 +1235,62 @@ def analyze_full_model(
                     }
                 )
         if rls_bypass_principals:
-            sample_txt = ", ".join(f"{p['displayName']} ({p['role']})" for p in rls_bypass_principals[:5])
+            bd_parts: list[str] = []
+            if rls_bypass_breakdown["users"]:
+                bd_parts.append(f"{rls_bypass_breakdown['users']} User(s)")
+            if rls_bypass_breakdown["groups"]:
+                bd_parts.append(f"{rls_bypass_breakdown['groups']} Group(s)")
+            if rls_bypass_breakdown["service_principals"]:
+                bd_parts.append(f"{rls_bypass_breakdown['service_principals']} Service Principal/App(s)")
+            if rls_bypass_breakdown["other"]:
+                bd_parts.append(f"{rls_bypass_breakdown['other']} Principal(s)")
+            bd_summary = ", ".join(bd_parts)
+
+            has_human_or_group = (
+                rls_bypass_breakdown["users"]
+                + rls_bypass_breakdown["groups"]
+                + rls_bypass_breakdown["other"]
+            ) > 0
+            rls_sev = "bad" if has_human_or_group else "warn"
+
+            app_reports = [
+                r for r in (reports or [])
+                if isinstance(r, dict) and (r.get("app_id") or r.get("appId") or r.get("is_from_app") or r.get("isFromApp"))
+            ]
+            has_app_dist = bool(model_meta.get("has_app") or model_meta.get("app_id") or app_reports)
+            app_note = (
+                f" App distribution detected ({len(app_reports) or 'workspace'} App report(s)): confirm business consumers access exclusively via the Power BI App rather than direct workspace roles."
+                if has_app_dist
+                else " Move report consumers to the Viewer role or distribute via a Power BI App."
+            )
+
+            sample_txt = ", ".join(
+                f"{p['displayName']} ({p['role']}{', ' + p['principalType'] if p['principalType'] else ''})"
+                for p in rls_bypass_principals[:5]
+            )
             extra_txt = f" and {len(rls_bypass_principals) - 5} more" if len(rls_bypass_principals) > 5 else ""
+            if has_human_or_group:
+                rls_title = (
+                    f"RLS bypass risk: {bd_summary} in Admin/Member/Contributor "
+                    f"bypass {len(parsed['roles'])} RLS role(s)"
+                )
+            else:
+                rls_title = (
+                    f"RLS bypass (Service Principals only): {bd_summary} in Admin/Member/Contributor "
+                    f"bypass {len(parsed['roles'])} RLS role(s)"
+                )
             findings.append(
                 {
-                    "severity": "bad",
+                    "severity": rls_sev,
                     "category": "rls_bypass",
-                    "title": f"RLS bypass risk: {len(rls_bypass_principals)} workspace Admin/Member/Contributor principal(s) bypass {len(parsed['roles'])} RLS role(s)",
+                    "title": rls_title,
                     "detail": (
                         f"Workspace roles Admin, Member, and Contributor silently bypass Power BI Row-Level Security "
-                        f"({sample_txt}{extra_txt}). Move report consumers to the Viewer role or distribute via a Power BI App."
+                        f"[{bd_summary}]: {sample_txt}{extra_txt}.{app_note}"
+                    ),
+                    "detail_anonymous": (
+                        f"Workspace roles Admin, Member, and Contributor silently bypass Power BI Row-Level Security "
+                        f"[{bd_summary}] (<redacted in anonymous export>).{app_note}"
                     ),
                 }
             )
@@ -2123,6 +2290,7 @@ def analyze_full_model(
             "report_measures": total_report_measures,
             "broken_report_refs": total_broken_refs,
             "rls_bypass_count": len(rls_bypass_principals),
+            "rls_bypass_breakdown": rls_bypass_breakdown,
             "hidden_hardcoded_filters": total_hidden_hardcoded_filters,
             "stale_bookmarks": total_stale_bookmarks,
             "implicit_measures": total_implicit_measures,
@@ -2131,6 +2299,7 @@ def analyze_full_model(
             "calc_columns": calc_cols_total,
             "relationships": len(parsed["relationships"]),
             "bidirectional_relationships": len(bi_rels),
+            "high_risk_bidirectional_relationships": len(high_risk_bi_rels),
             "rls_roles": len(parsed["roles"]),
             "pq_steps": total_pq_steps,
             "merges": total_merges,

@@ -335,8 +335,8 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 },
                 "redact_literals": {
                     "type": "boolean",
-                    "default": False,
-                    "description": "Scrub filter literals, slicer selections, and free-text boxes (default: false).",
+                    "default": True,
+                    "description": "Scrub filter literals, slicer selections, and free-text boxes before returning to the LLM (default: true; pass false explicitly only when literal filter values are needed).",
                 },
                 "limit": {
                     "type": "integer",
@@ -1164,7 +1164,7 @@ class CatalogMcpEngine:
         if name == "pbi_inspect_report_layout":
             rep_q = (args.get("report") or "").strip().lower()
             include_vis = bool(args.get("include_visuals", True))
-            redact_lit = bool(args.get("redact_literals", False))
+            redact_lit = bool(args.get("redact_literals", True))
             limit = _clamp_limit(args.get("limit"), default=30, maximum=100)
             analyses = self._load_analyses(state)
             graph = build_e2e_graph(self.store, analyses)

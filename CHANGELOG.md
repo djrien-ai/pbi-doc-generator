@@ -3,6 +3,19 @@
 All notable changes to `pbi-doc-generator` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-28
+
+### Security
+- **Fixed Quadratic-Time ReDoS in Spark SQL Lineage Parser (`GHSA-g32g-q2r2-pj48`):** Replaced repeated `stmt[:m.start()]` prefix slicing and full-prefix regex rescans inside `parse_spark_sql_lineage()` (`pbi_catalog/fabric_notebooks.py`) with a single-pass `O(n)` forward cursor and precomputed `CREATE TABLE`, `MERGE`, and `;` offsets, eliminating CPU/GIL stalls on adversarial or very large SQL cells while preserving 100% identical lineage output. Reported by `@q7256` and `@zengjiahao-1322`.
+- **Safe Default Literal Redaction on MCP `pbi_inspect_report_layout` (#28):** Changed `redact_literals` to default to `true` in `pbi_catalog/mcp_server.py` so filter values, slicer selections, and free-text boxes are scrubbed before reaching LLMs unless callers explicitly opt in with `redact_literals=false`.
+
+### Improved
+- **Governance Audit Precision & Model Diff Risk Signals (#28):**
+  - **Non-Production Endpoint Signal Split:** Kept strong non-prod identifiers (`dev`, `tst`, `uat`, `qa`, `sandbox`, `staging`) at Critical (`bad`) severity, while downgrading ambiguous domain tokens (`acc`, `test`) to Warning (`warn`) to avoid false positives on production schemas like `accounting` or `stress_test`.
+  - **RLS-Bypass Breakdown by Principal Type & App Context:** Split `rls_bypass` findings across Users, Groups, and Service Principals/Apps (calibrating Service-Principal-only findings to `warn`, preserving leak-proof anonymous redaction via `detail_anonymous`, and surfacing Power BI App distribution context when available).
+  - **Model Diff Silent Logic Risk & Usage-Weighted Removals:** Added dedicated `measure_logic_changed` risk findings when a measure's DAX expression changes under the same name (`high` when report-bound, `medium` otherwise) and weighted removed columns/measures by scanned report/model usage so unused removals do not drown out real breaking changes.
+  - **Sharpened Bidirectional Relationship Diagnostics:** Prioritized high-signal graph traps (`many-to-many`, ambiguous multi-path cycles, and direct `fact-to-fact` joins) over benign single-path bridge patterns.
+
 ## [1.2.1] - 2026-12-14
 
 ### Fixed

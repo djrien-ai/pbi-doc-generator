@@ -1096,16 +1096,73 @@ def diff_semantic_models(
         if changes:
             roles_modified.append({"name": tr["name"], "changes": changes})
 
-    # Classify Breaking Changes
-    breaking_changes: list[dict[str, str]] = []
+    # Classify Breaking Changes & Silent Logic Risks (weighted by actual report/model usage)
+    has_base_layouts = bool(base_analysis.get("has_parsed_layouts"))
+    base_lineage = base_analysis.get("lineage") or {}
+    base_lineage_low = {k.lower(): v for k, v in base_lineage.items()}
+
+    def _col_usage_info(tbl_name: str, col_name: str) -> tuple[bool, bool, list[str]]:
+        """Return (usage_known, is_used, report_names) for a base model column."""
+        tbl_obj = b_tables.get(tbl_name.lower()) or {}
+        for col_obj in tbl_obj.get("columns") or []:
+            if (col_obj.get("name") or "").lower() == col_name.lower():
+                u = col_obj.get("usage")
+                if isinstance(u, dict) and u.get("status") in {"used", "unused"}:
+                    return True, bool(u.get("is_referenced")), list(u.get("reports") or [])
+                if isinstance(u, dict) and u.get("model_used"):
+                    return True, True, list(u.get("reports") or [])
+                break
+        return False, True, []
+
+    def _measure_usage_info(tbl_name: str, meas_name: str) -> tuple[bool, bool, list[str]]:
+        """Return (usage_known, is_used, report_names) for a base model measure."""
+        m_key = f"{tbl_name}[{meas_name}]".lower()
+        info = base_lineage_low.get(m_key)
+        if not isinstance(info, dict):
+            return False, True, []
+        rep_refs = info.get("used_in_reports") or []
+        rep_names: list[str] = []
+        for rr in rep_refs:
+            if isinstance(rr, dict):
+                rn = str(rr.get("report_name") or rr.get("report") or rr.get("name") or "").strip()
+                if rn and rn not in rep_names:
+                    rep_names.append(rn)
+            elif isinstance(rr, str) and rr.strip() and rr.strip() not in rep_names:
+                rep_names.append(rr.strip())
+        if has_base_layouts and "is_used_any" in info:
+            return True, bool(info.get("is_used_any")), rep_names
+        if rep_names or info.get("downstream_measures"):
+            return True, True, rep_names
+        return False, True, rep_names
+
+    breaking_changes: list[dict[str, Any]] = []
+    silent_logic_changes = 0
     for t in tables_removed:
         breaking_changes.append(
             {"severity": "high", "category": "table_removed", "object": t["name"], "detail": f"Table '{t['name']}' was removed."}
         )
     for c in cols_removed:
-        breaking_changes.append(
-            {"severity": "high", "category": "column_removed", "object": c["ref"], "detail": f"Column '{c['ref']}' was removed."}
-        )
+        known, is_used, rep_names = _col_usage_info(c["table"], c["name"])
+        if known and not is_used:
+            breaking_changes.append(
+                {
+                    "severity": "low",
+                    "category": "column_removed",
+                    "object": c["ref"],
+                    "unused": True,
+                    "detail": f"Unused column '{c['ref']}' was removed (0 scanned report/model references).",
+                }
+            )
+        else:
+            rep_note = f" (bound in {len(rep_names)} report(s): {', '.join(rep_names[:3])})" if rep_names else ""
+            breaking_changes.append(
+                {
+                    "severity": "high",
+                    "category": "column_removed",
+                    "object": c["ref"],
+                    "detail": f"Column '{c['ref']}' was removed{rep_note}.",
+                }
+            )
     for c in cols_modified:
         if "type" in c["changes"]:
             ch = c["changes"]["type"]
@@ -1118,9 +1175,52 @@ def diff_semantic_models(
                 }
             )
     for m in measures_removed:
-        breaking_changes.append(
-            {"severity": "high", "category": "measure_removed", "object": m["ref"], "detail": f"Measure '{m['ref']}' was removed."}
-        )
+        known, is_used, rep_names = _measure_usage_info(m["table"], m["name"])
+        if known and not is_used:
+            breaking_changes.append(
+                {
+                    "severity": "low",
+                    "category": "measure_removed",
+                    "object": m["ref"],
+                    "unused": True,
+                    "detail": f"Unused measure '{m['ref']}' was removed (0 scanned report/model references).",
+                }
+            )
+        else:
+            rep_note = f" (bound in {len(rep_names)} report(s): {', '.join(rep_names[:3])})" if rep_names else ""
+            breaking_changes.append(
+                {
+                    "severity": "high",
+                    "category": "measure_removed",
+                    "object": m["ref"],
+                    "detail": f"Measure '{m['ref']}' was removed{rep_note}.",
+                }
+            )
+    for m in measures_modified:
+        if "expr" in m.get("changes", {}):
+            silent_logic_changes += 1
+            _, _, rep_names = _measure_usage_info(m["table"], m["name"])
+            if rep_names:
+                breaking_changes.append(
+                    {
+                        "severity": "high",
+                        "category": "measure_logic_changed",
+                        "object": m["ref"],
+                        "detail": (
+                            f"Silent metric change: DAX expression of report-bound measure '{m['ref']}' changed "
+                            f"(used in {len(rep_names)} report(s): {', '.join(rep_names[:3])})."
+                        ),
+                    }
+                )
+            else:
+                breaking_changes.append(
+                    {
+                        "severity": "medium",
+                        "category": "measure_logic_changed",
+                        "object": m["ref"],
+                        "detail": f"Silent logic change: DAX expression of measure '{m['ref']}' changed under the same name.",
+                    }
+                )
     for r in rels_removed:
         lbl = _rel_label(r)
         breaking_changes.append(
@@ -1195,6 +1295,7 @@ def diff_semantic_models(
         "expressions": {"added": len(exprs_added), "removed": len(exprs_removed), "modified": len(exprs_modified)},
         "rls_roles": {"added": len(roles_added), "removed": len(roles_removed), "modified": len(roles_modified)},
         "breaking_changes": len(breaking_changes),
+        "silent_logic_changes": silent_logic_changes,
         "impacted_base_reports": len(impacted_base_reports),
     }
 
@@ -1237,7 +1338,7 @@ def render_diff_markdown(diff_payload: dict[str, Any]) -> str:
         "",
         f"- **Base Model:** `{base.get('name', '')}` (Workspace: `{base.get('workspace', '')}`)",
         f"- **Target Model:** `{target.get('name', '')}` (Workspace: `{target.get('workspace', '')}`)",
-        f"- **Breaking Changes:** {summary.get('breaking_changes', 0)}",
+        f"- **Breaking Changes & Risk Signals:** {summary.get('breaking_changes', 0)} (Silent DAX Logic Changes: {summary.get('silent_logic_changes', 0)})",
         f"- **Impacted Base Report Bindings:** {summary.get('impacted_base_reports', 0)}",
         "",
         "## Summary",
