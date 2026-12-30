@@ -9,6 +9,11 @@ on:
         description: "Release git tag to build and publish to PyPI (e.g. v1.3.0)"
         required: true
         default: "v1.3.0"
+      mcp_only:
+        description: "Only publish to the MCP Registry (package is already on PyPI)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +21,7 @@ permissions:
 jobs:
   pypi-publish:
     name: Build & Publish Python Package to PyPI
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && !inputs.mcp_only) || (github.event_name == 'release' && !github.event.release.prerelease) }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -47,7 +52,15 @@ jobs:
   mcp-registry-publish:
     name: Publish to Official MCP Registry
     needs: pypi-publish
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    if: >-
+      ${{
+        !cancelled() &&
+        (github.event_name == 'workflow_dispatch' || !github.event.release.prerelease) &&
+        (
+          needs.pypi-publish.result == 'success' ||
+          (github.event_name == 'workflow_dispatch' && inputs.mcp_only && needs.pypi-publish.result == 'skipped')
+        )
+      }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -90,18 +103,16 @@ jobs:
           exit 1
 
       - name: Install Cosign for mcp-publisher signature verification
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Download, verify, and publish via mcp-publisher
         run: |
           ASSET="mcp-publisher_linux_amd64.tar.gz"
           BASE_URL="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
           curl -fsSL -o "${ASSET}" "${BASE_URL}/${ASSET}"
-          curl -fsSL -o "${ASSET}.pem" "${BASE_URL}/${ASSET}.pem"
-          curl -fsSL -o "${ASSET}.sig" "${BASE_URL}/${ASSET}.sig"
+          curl -fsSL -o "${ASSET}.sigstore.json" "${BASE_URL}/${ASSET}.sigstore.json"
           cosign verify-blob \
-            --certificate "${ASSET}.pem" \
-            --signature "${ASSET}.sig" \
+            --bundle "${ASSET}.sigstore.json" \
             --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
             "${ASSET}"
