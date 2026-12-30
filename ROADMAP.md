@@ -63,8 +63,9 @@
 
 ---
 
-## Exploring for `v1.4+`
+## Exploring for Upcoming Releases
 
+- **Report X-Ray Metadata-Based Report Look ([#35](https://github.com/djrien-ai/pbi-doc-generator/issues/35)):** Render theme colors, page canvas background, header shapes, real textbox titles, and larger visual labels straight from report metadata (no live data).
 - **Workspace-Filtered Cross-Workspace Lineage & Broken Badges on Lineage Nodes:** Filter the Cross-workspace Lineage view by active workspace scope while keeping connected upstream sources visible, and highlight broken downstream nodes directly on the lineage graph.
 - **Fabric Data Pipeline & Copy Activity Lineage:** Trace Fabric Data Factory pipeline Copy/Notebook activities into the Medallion graph alongside Notebooks and Dataflows Gen2.
 - **Pro & PPU Workspace Verification for Model Memory Size ([#27](https://github.com/djrien-ai/pbi-doc-generator/issues/27)):** Verify and refine `executeDaxQueries` model-size extraction across Power BI Pro and Premium Per User (PPU) workspaces.
