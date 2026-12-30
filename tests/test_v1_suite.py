@@ -5695,6 +5695,51 @@ def test_v13_step_d_help_guide_anchors_labels_and_budget():
     readme_txt = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
     assert r"%LOCALAPPDATA%\PbiDocGenerator\browser_profile" in readme_txt
 
+    # Export/Publish privacy guard (#pubAnonChk) & disabled button CSS
+    assert "Print does not anonymize. Download the anonymized HTML first, then print that file." in PORTAL_COMMON_JS
+    assert "Governance Backlog (.csv) does not anonymize." in PORTAL_COMMON_JS
+    assert "#pbiPublishModal button:disabled" in PORTAL_CSS and "cursor: not-allowed" in PORTAL_CSS
+    assert "HTML, .zip, and SharePoint exports" in g_html
+
+    # Anonymized standalone export from Studio must contain zero owner emails or personal names (including print banner!)
+    from pbi_catalog.portal import generate_portal as _gen_portal
+    tmp_anon = Path(tempfile.mkdtemp(prefix="pbidoc_v13_anon_"))
+    try:
+        st_anon = CatalogStore(tmp_anon / "cat")
+        st_anon.write_tmdl_bundle(
+            "Payroll Model",
+            "ds-pay",
+            {
+                "definition/tables/Salary.tmdl": (
+                    "table Salary\n\tcolumn EmpId\n\t\tdataType: int64\n\t\tsourceColumn: EmpId\n"
+                    "\tpartition Salary = m\n\t\tmode: import\n\t\tsource = let Source = #table({}, {}) in Source\n"
+                )
+            },
+        )
+        s_obj = st_anon.load()
+        s_obj["workspaces"] = {"ws-pay": {"id": "ws-pay", "name": "HR PROD"}}
+        s_obj["models"] = {
+            "ds-pay": {
+                "id": "ds-pay",
+                "name": "Payroll Model",
+                "workspace_id": "ws-pay",
+                "workspace": "HR PROD",
+                "configured_by": "jane.doe@example.org",
+                "definition_status": "ok",
+                "workspace_users": [{"displayName": "Jane Doe", "emailAddress": "jane.doe@example.org", "groupUserAccessRight": "Admin", "principalType": "User"}],
+            }
+        }
+        st_anon.save(s_obj)
+        _gen_portal(st_anon, anonymous=False)
+        pay_slug = next(p.stem for p in (st_anon.portal_dir / "models").glob("*.html"))
+        anon_sa = build_single_model_export(st_anon, pay_slug, tmp_anon / "anon_standalone.html", anonymous=True)
+        anon_txt = anon_sa.read_text(encoding="utf-8")
+        assert "jane.doe@example.org" not in anon_txt, "Anonymized standalone leaked owner/user email!"
+        assert "Jane Doe" not in anon_txt, "Anonymized standalone leaked personal name!"
+        assert "Owner: <b>Anonymized</b>" in anon_txt
+    finally:
+        shutil.rmtree(tmp_anon, ignore_errors=True)
+
     # 2. All 14 BPA rules from get_bpa_rule_catalog() appear in guide.html
     from pbi_catalog.security import esc as _esc
 

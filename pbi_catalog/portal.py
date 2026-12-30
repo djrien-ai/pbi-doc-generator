@@ -971,6 +971,26 @@ code, pre {
   border-color: var(--accent);
   color: var(--accent);
 }
+#pbiPublishModal button:disabled,
+.pbi-modal button:disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  pointer-events: auto;
+  filter: grayscale(0.45);
+  background: var(--surface-alt) !important;
+  color: var(--fg-muted) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+}
+.pub-anon-note {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
 .cleanup-dep-warn {
   margin-top: 10px;
   padding: 10px 12px;
@@ -3321,6 +3341,7 @@ PORTAL_COMMON_JS = r"""
             meta.name = models[0].name || "";
         }
         var savedSpUrl = safeGet("pbidoc-v11-sp-url") || "";
+        var anonChecked = false;
 
         function renderModalBody() {
             var curSlug = meta.slug || (models[0] && models[0].slug) || "";
@@ -3400,9 +3421,11 @@ PORTAL_COMMON_JS = r"""
                         '</div>' +
                         modelPickerHtml +
                       '</div>' +
-                      '<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
-                        '<input type="checkbox" id="pubAnonChk"> Anonymize owners &amp; emails' +
-                      '</label>' +
+                      (studio
+                        ? ('<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
+                           '<input type="checkbox" id="pubAnonChk"' + (anonChecked ? ' checked' : '') + '> Anonymize owners &amp; emails' +
+                           '</label>')
+                        : '') +
                     '</div>' +
 
                     '<div class="publish-grid">' +
@@ -3412,11 +3435,14 @@ PORTAL_COMMON_JS = r"""
                           ? "A4 print-optimized layout (hides navigation chrome, switches to crisp light ink, prevents split code/tables)."
                           : "Prints the active catalog view cleanly as an executive PDF inventory.") + '</p>' +
                         chaptersHtml +
+                        (studio && anonChecked
+                          ? '<div class="pub-anon-note" id="pubPrintAnonNote" role="status">Print does not anonymize. Download the anonymized HTML first, then print that file.</div>'
+                          : '') +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
-                            ? ('<button type="button" class="publish-top-btn" data-pub-print="exec">Print Executive Summary PDF</button>' +
-                               '<button type="button" class="lin-btn" data-pub-print="full">Print Full Technical Blueprint</button>')
-                            : '<button type="button" class="publish-top-btn" data-pub-print="catalog">Print Current Catalog View</button>') +
+                            ? ('<button type="button" class="publish-top-btn" data-pub-print="exec"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Executive Summary PDF</button>' +
+                               '<button type="button" class="lin-btn" data-pub-print="full"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Full Technical Blueprint</button>')
+                            : '<button type="button" class="publish-top-btn" data-pub-print="catalog"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Current Catalog View</button>') +
                         '</div>' +
                       '</div>' +
 
@@ -3446,13 +3472,16 @@ PORTAL_COMMON_JS = r"""
                         '<p>' + (scope === "model"
                           ? "Generate handover files for Confluence, Word, Git, or Excel governance reviews."
                           : "Export catalog inventory &amp; prioritized governance findings.") + '</p>' +
+                        (studio && anonChecked && scope === "catalog"
+                          ? '<div class="pub-anon-note" id="pubCsvAnonNote" role="status">Governance Backlog (.csv) does not anonymize. Download the anonymized HTML first, then export from that file.</div>'
+                          : '') +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
                             ? ('<button type="button" class="lin-btn" data-pub-spec="doc">Word Spec (.doc)</button>' +
                                '<button type="button" class="lin-btn" data-pub-spec="md">Markdown (.md)</button>' +
                                '<button type="button" class="lin-btn" data-pub-spec="csv">Data Dictionary (.csv)</button>')
                             : ('<button type="button" class="lin-btn" data-export-catalog-md="1">Catalog Inventory (.md)</button>' +
-                               '<button type="button" class="lin-btn" data-pub-gov-csv="1">Governance Backlog (.csv)</button>')) +
+                               '<button type="button" class="lin-btn" data-pub-gov-csv="1"' + (studio && anonChecked ? ' disabled title="Governance Backlog (.csv) does not anonymize. Download the anonymized HTML first, then export from that file."' : '') + '>Governance Backlog (.csv)</button>')) +
                         '</div>' +
                       '</div>' +
                     '</div>' +
@@ -3466,6 +3495,15 @@ PORTAL_COMMON_JS = r"""
                     var mFound = models.find(function (m) { return m.slug === meta.slug; });
                     if (mFound) meta.name = mFound.name;
                     renderModalBody();
+                });
+            }
+            var anonEl = modal.querySelector("#pubAnonChk");
+            if (anonEl) {
+                anonEl.addEventListener("change", function () {
+                    anonChecked = !!anonEl.checked;
+                    renderModalBody();
+                    var nextAnon = modal.querySelector("#pubAnonChk");
+                    if (nextAnon) { try { nextAnon.focus(); } catch (e) {} }
                 });
             }
             var spInpEl = modal.querySelector("#pubSpUrlInput");
@@ -3502,6 +3540,7 @@ PORTAL_COMMON_JS = r"""
 
             var prBtn = ev.target.closest("[data-pub-print]");
             if (prBtn) {
+                if (prBtn.disabled || (studio && anonFlag === "1")) return;
                 var pMode = prBtn.getAttribute("data-pub-print");
                 if (pMode === "catalog") {
                     runCleanPrint("exec");
@@ -3610,6 +3649,7 @@ PORTAL_COMMON_JS = r"""
 
             var govCsvBtn = ev.target.closest("[data-pub-gov-csv]");
             if (govCsvBtn) {
+                if (govCsvBtn.disabled || (studio && anonFlag === "1")) return;
                 exportGovernanceCsv();
                 return;
             }

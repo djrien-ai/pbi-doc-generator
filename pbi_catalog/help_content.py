@@ -306,7 +306,7 @@ GUIDE_TASKS: tuple[dict[str, Any], ...] = (
         "title": "5. Share documentation",
         "intro": "Every export works 100% offline with zero external scripts or cloud dependencies.",
         "steps": [
-            'Before scanning or exporting for external audiences, tick "Anonymize personal names, emails & report filter literals" (or the anonymize option in the export dialog).',
+            'Before scanning for external audiences, tick "Anonymize personal names, emails & report filter literals". Inside Studio, the anonymize option in "Export / Publish" applies to the HTML, .zip, and SharePoint exports (not Print/PDF or Governance Backlog CSV: download the anonymized HTML first, then print or export from that file).',
             'Click "Export / Publish" in the portal top bar.',
             'Print/PDF ("Print Executive Summary PDF") and CSV exports work from any copy of the portal. Self-contained HTML exports ("Single-File Portal (.html)" for SharePoint and "Download Standalone Model (.html)" for a single model) are created when you open the portal from Studio.',
         ],
