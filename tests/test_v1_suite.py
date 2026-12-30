@@ -1887,11 +1887,18 @@ def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
         store = CatalogStore(tmp)
         engine = CatalogMcpEngine(store)
 
-        # 2. Protocol version negotiation + capabilities.prompts
+        # 2. Protocol version negotiation + capabilities.prompts + server instructions + glama.json
+        glama_file = ROOT / "glama.json"
+        assert glama_file.is_file(), "Missing root glama.json"
+        glama_cfg = json.loads(glama_file.read_text(encoding="utf-8"))
+        assert glama_cfg.get("$schema") == "https://glama.ai/mcp/schemas/server.json"
+        assert "djrien-ai" in (glama_cfg.get("maintainers") or [])
+
         for req_ver, exp_ver in [
+            ("2025-11-25", "2025-11-25"),
+            ("2025-06-18", "2025-06-18"),
             ("2025-03-26", "2025-03-26"),
             ("2024-11-05", "2024-11-05"),
-            ("2025-06-18", "2025-06-18"),
             ("1999-01-01", "2025-03-26"),
             (None, "2025-03-26"),
         ]:
@@ -1902,6 +1909,9 @@ def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
             assert res["protocolVersion"] == exp_ver, f"Got {res['protocolVersion']} for {req_ver}"
             assert res["serverInfo"]["version"] == "1.2.2"
             assert "prompts" in res["capabilities"] and "tools" in res["capabilities"]
+            instr = res.get("instructions") or ""
+            assert "pbi_get_catalog_summary" in instr and "PBI_CATALOG_DIR" in instr
+            assert "\u2014" not in instr
 
         # 3. tools/list: exact 14 canonical pbi_<verb>_<noun> tools, annotations, additionalProperties=False, readOnly split
         list_resp = handle_jsonrpc_message(engine, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})

@@ -39,7 +39,25 @@ from .store import CatalogStore
 
 SERVER_INFO = {"name": "pbi-doc-generator-mcp", "version": __version__}
 PROTOCOL_VERSION = "2025-03-26"
-SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18"}
+SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
+
+SERVER_INSTRUCTIONS = (
+    "Local Power BI & Microsoft Fabric architecture, lineage, governance, and cleanup MCP server "
+    "operating on a pre-built local catalog (populated out-of-band via `pbi-doc-generator` CLI or Studio; "
+    "override location via `PBI_CATALOG_DIR`). "
+    "Safety: 13 of 14 tools are strictly read-only with automatic secret masking; only `pbi_generate_portal` "
+    "writes local HTML/CSS/JS files under `<catalog_dir>/portal/`. Zero Power BI Service write APIs exist.\n"
+    "Recommended discovery order: (1) `pbi_get_catalog_summary` for scope -> (2) `pbi_list_models` for exact "
+    "model names/GUIDs -> (3) `pbi_inspect_model` for schema, relationships, RLS/OLS, and governance -> "
+    "(4) `pbi_inspect_table` for full column metadata, DAX formulas, and unclipped Power Query M / Native SQL.\n"
+    "Key disambiguation rules:\n"
+    "- Measure lineage: use `pbi_get_measure_lineage` for fast DAX-layer BIDIRECTIONAL lineage (including "
+    "downstream dependent KPIs); use `pbi_trace_measure_end_to_end` for deep UPSTREAM-ONLY tracing through "
+    "Power Query M, Dataflows (Gen1/Gen2), Fabric Notebooks/Lakehouses, and Native SQL.\n"
+    "- Blast radius from an upstream database, view, or Dataflow: use `pbi_trace_source_impact`.\n"
+    "- Unused bloat cleanup: run `pbi_find_unused_fields` first and respect the `has_parsed_layouts` guard "
+    "before calling `pbi_generate_cleanup_script` (defaults to safe non-destructive `action='hide'`)."
+)
 
 # Silent backwards-compatible aliases from v1.1 tool names to v1.2 canonical names.
 # Only the 14 canonical names are advertised in tools/list.
@@ -1359,6 +1377,7 @@ def handle_jsonrpc_message(engine: CatalogMcpEngine, msg: Any) -> dict[str, Any]
                 "protocolVersion": negotiated,
                 "capabilities": {"tools": {}, "prompts": {}},
                 "serverInfo": SERVER_INFO,
+                "instructions": SERVER_INSTRUCTIONS,
             },
         }
 
