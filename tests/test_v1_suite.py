@@ -3584,7 +3584,8 @@ def test_seo_geo_and_mcp_registry_contracts() -> None:
         sm_root = ET.fromstring((docs_out / "sitemap.xml").read_text(encoding="utf-8"))
         locs = [el.text for el in sm_root.iter() if el.tag.endswith("loc")]
         assert "https://djrien-ai.github.io/pbi-doc-generator/" in locs
-        assert len(locs) == 1 + len(model_files)
+        expected_locs = 1 + len(model_files) + (1 if (docs_out / "guide.html").is_file() else 0)
+        assert len(locs) == expected_locs, f"Unexpected sitemap locs count: {locs}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

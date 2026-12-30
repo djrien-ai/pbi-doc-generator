@@ -1,16 +1,19 @@
 """
 Builds a rich, realistic, 100% fictional multi-workspace demo catalog in `demo_catalog/`
-so users (and visual QA) can immediately explore the generated v1.2 HTML Portal:
+so users (and visual QA) can immediately explore the generated v1.3 HTML Portal:
+- Model Memory Size (Power BI Service) + Estimated from .pbix storage + Direct Lake no-RAM-savings guard
+- Refresh Reliability telemetry (15-20 runs per service model with Failure Rate, Median, and p95)
 - Modern Interactive Star-Schema Explorer with Focused Star switching (2 Fact stars + All Tables)
 - SQLBI-style DAX formatting across all expressions + Collapsible Display Folders + Usage Filter Pills
-- Slide-Over Report X-Ray Inspector (16:9 SVG wireframes, visual field bindings, report-level DAX, broken refs)
-- Upstream Power BI Dataflow Gen1 M-pipeline bridge + Direct Lake OneLake entity binding
-- Overflow-safe, logically proportioned Workspace & Dataset Principals governance table
+- Slide-Over Report X-Ray Inspector (16:9 SVG wireframes, visual field bindings, active filters, leftovers, broken visuals)
+- Unified Safe Cleanup Dialog (.csx), Built-in Contextual Help Drawer & offline User Guide (guide.html)
+- Upstream Power BI Dataflow Gen1/Gen2 M-pipeline bridge + Fabric Notebooks + Direct Lake OneLake binding
 """
 
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,9 +21,176 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pbi_catalog import __version__ as PKG_VERSION
+from pbi_catalog.arrow_ipc import build_service_size_metrics
 from pbi_catalog.fabric_notebooks import parse_notebook_content
 from pbi_catalog.portal import generate_portal
 from pbi_catalog.store import CatalogStore
+from pbi_catalog.vpax_parser import bytes_to_mb, summary_from_vpax
+
+
+_MB = 1024 * 1024
+
+
+def _make_demo_refresh_history(
+    anchor_utc: datetime,
+    durations_sec: list[int],
+    failed_indices: dict[int, str] | None = None,
+    interval_hours: int = 12,
+) -> list[dict]:
+    """Build deterministic fictional Power BI refresh history runs (newest first)."""
+    failed_map = failed_indices or {}
+    runs: list[dict] = []
+    for idx, dur in enumerate(durations_sec):
+        end_dt = anchor_utc - timedelta(hours=idx * interval_hours)
+        start_dt = end_dt - timedelta(seconds=dur)
+        is_failed = idx in failed_map
+        runs.append(
+            {
+                "request_id": f"demo-ref-{idx + 1:02d}",
+                "status": "Failed" if is_failed else "Completed",
+                "refresh_type": "Scheduled",
+                "start_time": start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end_time": end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "duration_sec": dur,
+                "error_summary": failed_map[idx] if is_failed else "",
+            }
+        )
+    return runs
+
+
+def _build_demo_service_metrics(
+    model_name: str,
+    tables_spec: list[tuple[str, int, list[tuple[str, float, float]]]],
+    internal_tables_mb: list[tuple[str, float]] | None = None,
+    measured_at: str = "2026-12-30T08:15:00Z",
+) -> dict:
+    """Build authentic `source='service'` metrics using the exact `build_service_size_metrics()` pipeline.
+
+    Each `tables_spec` entry is `(table_name, row_count, [(col_name, data_mb, dict_mb), ...])`.
+    """
+    col_rows: list[dict] = []
+    seg_rows: list[dict] = []
+    for t_idx, (tname, row_cnt, cols) in enumerate(tables_spec, 1):
+        tid = f"{tname} ({t_idx})"
+        for c_idx, (cname, data_mb, dict_mb) in enumerate(cols, 1):
+            cid = f"{cname} ({t_idx * 100 + c_idx})"
+            col_rows.append(
+                {
+                    "TABLE_ID": tid,
+                    "COLUMN_ID": cid,
+                    "DIMENSION_NAME": tname,
+                    "ATTRIBUTE_NAME": cname,
+                    "COLUMN_TYPE": "BASIC_DATA",
+                    "DICTIONARY_SIZE": int(round(dict_mb * _MB)),
+                }
+            )
+            seg_rows.append(
+                {
+                    "TABLE_ID": tid,
+                    "COLUMN_ID": cid,
+                    "DIMENSION_NAME": tname,
+                    "USED_SIZE": int(round(data_mb * _MB)),
+                    "RECORDS_COUNT": int(row_cnt),
+                }
+            )
+    for idx_i, (int_tid, int_mb) in enumerate(internal_tables_mb or [], 1):
+        seg_rows.append(
+            {
+                "TABLE_ID": int_tid,
+                "COLUMN_ID": f"SEG_{idx_i}",
+                "DIMENSION_NAME": int_tid,
+                "USED_SIZE": int(round(int_mb * _MB)),
+                "RECORDS_COUNT": 0,
+            }
+        )
+    return build_service_size_metrics(col_rows, seg_rows, model_name=model_name, measured_at=measured_at)
+
+
+def _build_demo_pbix_storage_metrics(
+    file_name: str,
+    tables_spec: list[tuple[str, list[tuple[str, float, float, float, int]]]],
+    imported_at: str = "2026-12-30T08:15:00Z",
+) -> dict:
+    """Build authentic `source='pbix_storage'` metrics matching `extract_pbix_storage_stats()`."""
+    tables_out: dict[str, dict] = {}
+    columns_out: dict[str, dict] = {}
+    total_bytes = 0
+    total_data = 0
+    total_dict = 0
+    total_hash = 0
+    for tname, cols in tables_spec:
+        t_tot = t_data = t_dict = t_hash = 0
+        for cname, data_mb, dict_mb, hash_mb, card in cols:
+            db = int(round(data_mb * _MB))
+            kb = int(round(dict_mb * _MB))
+            hb = int(round(hash_mb * _MB))
+            tot = db + kb + hb
+            t_tot += tot
+            t_data += db
+            t_dict += kb
+            t_hash += hb
+            ref_key = f"{tname}[{cname}]"
+            columns_out[ref_key] = {
+                "table": tname,
+                "column": cname,
+                "ref": ref_key,
+                "cardinality": card,
+                "encoding": "",
+                "total_size_bytes": tot,
+                "total_size_mb": bytes_to_mb(tot),
+                "data_size_bytes": db,
+                "dictionary_size_bytes": kb,
+                "hash_index_size_bytes": hb,
+                "hierarchy_size_bytes": None,
+                "pct_of_model": 0.0,
+                "pct_of_table": 0.0,
+            }
+        total_bytes += t_tot
+        total_data += t_data
+        total_dict += t_dict
+        total_hash += t_hash
+        tables_out[tname] = {
+            "table": tname,
+            "row_count": None,
+            "total_size_bytes": t_tot,
+            "total_size_mb": bytes_to_mb(t_tot),
+            "data_size_bytes": t_data,
+            "dictionary_size_bytes": t_dict,
+            "hash_index_size_bytes": t_hash,
+            "hierarchy_size_bytes": None,
+            "ri_violations": None,
+            "pct_of_model": 0.0,
+        }
+    for tinfo in tables_out.values():
+        tinfo["pct_of_model"] = round((tinfo["total_size_bytes"] / total_bytes) * 100.0, 2) if total_bytes > 0 else 0.0
+    for cinfo in columns_out.values():
+        cinfo["pct_of_model"] = round((cinfo["total_size_bytes"] / total_bytes) * 100.0, 2) if total_bytes > 0 else 0.0
+        t_tot = (tables_out.get(cinfo["table"]) or {}).get("total_size_bytes") or 0
+        cinfo["pct_of_table"] = round((cinfo["total_size_bytes"] / t_tot) * 100.0, 2) if t_tot > 0 else 0.0
+    return {
+        "source": "pbix_storage",
+        "source_label": "Estimated from .pbix storage",
+        "is_ram": False,
+        "file_name": file_name,
+        "model_name_hint": Path(file_name).stem,
+        "imported_at": imported_at,
+        "model": {
+            "total_size_bytes": total_bytes,
+            "total_size_mb": bytes_to_mb(total_bytes),
+            "data_size_bytes": total_data,
+            "dictionary_size_bytes": total_dict,
+            "hash_index_size_bytes": total_hash,
+            "hierarchy_size_bytes": None,
+            "table_count": len(tables_out),
+            "column_count": len(columns_out),
+            "max_table_rows": None,
+            "ri_violations_count": None,
+            "partition_modes": [],
+        },
+        "tables": tables_out,
+        "columns": columns_out,
+        "relationships": [],
+    }
 
 
 def build_demo(out_dir: Path) -> Path:
@@ -45,9 +215,218 @@ def build_demo(out_dir: Path) -> Path:
         {"displayName": "Executive SteerCo Viewers", "principalType": "Group", "datasetUserAccessRight": "Read"},
     ]
 
+    # Deterministic fictional Refresh Reliability telemetry (16-18 runs per service model -> Failure Rate, Median, p95)
+    otif_refreshes = _make_demo_refresh_history(
+        datetime(2026, 12, 30, 6, 12, 0, tzinfo=timezone.utc),
+        [242, 268, 251, 310, 238, 495, 255, 246, 274, 260, 288, 244, 512, 252, 239, 264, 279, 248],
+        failed_indices={},
+        interval_hours=12,
+    )
+    fin_refreshes = _make_demo_refresh_history(
+        datetime(2026, 12, 30, 5, 45, 0, tzinfo=timezone.utc),
+        [194, 205, 188, 212, 224, 198, 201, 235, 382, 190, 208, 215, 196, 228, 204, 192],
+        failed_indices={8: "Transient timeout while reading Azure SQL view mart.v_FactGLMargin"},
+        interval_hours=24,
+    )
+    legacy_refreshes = _make_demo_refresh_history(
+        datetime(2026, 12, 29, 23, 10, 0, tzinfo=timezone.utc),
+        [142, 136, 128, 165, 248, 131, 144, 139, 262, 126, 148, 152, 134, 210, 129, 138],
+        failed_indices={
+            0: "Column 'RebateTier' was not found in SQL source dbo.SpendLines",
+            4: "Gateway timeout reaching local workbook VendorMapping_2025.xlsx",
+            8: "Column 'RebateTier' was not found in SQL source dbo.SpendLines",
+            13: "Gateway timeout reaching local workbook VendorMapping_2025.xlsx",
+        },
+        interval_hours=24,
+    )
+
+    # Authentic model size metrics (source='service' for Power BI Service models, 'pbix_storage' for local .pbix)
+    otif_metrics = _build_demo_service_metrics(
+        "Global Supply Chain & OTIF Core",
+        tables_spec=[
+            (
+                "Fact Deliveries",
+                18_450_000,
+                [
+                    ("DeliveryDate", 9.4, 4.6),
+                    ("CustomerKey", 14.8, 7.2),
+                    ("PlantCode", 5.2, 2.8),
+                    ("MaterialKey", 19.6, 11.4),
+                    ("DeliveredQty", 32.0, 16.0),
+                    ("NetValueEUR", 41.5, 20.5),
+                    ("IsOnTime", 3.1, 0.9),
+                    ("IsInFull", 3.1, 0.9),
+                    # Large unused Import columns -> showcases "up to X MB" reclaimable RAM
+                    ("LegacyCarrierMemo", 44.0, 68.0),
+                    ("RawSapBatchId", 32.0, 52.0),
+                    ("StagingLoadTimestamp", 28.0, 18.0),
+                    ("OldRegionCode", 13.5, 7.5),
+                    ("TempMigrationFlag", 8.8, 3.2),
+                ],
+            ),
+            (
+                "Fact Inventory Snapshots",
+                6_200_000,
+                [
+                    ("SnapshotDate", 8.2, 3.8),
+                    ("PlantCode", 4.1, 1.9),
+                    ("MaterialKey", 11.5, 6.5),
+                    ("StockQty", 13.4, 5.6),
+                    ("StockValueEUR", 14.8, 6.2),
+                ],
+            ),
+            (
+                "Dim Customer",
+                142_000,
+                [
+                    ("CustomerKey", 3.2, 1.8),
+                    ("CustomerName", 4.1, 4.9),
+                    ("ServiceTier", 0.6, 0.4),
+                    ("Country", 0.6, 0.4),
+                ],
+            ),
+            (
+                "Dim Material",
+                86_500,
+                [
+                    ("MaterialKey", 2.1, 1.4),
+                    ("MaterialDescription", 2.9, 3.6),
+                    ("ProductFamily", 0.6, 0.4),
+                ],
+            ),
+            (
+                "Dim Calendar",
+                2_557,
+                [
+                    ("Date", 0.6, 0.4),
+                    ("FiscalYear", 0.3, 0.2),
+                    ("YearMonth", 0.5, 0.3),
+                    ("YearMonthSort", 0.4, 0.3),
+                ],
+            ),
+            (
+                "Dim Plant",
+                340,
+                [
+                    ("PlantCode", 0.15, 0.1),
+                    ("PlantName", 0.25, 0.2),
+                    ("Region", 0.1, 0.05),
+                    ("RegionEmail", 0.1, 0.05),
+                ],
+            ),
+        ],
+        internal_tables_mb=[
+            ("H$Fact Deliveries$DeliveryDate", 3.8),
+            ("R$Fact Deliveries$CustomerKey", 3.2),
+        ],
+    )
+    fin_metrics = _build_demo_service_metrics(
+        "Group Working Capital & Margin",
+        tables_spec=[
+            (
+                "Fact GL Margin",
+                9_120_000,
+                [
+                    ("PostingDate", 15.2, 6.8),
+                    ("RevenueEUR", 49.5, 24.5),
+                    ("CogsEUR", 46.2, 22.8),
+                    # Large unused Import column -> showcases "up to 52.0 MB"
+                    ("LegacyCostCenterNotes", 19.0, 33.0),
+                ],
+            ),
+            (
+                "Dim Calendar",
+                2_557,
+                [
+                    ("Date", 1.2, 0.8),
+                    ("YearMonth", 0.6, 0.4),
+                ],
+            ),
+        ],
+        internal_tables_mb=[("R$Fact GL Margin$PostingDate", 4.0)],
+    )
+    legacy_metrics = _build_demo_service_metrics(
+        "Regional Vendor Spend Tracker",
+        tables_spec=[
+            (
+                "Fact Spend",
+                2_450_000,
+                [
+                    ("VendorID", 11.4, 7.6),
+                    ("SpendEUR", 28.5, 13.5),
+                ],
+            ),
+            (
+                "Dim Vendor",
+                18_400,
+                [
+                    ("VendorID", 1.1, 0.9),
+                    ("VendorName", 1.4, 1.6),
+                ],
+            ),
+        ],
+        internal_tables_mb=[("R$Fact Spend$VendorID", 2.0)],
+    )
+    dev_pbix_metrics = _build_demo_pbix_storage_metrics(
+        "Global_Supply_Chain_OTIF_DEV.pbix",
+        tables_spec=[
+            (
+                "Fact Deliveries",
+                [
+                    ("DeliveryDate", 9.0, 4.2, 1.2, 1825),
+                    ("CustomerKey", 14.2, 6.8, 2.4, 142000),
+                    ("SiteCode", 5.0, 2.6, 0.8, 340),
+                    ("MaterialKey", 19.0, 10.8, 3.1, 86500),
+                    ("DeliveredQty", 31.2, 15.4, 2.8, 42000),
+                    ("NetValueEUR", 40.4, 19.6, 3.5, 610000),
+                    ("IsOnTime", 2.8, 0.8, 0.2, 2),
+                    ("IsInFull", 2.8, 0.8, 0.2, 2),
+                ],
+            ),
+            (
+                "Dim Customer",
+                [
+                    ("CustomerKey", 2.8, 1.5, 0.5, 142000),
+                    ("CustomerName", 3.6, 4.2, 1.1, 141800),
+                    ("ServiceTier", 0.5, 0.3, 0.1, 4),
+                    ("Country", 0.5, 0.3, 0.1, 38),
+                ],
+            ),
+            (
+                "Dim Material",
+                [
+                    ("MaterialKey", 1.8, 1.2, 0.4, 86500),
+                    ("MaterialDescription", 2.4, 3.1, 0.8, 86100),
+                    ("ProductFamily", 0.4, 0.3, 0.1, 18),
+                ],
+            ),
+            (
+                "Dim Calendar",
+                [
+                    ("Date", 0.5, 0.3, 0.1, 2557),
+                    ("FiscalYear", 0.2, 0.1, 0.05, 7),
+                    ("YearMonth", 0.3, 0.2, 0.05, 84),
+                ],
+            ),
+            (
+                "Dim Plant",
+                [
+                    ("SiteCode", 0.1, 0.08, 0.02, 340),
+                    ("PlantName", 0.2, 0.15, 0.05, 340),
+                    ("Region", 0.08, 0.05, 0.02, 4),
+                ],
+            ),
+        ],
+    )
+
+    store.write_vpax_metrics("ds-otif", otif_metrics)
+    store.write_vpax_metrics("ds-fin", fin_metrics)
+    store.write_vpax_metrics("ds-legacy", legacy_metrics)
+    store.write_vpax_metrics("ds-otif-dev", dev_pbix_metrics)
+
     state = {
         "schema_version": "1.1",
-        "updated_at": "2026-11-14T20:30:00Z",
+        "updated_at": "2026-12-30T08:30:00Z",
         "workspaces": {
             "ws-core": {
                 "id": "ws-core",
@@ -108,7 +487,16 @@ def build_demo(out_dir: Path) -> Path:
                 "workspace_id": "ws-core",
                 "workspace": "Enterprise Core Semantic Models",
                 "configured_by": "clara.vance@northwind-global.example",
-                "last_refresh": {"status": "Completed", "end_time": "2026-11-14T06:12:00Z"},
+                "last_refresh": {"status": "Completed", "end_time": "2026-12-30T06:12:00Z"},
+                "refresh_history": otif_refreshes,
+                "refresh_schedule": {
+                    "enabled": True,
+                    "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+                    "times": ["05:30", "13:30"],
+                    "localTimeZoneId": "UTC",
+                },
+                "vpax": summary_from_vpax(otif_metrics),
+                "model_size_status": "ok",
                 "permissions": core_principals,
                 "workspace_users": [
                     {"displayName": "Regional Supply Planners", "principalType": "Group", "groupUserAccessRight": "Contributor"},
@@ -123,8 +511,9 @@ def build_demo(out_dir: Path) -> Path:
                 "workspace_id": "ws-sc-dev",
                 "workspace": "Supply Chain - DEV",
                 "configured_by": "clara.vance@northwind-global.example",
-                "target_storage_mode": "Power BI Pro (PBIX Fallback)",
-                "last_refresh": {"status": "Completed", "end_time": "2026-11-14T18:05:00Z"},
+                "target_storage_mode": "Local .pbix (PBIX Fallback)",
+                "last_refresh": {"status": "Completed", "end_time": "2026-12-29T18:05:00Z"},
+                "vpax": summary_from_vpax(dev_pbix_metrics),
                 "permissions": [
                     {"displayName": "Clara Vance", "principalType": "User", "datasetUserAccessRight": "Admin"},
                 ],
@@ -138,7 +527,16 @@ def build_demo(out_dir: Path) -> Path:
                 "workspace_id": "ws-fin",
                 "workspace": "Corporate Finance & FP&A",
                 "configured_by": "elena.rostova@northwind-global.example",
-                "last_refresh": {"status": "Completed", "end_time": "2026-11-14T05:45:00Z"},
+                "last_refresh": {"status": "Completed", "end_time": "2026-12-30T05:45:00Z"},
+                "refresh_history": fin_refreshes,
+                "refresh_schedule": {
+                    "enabled": True,
+                    "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                    "times": ["05:00"],
+                    "localTimeZoneId": "UTC",
+                },
+                "vpax": summary_from_vpax(fin_metrics),
+                "model_size_status": "ok",
                 "permissions": [
                     {"displayName": "Elena Rostova", "principalType": "User", "datasetUserAccessRight": "Admin"},
                     {"displayName": "FP&A Controllers", "principalType": "Group", "datasetUserAccessRight": "ReadExplore"},
@@ -152,7 +550,16 @@ def build_demo(out_dir: Path) -> Path:
                 "workspace_id": "ws-sc",
                 "workspace": "Supply Chain & Procurement Analytics",
                 "configured_by": "marcus.lindqvist@northwind-global.example",
-                "last_refresh": {"status": "Failed", "end_time": "2026-11-13T23:10:00Z"},
+                "last_refresh": {"status": "Failed", "end_time": "2026-12-29T23:10:00Z"},
+                "refresh_history": legacy_refreshes,
+                "refresh_schedule": {
+                    "enabled": True,
+                    "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+                    "times": ["22:00"],
+                    "localTimeZoneId": "UTC",
+                },
+                "vpax": summary_from_vpax(legacy_metrics),
+                "model_size_status": "ok",
                 "permissions": [],
                 "workspace_users": [],
                 "definition_status": "ok",
@@ -1224,8 +1631,11 @@ def build_demo(out_dir: Path) -> Path:
     store.write_report_layout(
         "r-4",
         {
-            "format": "ReportJson",
+            "version": 4,
+            "format": "PBIR-Legacy",
             "report_filters": [],
+            "report_filter_items": [],
+            "report_filter_fields": [],
             "report_measures": [],
             "pages": [
                 {
@@ -1234,7 +1644,33 @@ def build_demo(out_dir: Path) -> Path:
                     "hidden": False,
                     "width": 1280,
                     "height": 720,
-                    "filters": [],
+                    "filters": ["Fact Spend[DeletedRegionFilter] in ('EMEA')"],
+                    "filter_items": [
+                        {
+                            "level": "page",
+                            "name": "pf-region",
+                            "ref": "Fact Spend[DeletedRegionFilter]",
+                            "condition": "Fact Spend[DeletedRegionFilter] in ('EMEA')",
+                            "has_condition": True,
+                            "values": ["EMEA"],
+                            "hidden": False,
+                            "locked": False,
+                            "field": {"kind": "column", "entity": "Fact Spend", "property": "DeletedRegionFilter", "ref": "Fact Spend[DeletedRegionFilter]"},
+                            "field_refs": [{"kind": "column", "entity": "Fact Spend", "property": "DeletedRegionFilter", "ref": "Fact Spend[DeletedRegionFilter]"}],
+                        }
+                    ],
+                    "filter_fields": [
+                        {
+                            "kind": "column",
+                            "entity": "Fact Spend",
+                            "property": "DeletedRegionFilter",
+                            "ref": "Fact Spend[DeletedRegionFilter]",
+                            "has_condition": True,
+                            "condition": "Fact Spend[DeletedRegionFilter] in ('EMEA')",
+                            "filter_level": "page",
+                            "origin": "filter",
+                        }
+                    ],
                     "visuals": [
                         {
                             "id": "b1",
@@ -1247,10 +1683,23 @@ def build_demo(out_dir: Path) -> Path:
                             "width": 600,
                             "height": 660,
                             "fields": [
-                                {"role": "Category", "kind": "column", "entity": "Dim Vendor", "property": "VendorName", "ref": "Dim Vendor[VendorName]", "display": "VendorName"},
-                                {"role": "Y", "kind": "measure", "entity": "Fact Spend", "property": "Total Spend", "ref": "Fact Spend[Total Spend]", "display": "Total Spend"},
+                                {"role": "Category", "binding_kind": "data", "kind": "column", "entity": "Dim Vendor", "property": "VendorName", "ref": "Dim Vendor[VendorName]", "display": "VendorName"},
+                                {"role": "Y", "binding_kind": "data", "kind": "measure", "entity": "Fact Spend", "property": "Total Spend", "ref": "Fact Spend[Total Spend]", "display": "Total Spend"},
+                                {"role": "Sort By", "binding_kind": "sort", "kind": "column", "entity": "Fact Spend", "property": "LegacySortWeight", "ref": "Fact Spend[LegacySortWeight]", "display": "LegacySortWeight"},
                             ],
                             "filters": [],
+                            "filter_items": [],
+                            "filter_fields": [
+                                {
+                                    "kind": "column",
+                                    "entity": "Dim Vendor",
+                                    "property": "LegacyVendorGroup",
+                                    "ref": "Dim Vendor[LegacyVendorGroup]",
+                                    "has_condition": False,
+                                    "filter_level": "visual",
+                                    "origin": "filter",
+                                }
+                            ],
                         },
                         {
                             "id": "b2",
@@ -1263,10 +1712,12 @@ def build_demo(out_dir: Path) -> Path:
                             "width": 608,
                             "height": 660,
                             "fields": [
-                                {"role": "Values", "kind": "column", "entity": "Dim Vendor", "property": "VendorName", "ref": "Dim Vendor[VendorName]", "display": "VendorName"},
-                                {"role": "Values", "kind": "column", "entity": "Fact Spend", "property": "DeletedRebateColumn", "ref": "Fact Spend[DeletedRebateColumn]", "display": "DeletedRebateColumn"},
+                                {"role": "Values", "binding_kind": "data", "kind": "column", "entity": "Dim Vendor", "property": "VendorName", "ref": "Dim Vendor[VendorName]", "display": "VendorName"},
+                                {"role": "Values", "binding_kind": "data", "kind": "column", "entity": "Fact Spend", "property": "DeletedRebateColumn", "ref": "Fact Spend[DeletedRebateColumn]", "display": "DeletedRebateColumn"},
                             ],
                             "filters": [],
+                            "filter_items": [],
+                            "filter_fields": [],
                         },
                     ],
                 }
@@ -1300,10 +1751,10 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     pypi_url = "https://pypi.org/project/pbi-doc-generator/"
     glama_url = "https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator"
     zip_url = f"{repo_url}/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip"
-    og_img = f"{base_url}media/v1_2_social_preview.png"
+    og_img = f"{base_url}media/v1_3_portal_overview.png"
     og_img_alt = (
-        "pbi-doc-generator interactive Power BI and Microsoft Fabric architecture portal showing "
-        "16:9 Report X-Ray, Medallion Notebook lineage, RLS-bypass audit, and 14-tool MCP server"
+        "pbi-doc-generator v1.3 interactive Power BI and Microsoft Fabric portal showing "
+        "model memory size, 16:9 Report X-Ray, Medallion Notebook lineage, safe .csx cleanup, and 14-tool MCP server"
     )
 
     faq_items = [
@@ -1413,7 +1864,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     )
 
     index_meta = (
-        '  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal: 16:9 Report X-Ray, PBIR visual bindings, Medallion Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server.">\n'
+        '  <meta name="description" content="Scan Power BI &amp; Fabric workspaces locally: see which tables and columns use the most memory, find broken visuals, clean up unused fields safely, trace SQL-to-visual lineage, and connect AI via MCP.">\n'
         '  <meta name="robots" content="index, follow">\n'
         f'  <link rel="canonical" href="{base_url}">\n'
         '  <link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
@@ -1421,16 +1872,16 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         f'  <link rel="alternate" type="text/markdown" href="{base_url}llms-full.txt" title="LLM Full Technical Reference (llms-full.txt)">\n'
         '  <meta property="og:type" content="website">\n'
         '  <meta property="og:site_name" content="pbi-doc-generator (Open-Source MIT)">\n'
-        '  <meta property="og:title" content="pbi-doc-generator - Power BI &amp; Fabric Live Demo, Report X-Ray, Lineage &amp; 14-Tool MCP">\n'
-        '  <meta property="og:description" content="Click through a live generated catalog: inspect 16:9 report layouts, hidden filters &amp; RLS bypasses, trace Bronze-to-Gold Fabric Notebooks to Direct Lake, export Tabular Editor .csx cleanup scripts, and connect AI via 14-tool MCP.">\n'
+        '  <meta property="og:title" content="pbi-doc-generator - Power BI &amp; Fabric Model Size, Broken Visuals, Lineage &amp; Live Demo">\n'
+        '  <meta property="og:description" content="Click through a live v1.3 catalog: inspect table &amp; column memory sizes, Refresh Reliability, 16:9 Report X-Ray broken visuals, Medallion Notebook lineage, safe .csx cleanup, and 14-tool MCP.">\n'
         f'  <meta property="og:url" content="{base_url}">\n'
         f'  <meta property="og:image" content="{og_img}">\n'
-        '  <meta property="og:image:width" content="1280">\n'
-        '  <meta property="og:image:height" content="640">\n'
+        '  <meta property="og:image:width" content="1366">\n'
+        '  <meta property="og:image:height" content="768">\n'
         f'  <meta property="og:image:alt" content="{og_img_alt}">\n'
         '  <meta name="twitter:card" content="summary_large_image">\n'
-        '  <meta name="twitter:title" content="pbi-doc-generator - Power BI &amp; Fabric Live Demo, Lineage &amp; 14-Tool MCP">\n'
-        '  <meta name="twitter:description" content="Interactive generated Power BI &amp; Fabric catalog: 16:9 Report X-Ray, Fabric Notebook Medallion lineage, RLS-bypass &amp; hidden filter audit, .csx cleanup &amp; 14-tool MCP server.">\n'
+        '  <meta name="twitter:title" content="pbi-doc-generator - Power BI &amp; Fabric Model Size, Broken Visuals &amp; Lineage Demo">\n'
+        '  <meta name="twitter:description" content="Interactive v1.3 Power BI &amp; Fabric catalog: model memory sizes, Refresh Reliability, 16:9 Report X-Ray, Medallion lineage, safe .csx cleanup &amp; 14-tool MCP.">\n'
         f'  <meta name="twitter:image" content="{og_img}">\n'
         f'  <meta name="twitter:image:alt" content="{og_img_alt}">\n'
         + jsonld_block
@@ -1502,7 +1953,8 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     tour_bar = (
         '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:7px 20px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
         '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">\n'
-        '    <span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;letter-spacing:0.03em;white-space:nowrap">LIVE v1.2 DEMO</span>\n'
+        '    <span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;letter-spacing:0.03em;white-space:nowrap">LIVE v1.3 DEMO</span>\n'
+        '    <a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-tables" id="demoTourSizeBtn" style="background:#1e293b;color:#a5f3fc;border:1px solid #0891b2;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;text-decoration:none;white-space:nowrap">Model size &rarr;</a>\n'
         '    <button type="button" data-open-xray="rep:r-1" style="background:#1e293b;color:#93c5fd;border:1px solid #3b82f6;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">Report X-Ray &rarr;</button>\n'
         '    <button type="button" data-open-xray="rep:r-4" data-xray-jump-broken="0" style="background:#450a0a;color:#fca5a5;border:1px solid #dc2626;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">! Broken + Filter &rarr;</button>\n'
         '    <button type="button" id="demoTourMedallionBtn" style="background:#1e293b;color:#6ee7b7;border:1px solid #059669;border-radius:6px;padding:3px 8px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap">Medallion &rarr;</button>\n'
@@ -1511,7 +1963,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         '  </div>\n'
         '  <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">\n'
         '    <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" title="Star pbi-doc-generator on GitHub (MIT)" style="background:transparent;color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap">&#9733; Star</a>\n'
-        '    <a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable v1.2 .zip (no Python required)" style="background:#2563eb;color:#fff;border:1px solid #3b82f6;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap">&#11015; Download (.zip)</a>\n'
+        '    <a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable v1.3 .zip (no Python required)" style="background:#2563eb;color:#fff;border:1px solid #3b82f6;border-radius:6px;padding:3px 10px;font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap">&#11015; Download (.zip)</a>\n'
         '  </div>\n'
         '</div>\n'
     )
@@ -1700,18 +2152,39 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
             )
             model_bar = (
                 '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:7px 24px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
-                '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.2 DEMO</span><a href="../" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Full Multi-Workspace Catalog &amp; Report X-Ray</a></div>\n'
-                f'  <div style="display:flex;align-items:center;gap:8px"><a href="{repo_url}" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="{zip_url}" title="Direct download: Windows Portable .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.2 (.zip)</a></div>\n'
+                '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.3 DEMO</span><a href="../" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Full Multi-Workspace Catalog &amp; Report X-Ray</a></div>\n'
+                f'  <div style="display:flex;align-items:center;gap:8px"><a href="{repo_url}" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="{zip_url}" title="Direct download: Windows Portable v1.3 .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.3 (.zip)</a></div>\n'
                 '</div>\n'
             )
             mhtml = mhtml.replace("</head>", model_meta + "</head>", 1)
             mhtml = re.sub(r"(<body[^>]*>)", r"\1\n" + model_bar, mhtml, count=1)
             # Canonicalize GitHub Pages home links on published model pages (../ instead of ../index.html)
             mhtml = mhtml.replace('href="../index.html?ws=', 'href="../?ws=')
+            mhtml = mhtml.replace('href="../index.html#', 'href="../#')
             mhtml = mhtml.replace('href="../index.html"', 'href="../"')
             mf.write_text(mhtml, encoding="utf-8")
             prio = "0.7" if "-dev-" in mf.name or mf.name.endswith("-dev.html") else "0.8"
             sitemap_urls.append((model_url, "monthly", prio))
+
+    # Enrich docs/guide.html with LIVE v1.3 DEMO bar and favicon
+    guide_file = docs_dir / "guide.html"
+    if guide_file.is_file():
+        ghtml = guide_file.read_text(encoding="utf-8")
+        guide_meta = (
+            '  <link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
+            '  <style>@media print { .demo-tour-bar { display: none !important; } }</style>\n'
+        )
+        guide_bar = (
+            '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:7px 24px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
+            '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.3 DEMO</span><a href="./" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Live Demo Portal</a></div>\n'
+            f'  <div style="display:flex;align-items:center;gap:8px"><a href="{repo_url}" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="{zip_url}" title="Direct download: Windows Portable v1.3 .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.3 (.zip)</a></div>\n'
+            '</div>\n'
+        )
+        ghtml = ghtml.replace("</head>", guide_meta + "</head>", 1)
+        ghtml = re.sub(r"(<body[^>]*>)", r"\1\n" + guide_bar, ghtml, count=1)
+        ghtml = ghtml.replace('href="index.html"', 'href="./"')
+        guide_file.write_text(ghtml, encoding="utf-8")
+        sitemap_urls.append((f"{base_url}guide.html", "monthly", "0.7"))
 
     sitemap_entries = "\n".join(
         f"  <url>\n    <loc>{loc}</loc>\n    <lastmod>{today_iso}</lastmod>\n    <changefreq>{freq}</changefreq>\n    <priority>{prio}</priority>\n  </url>"
@@ -1732,4 +2205,4 @@ if __name__ == "__main__":
     print(f"Demo portal generated at: {idx}")
     if "--no-publish-docs" not in sys.argv:
         publish_to_docs(idx.parent, ROOT / "docs")
-        print(f"Published enriched Live v1.2 Demo with OpenGraph & Tour Bar to: {ROOT / 'docs'}")
+        print(f"Published enriched Live v1.3 Demo with OpenGraph & Tour Bar to: {ROOT / 'docs'}")

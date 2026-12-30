@@ -1,12 +1,12 @@
 # Power BI & Microsoft Fabric Doc Generator (pbi-doc-generator)
 
-> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric Architecture Portal, 16:9 Report X-Ray, End-to-End Medallion Lineage Explorer, Unused Column & Tabular Editor .csx Cleanup Generator, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.2.3).
+> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric Model Memory, Broken Visuals, 16:9 Report X-Ray, Refresh Reliability, End-to-End Medallion Lineage, Safe Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.3.0).
 
 `pbi-doc-generator` scans local files (`.pbix`, `.pbip`, `TMDL`, `PBIR`, Excel `.xlsx`, Fabric Git folders) and multi-workspace Power BI / Microsoft Fabric estates completely locally and read-only (`PowerBiReadOnlyClient`, zero telemetry, zero Tenant Admin permissions). Install via `pip install pbi-doc-generator` or download the zero-Python Windows Portable `.zip`.
 
 ## Live Demo & Core Links
 
-- [Live Interactive Demo Portal](https://djrien-ai.github.io/pbi-doc-generator/): Clickable v1.2 catalog with 16:9 Report X-Ray, Medallion Notebook lineage, RLS-bypass radar, and `.csx` cleanup export.
+- [Live Interactive Demo Portal](https://djrien-ai.github.io/pbi-doc-generator/): Clickable v1.3 catalog with Model size (Power BI Service), Refresh Reliability, 16:9 Report X-Ray, Medallion Notebook lineage, safe `.csx` cleanup dialog, and built-in Help + offline User Guide.
 - [Full LLM Technical Reference (llms-full.txt)](https://djrien-ai.github.io/pbi-doc-generator/llms-full.txt): Self-contained technical specification covering all 14 MCP tools, 4 slash prompts, CLI commands, comparison matrix, and FAQ.
 - [GitHub Repository](https://github.com/djrien-ai/pbi-doc-generator): Source code, issue tracker, CI workflows, and community discussions (MIT License).
 - [PyPI Package (pbi-doc-generator)](https://pypi.org/project/pbi-doc-generator/): Cross-platform Python 3.10+ package (`pip install pbi-doc-generator`).
@@ -19,7 +19,7 @@
 - [SKILL.md (AI Agent Playbook)](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/SKILL.md): Step-by-step tool orchestration rules, lineage disambiguation, and safe `.csx` cleanup workflows for AI coding agents.
 - [Architecture Overview](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/ARCHITECTURE_V1.md): Local catalog storage, TMDL/PBIR/Notebook AST parsers, and read-only transport design.
 - [Security & Privacy Policy](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/SECURITY.md): Hardcoded read-only API guard, in-memory OAuth tokens, and automatic secret masking.
-- [Changelog](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/CHANGELOG.md): Release history from v1.0 through v1.2.3.
+- [Changelog](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/CHANGELOG.md): Release history from v1.0 through v1.3.0.
 - [Roadmap](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/ROADMAP.md): Upcoming exploration items including optional `.vpax` VertiPaq Analyzer ingestion and nested Fabric Git workspaces.
 
 ## Live Demo Model Blueprints

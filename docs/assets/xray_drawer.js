@@ -22,6 +22,15 @@
     var pageFilter = "";
     var backdropEl = null;
     var drawerEl = null;
+    var lastTriggerEl = null;
+
+    function getActiveReportOrder() {
+        if (typeof window.PbiGetVisibleReportIds === "function") {
+            var vis = window.PbiGetVisibleReportIds();
+            if (Array.isArray(vis) && vis.length) return vis;
+        }
+        return reportOrder;
+    }
 
     function visualTag(vtype) {
         var t = String(vtype || "").toLowerCase();
@@ -254,12 +263,15 @@
                 return;
             }
             var navBtn = e.target.closest("[data-xray-step]");
-            if (navBtn && reportOrder.length > 1) {
-                var dir = parseInt(navBtn.getAttribute("data-xray-step"), 10);
-                var idx = reportOrder.indexOf(activeItemId);
-                if (idx !== -1) {
-                    var nxt = (idx + dir + reportOrder.length) % reportOrder.length;
-                    openDrawer(reportOrder[nxt]);
+            if (navBtn) {
+                var activeOrder = getActiveReportOrder();
+                if (activeOrder.length > 1) {
+                    var dir = parseInt(navBtn.getAttribute("data-xray-step"), 10);
+                    var idx = activeOrder.indexOf(activeItemId);
+                    if (idx !== -1) {
+                        var nxt = (idx + dir + activeOrder.length) % activeOrder.length;
+                        openDrawer(activeOrder[nxt], false, lastTriggerEl);
+                    }
                 }
                 return;
             }
@@ -271,17 +283,46 @@
                 renderDrawerContent();
                 return;
             }
+            var openPgBtn = e.target.closest("[data-xray-open-page]");
+            if (openPgBtn) {
+                var pIdxOpen = parseInt(openPgBtn.getAttribute("data-xray-open-page"), 10);
+                if (!isNaN(pIdxOpen) && pIdxOpen >= 0) {
+                    activePageIdx = pIdxOpen;
+                    var curIt2 = registry[activeItemId];
+                    activeVisIdx = defaultVisIndex(curIt2 && curIt2.pages ? curIt2.pages[activePageIdx] : null);
+                    renderDrawerContent();
+                }
+                return;
+            }
             var visGrp = e.target.closest("[data-xray-vis]");
             if (visGrp) {
                 activeVisIdx = parseInt(visGrp.getAttribute("data-xray-vis"), 10) || 0;
                 renderDrawerContent();
                 return;
             }
+            var navModelBtn = e.target.closest("[data-xray-nav-model]");
+            if (navModelBtn) {
+                var mHref = navModelBtn.getAttribute("data-xray-nav-model");
+                closeDrawer();
+                if (mHref) {
+                    var ctxM = (window.PbiGetReturnHashParams ? window.PbiGetReturnHashParams() : "");
+                    var fullMHref = ctxM ? (mHref + (mHref.indexOf("#") === -1 ? "#sec-overview" : "") + ctxM) : mHref;
+                    if (window.PbiNavigate) window.PbiNavigate(fullMHref);
+                    else window.location.href = fullMHref;
+                }
+                return;
+            }
             var traceBtn = e.target.closest("[data-trace-e2e]");
             if (traceBtn) {
                 var e2eId = traceBtn.getAttribute("data-trace-e2e");
+                var curRep = registry[activeItemId] || {};
                 closeDrawer();
-                if (window.PbiFocusLineage && e2eId) {
+                if (e2eId && curRep.from_index && curRep.model_slug) {
+                    var ctxSuffix = (window.PbiGetReturnHashParams ? window.PbiGetReturnHashParams() : "");
+                    var targetUrl = "models/" + curRep.model_slug + ".html#sec-lineage&focus=" + encodeURIComponent(e2eId) + ctxSuffix;
+                    if (window.PbiNavigate) window.PbiNavigate(targetUrl);
+                    else window.location.href = targetUrl;
+                } else if (window.PbiFocusLineage && e2eId) {
                     window.PbiFocusLineage(e2eId);
                 }
                 return;
@@ -303,7 +344,10 @@
                         target.scrollIntoView({ behavior: "smooth", block: "center" });
                     }
                 } else if (href) {
-                    window.location.href = href;
+                    var ctxJ = (window.PbiGetReturnHashParams ? window.PbiGetReturnHashParams() : "");
+                    var finalHref = (ctxJ && href.indexOf("#") !== -1) ? (href + ctxJ) : href;
+                    if (window.PbiNavigate) window.PbiNavigate(finalHref);
+                    else window.location.href = finalHref;
                 }
             }
         });
@@ -321,6 +365,10 @@
         backdropEl.classList.remove("is-open");
         drawerEl.classList.remove("is-open");
         document.body.classList.remove("xray-open-lock");
+        if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
+            try { lastTriggerEl.focus(); } catch (e) {}
+        }
+        lastTriggerEl = null;
     }
 
     function defaultVisIndex(pg) {
@@ -333,9 +381,10 @@
         return nonGrp >= 0 ? nonGrp : 0;
     }
 
-    function openDrawer(itemId, autoJumpBroken) {
+    function openDrawer(itemId, autoJumpBroken, triggerEl) {
         ensureDrawerDom();
         if (!registry[itemId]) return;
+        if (triggerEl !== undefined) lastTriggerEl = triggerEl;
         activeItemId = itemId;
         activePageIdx = 0;
         var firstPg = (registry[itemId].pages || [])[0] || null;
@@ -550,11 +599,12 @@
         }
 
         // Report X-Ray Drawer
-        var posIdx = reportOrder.indexOf(activeItemId);
-        var navHtml = reportOrder.length > 1 && posIdx !== -1
-            ? '<button type="button" class="lin-btn" data-xray-step="-1">&larr; Prev</button>' +
-              '<span style="font-size:11.5px;color:var(--fg-muted);padding:0 4px">' + (posIdx + 1) + ' / ' + reportOrder.length + '</span>' +
-              '<button type="button" class="lin-btn" data-xray-step="1">Next &rarr;</button>'
+        var activeOrder = getActiveReportOrder();
+        var posIdx = activeOrder.indexOf(activeItemId);
+        var navHtml = activeOrder.length > 1 && posIdx !== -1
+            ? '<button type="button" class="lin-btn" data-xray-step="-1" title="Previous report">&larr; Prev</button>' +
+              '<span style="font-size:11.5px;color:var(--fg-muted);padding:0 4px">' + (posIdx + 1) + ' / ' + activeOrder.length + '</span>' +
+              '<button type="button" class="lin-btn" data-xray-step="1" title="Next report">Next &rarr;</button>'
             : '';
 
         var pages = item.pages || [];
@@ -581,6 +631,8 @@
                         var pillParts = [];
                         if (f.broken) {
                             pillParts.push('<span class="badge badge-bad">Missing in Model</span>');
+                        } else if (f.leftover) {
+                            pillParts.push('<span class="badge badge-dim">Leftover (missing in model)</span>');
                         } else if (f.is_report_measure) {
                             pillParts.push('<span class="badge badge-warn">Report-Level DAX</span>');
                         }
@@ -589,14 +641,15 @@
                         }
                         var statusPill = pillParts.length ? '<span style="display:inline-flex;gap:4px;flex-wrap:wrap">' + pillParts.join("") + '</span>' : '';
                         var btnRow = [];
-                        if (!f.broken && f.anchor_href) {
+                        if (!f.broken && !f.leftover && f.anchor_href) {
                             btnRow.push('<button type="button" class="lin-btn" style="padding:2px 7px;font-size:10.5px" data-xray-jump-anchor="' + escHtml(f.anchor_href) + '">View in Model &rarr;</button>');
                         }
-                        if (!f.broken && f.e2e_id) {
+                        if (!f.broken && !f.leftover && f.e2e_id && (!item.from_index || item.model_slug)) {
                             btnRow.push('<button type="button" class="lin-btn" style="padding:2px 7px;font-size:10.5px;border-color:var(--accent);color:var(--accent)" data-trace-e2e="' + escHtml(f.e2e_id) + '">Trace to SQL &rarr;</button>');
                         }
                         var btnsMarkup = btnRow.length ? '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">' + btnRow.join("") + '</div>' : '';
-                        return '<div class="xray-field-item ' + (f.broken ? "is-broken" : "") + '">' +
+                        var itemCls = f.broken ? "is-broken" : (f.leftover ? "is-leftover" : "");
+                        return '<div class="xray-field-item ' + itemCls + '">' +
                             '<div style="display:flex;justify-content:space-between;align-items:center;gap:4px">' +
                               '<span style="font-weight:650;color:var(--fg-muted);font-size:10.5px">' + escHtml(f.role) + '</span>' +
                               statusPill +
@@ -642,6 +695,15 @@
                 addHiddenFilters(pg.hidden_hardcoded_filters, "Page");
                 addHiddenFilters(item.hidden_hardcoded_filters, "Report");
 
+                (selVis.broken_active_filters || []).forEach(function (bf) {
+                    var bTxt = bf.ref + (bf.condition && bf.condition.indexOf(bf.ref) === -1 ? (" (" + bf.condition + ")") : "");
+                    var bKey = ("active-missing:" + bTxt).toLowerCase();
+                    if (!seenFlt[bKey]) {
+                        seenFlt[bKey] = 1;
+                        filterChips.push('<span class="dep-chip xray-filter-hidden" title="Active visual filter with condition on a missing model field">Visual [Missing Field]: ' + escHtml(bTxt) + '</span>');
+                    }
+                });
+
                 (selVis.filters || []).forEach(function (x) {
                     var lbl = "Visual: " + x;
                     var lk = lbl.toLowerCase();
@@ -660,6 +722,15 @@
                 var filtHtml = filterChips.length
                     ? '<div style="margin-top:6px"><b style="font-size:11px;color:var(--fg-muted)">Active Visual, Page &amp; Report Filters:</b><div class="lin-list" style="margin-top:4px">' +
                       filterChips.join("") + '</div></div>'
+                    : '';
+
+                var extraLeftovers = (selVis.leftover_refs || []).filter(function (lo) {
+                    return lo && lo.kind !== "sort" && lo.kind !== "formatting";
+                });
+                var leftoverHtml = extraLeftovers.length
+                    ? '<div class="xray-leftover-note"><b>Leftover filter reference (no condition):</b> ' +
+                      extraLeftovers.map(function (lo) { return escHtml(lo.ref || ""); }).join(", ") +
+                      '</div>'
                     : '';
 
                 var staleBmHtml = "";
@@ -686,6 +757,7 @@
                     '<div style="font-weight:650;font-size:11.5px;margin-top:4px">Bound Fields (' + flds.length + ')</div>' +
                     fldsHtml +
                     filtHtml +
+                    leftoverHtml +
                     staleBmHtml;
             } else {
                 inspHtml = '<div style="color:var(--fg-muted)">No visible visuals on this page.</div>';
@@ -715,6 +787,16 @@
                       '</div>' +
                     '</div>' +
                     '<div class="xray-svg-wrap">' + renderWireframeSvg(pg, visuals) + '</div>' +
+                    (function () {
+                        var lg = window.PBI_HELP_DATA && window.PBI_HELP_DATA.legends && window.PBI_HELP_DATA.legends.xray;
+                        if (!lg || !lg.items) return '';
+                        return '<div class="inline-legend-bar" data-legend-kind="xray" style="margin:8px 0 0 0">' +
+                            '<span class="inline-legend-title">' + escHtml(lg.title) + ':</span>' +
+                            lg.items.map(function (it) {
+                                return '<span class="inline-legend-item" title="' + escHtml(it.desc) + '"><span class="legend-dot is-' + escHtml(it.swatch) + '"></span><b>' + escHtml(it.label) + '</b></span>';
+                            }).join("") +
+                        '</div>';
+                    })() +
                   '</div>' +
                   '<div class="xray-inspector-pane">' + inspHtml + '</div>' +
                 '</div>';
@@ -726,56 +808,70 @@
 
         var crossBadge = item.cross_workspace ? '<span class="badge badge-accent">Cross-Workspace Thin Report</span>' : '<span class="badge badge-ok">Same-Workspace Report</span>';
         var brokenTargets = getBrokenTargets(item);
+        var activeWarnRefs = (item.broken_active_filters || []).concat(item.broken_report_dax || []);
         var brokenBadge = "";
+        var warnRefsBadge = "";
         var brokenStripHtml = "";
-        if (brokenTargets.length > 0 || item.broken_count) {
-            if (brokenTargets.length > 0) {
-                if (activeBrokenCursor >= 0 && activeBrokenCursor < brokenTargets.length) {
-                    brokenBadge =
-                        '<span class="xray-broken-stepper">' +
-                        '<button type="button" data-xray-broken-step="-1" title="Previous broken visual">&larr;</button>' +
-                        '<span data-xray-broken-go="' + activeBrokenCursor + '" style="cursor:pointer">! Broken visual ' + (activeBrokenCursor + 1) + ' / ' + brokenTargets.length + ' (' + (item.broken_count || brokenTargets.length) + ' fields)</span>' +
-                        '<button type="button" data-xray-broken-step="1" title="Next broken visual">&rarr;</button>' +
-                        '</span>';
-                } else {
-                    brokenBadge =
-                        '<button type="button" class="badge-bad-btn" data-xray-broken-go="0" title="Click to jump straight to broken visual #1">' +
-                        '! ' + (item.broken_count || brokenTargets.length) + ' broken field(s) in ' + brokenTargets.length + ' visual(s) &bull; Jump &rarr;' +
-                        '</button>';
-                }
-                brokenStripHtml =
-                    '<div style="padding:8px 14px;border-radius:9px;background:var(--bad-bg);border:1px solid rgba(185,28,28,0.28);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">' +
-                    '<b style="color:var(--bad)">Broken Field Bindings (' + brokenTargets.length + '):</b>' +
-                    brokenTargets.slice(0, 12).map(function (bt, bi) {
-                        var activeStyle = bi === activeBrokenCursor ? 'border-color:var(--bad);background:var(--surface);font-weight:700' : '';
-                        return '<button type="button" class="dep-chip" style="cursor:pointer;' + activeStyle + '" data-xray-broken-go="' + bi + '">' +
-                            escHtml(midTrunc(bt.pageName, 18) + ' > ' + midTrunc(bt.visTitle, 22)) + ' (' + bt.fieldCount + ')' +
-                            '</button>';
-                    }).join("") +
-                    '</div>';
+        if (brokenTargets.length > 0) {
+            if (activeBrokenCursor >= 0 && activeBrokenCursor < brokenTargets.length) {
+                brokenBadge =
+                    '<span class="xray-broken-stepper">' +
+                    '<button type="button" data-xray-broken-step="-1" title="Previous broken visual">&larr;</button>' +
+                    '<span data-xray-broken-go="' + activeBrokenCursor + '" style="cursor:pointer">! Broken visual ' + (activeBrokenCursor + 1) + ' / ' + brokenTargets.length + '</span>' +
+                    '<button type="button" data-xray-broken-step="1" title="Next broken visual">&rarr;</button>' +
+                    '</span>';
             } else {
-                brokenBadge = '<span class="badge badge-bad">' + item.broken_count + ' broken field(s)</span>';
-                if (item.broken_refs && item.broken_refs.length) {
-                    brokenStripHtml =
-                        '<div style="padding:8px 14px;border-radius:9px;background:var(--bad-bg);border:1px solid rgba(185,28,28,0.28);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">' +
-                        '<b style="color:var(--bad)">Broken Filter / DAX Bindings (' + item.broken_refs.length + '):</b>' +
-                        item.broken_refs.slice(0, 12).map(function (br) {
-                            return '<span class="dep-chip" style="border-color:var(--bad);color:var(--bad);background:var(--surface)">' +
-                                escHtml((br.page || "Report") + " > " + (br.visual || "Filter") + ": " + (br.ref || "")) +
-                                '</span>';
-                        }).join("") +
-                        '</div>';
-                }
+                brokenBadge =
+                    '<button type="button" class="badge-bad-btn" data-xray-broken-go="0" title="Click to jump straight to broken visual #1">' +
+                    '! ' + brokenTargets.length + ' broken visual' + (brokenTargets.length === 1 ? '' : 's') + ' &bull; Jump &rarr;' +
+                    '</button>';
             }
+            brokenStripHtml +=
+                '<div style="padding:8px 14px;border-radius:9px;background:var(--bad-bg);border:1px solid rgba(185,28,28,0.28);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">' +
+                '<b style="color:var(--bad)">Broken Visuals (' + brokenTargets.length + '):</b>' +
+                brokenTargets.slice(0, 12).map(function (bt, bi) {
+                    var activeStyle = bi === activeBrokenCursor ? 'border-color:var(--bad);background:var(--surface);font-weight:700' : '';
+                    return '<button type="button" class="dep-chip" style="cursor:pointer;' + activeStyle + '" data-xray-broken-go="' + bi + '">' +
+                        escHtml(midTrunc(bt.pageName, 18) + ' > ' + midTrunc(bt.visTitle, 22)) + ' (' + bt.fieldCount + ')' +
+                        '</button>';
+                }).join("") +
+                '</div>';
+        }
+        if (activeWarnRefs.length > 0) {
+            warnRefsBadge = '<span class="badge badge-warn">' + activeWarnRefs.length + ' active filter / DAX warning' + (activeWarnRefs.length === 1 ? '' : 's') + '</span>';
+            var pageIdxByName = {};
+            (item.pages || []).forEach(function (pgObj, pIdx2) {
+                if (pgObj && pgObj.name) pageIdxByName[String(pgObj.name).toLowerCase()] = pIdx2;
+            });
+            brokenStripHtml +=
+                '<div style="padding:8px 14px;border-radius:9px;background:var(--warn-bg);border:1px solid rgba(180,83,9,0.28);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">' +
+                '<b style="color:var(--warn)">Active Filters &amp; Unused Report DAX on Missing Fields (' + activeWarnRefs.length + '):</b>' +
+                activeWarnRefs.slice(0, 12).map(function (br) {
+                    var pgNm = br.page || "Report";
+                    var condPart = br.condition ? (" [" + br.condition + "]") : "";
+                    var whereLbl = pgNm + " > " + (br.visual || "Filter") + ": " + (br.ref || "") + condPart;
+                    var matchedPgIdx = pageIdxByName[String(pgNm).toLowerCase()];
+                    if (typeof matchedPgIdx === "number") {
+                        return '<button type="button" class="dep-chip" style="cursor:pointer;border-color:var(--warn);color:var(--warn);background:var(--surface)" data-xray-open-page="' + matchedPgIdx + '" title="Open page ' + escHtml(pgNm) + '">' +
+                            escHtml(whereLbl) + ' &rarr;</button>';
+                    }
+                    return '<span class="dep-chip" style="border-color:var(--warn);color:var(--warn);background:var(--surface)">' +
+                        escHtml(whereLbl) +
+                        '</span>';
+                }).join("") +
+                '</div>';
         }
         var shadowBadge = item.report_measures_count ? '<span class="badge badge-warn">' + item.report_measures_count + ' report-level DAX</span>' : '';
+        var modelLinkHtml = (item.from_index && item.model_slug)
+            ? '<button type="button" class="lin-btn" style="padding:1px 7px;font-size:11.5px;border-color:var(--accent);color:var(--accent);font-weight:700" data-xray-nav-model="models/' + escHtml(item.model_slug) + '.html">' + escHtml(item.model_name) + ' &rarr;</button>'
+            : '<b>' + escHtml(item.model_name) + '</b>';
 
         drawerEl.innerHTML =
             '<div class="xray-header">' +
               '<div>' +
-                '<div class="model-meta">' + crossBadge + '<span class="badge">Workspace: ' + escHtml(item.workspace) + '</span>' + brokenBadge + shadowBadge + '</div>' +
+                '<div class="model-meta">' + crossBadge + '<span class="badge">Workspace: ' + escHtml(item.workspace) + '</span>' + brokenBadge + warnRefsBadge + shadowBadge + '</div>' +
                 '<h3>' + escHtml(item.name) + '</h3>' +
-                '<div style="font-size:12px;color:var(--fg-muted)">Bound Semantic Model: <b>' + escHtml(item.model_name) + '</b> (' + escHtml(item.model_workspace) + ')</div>' +
+                '<div style="font-size:12px;color:var(--fg-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap">Bound Semantic Model: ' + modelLinkHtml + ' <span>(' + escHtml(item.model_workspace) + ')</span></div>' +
               '</div>' +
               '<div class="xray-header-controls">' +
                 navHtml +
@@ -847,7 +943,7 @@
         var btn = e.target.closest("[data-open-xray]");
         if (!btn) return;
         e.preventDefault();
-        openDrawer(btn.getAttribute("data-open-xray"), btn.hasAttribute("data-xray-jump-broken"));
+        openDrawer(btn.getAttribute("data-open-xray"), btn.hasAttribute("data-xray-jump-broken"), btn);
     });
 
     window.PbiOpenXray = openDrawer;

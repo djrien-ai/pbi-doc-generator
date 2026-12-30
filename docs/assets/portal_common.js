@@ -18,6 +18,56 @@
         window.location.href = href;
     };
 
+    window.PbiHash = {
+        raw: function () {
+            var h = "";
+            try { h = String(window.location.hash || "").replace(/^#/, ""); } catch (e) {}
+            if (!h && window.PBIDOC_SHELL && window.PBIDOC_SHELL.hash) {
+                h = String(window.PBIDOC_SHELL.hash || "").replace(/^#/, "");
+            }
+            return h;
+        },
+        parse: function (overrideRaw) {
+            var s = (overrideRaw !== undefined ? String(overrideRaw || "") : window.PbiHash.raw()).replace(/^#/, "");
+            var out = { base: "", params: {} };
+            if (!s) return out;
+            var parts = s.split("&");
+            out.base = parts[0] || "";
+            for (var i = 1; i < parts.length; i++) {
+                var seg = parts[i];
+                if (!seg) continue;
+                var eq = seg.indexOf("=");
+                if (eq > 0) {
+                    var k = decodeURIComponent(seg.slice(0, eq));
+                    var v = decodeURIComponent(seg.slice(eq + 1));
+                    out.params[k] = v;
+                }
+            }
+            return out;
+        },
+        build: function (base, params) {
+            var out = String(base || "");
+            if (params && typeof params === "object") {
+                Object.keys(params).forEach(function (k) {
+                    var v = params[k];
+                    if (v !== undefined && v !== null && String(v) !== "" && String(v) !== "all") {
+                        out += "&" + encodeURIComponent(k) + "=" + encodeURIComponent(String(v));
+                    }
+                });
+            }
+            return out;
+        },
+        set: function (hashStr) {
+            var clean = String(hashStr || "").replace(/^#/, "");
+            if (window.PBIDOC_SHELL) window.PBIDOC_SHELL.hash = clean;
+            try {
+                if (window.history && typeof window.history.replaceState === "function") {
+                    window.history.replaceState(null, "", clean ? ("#" + clean) : (location.pathname + location.search));
+                }
+            } catch (e) {}
+        }
+    };
+
     var saved = safeGet("pbidoc-v1-theme");
     if (saved) document.documentElement.setAttribute("data-theme", saved);
 
@@ -199,7 +249,8 @@
 
     function isStudioServer() {
         return (location.protocol === "http:" || location.protocol === "https:") &&
-            (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+            (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+            /^\/portal(\/|$)/.test(location.pathname || "");
     }
 
     function buildModelSpecFromGraph(modelId, modelName, modelWs) {
@@ -455,6 +506,7 @@
             meta.name = models[0].name || "";
         }
         var savedSpUrl = safeGet("pbidoc-v11-sp-url") || "";
+        var anonChecked = false;
 
         function renderModalBody() {
             var curSlug = meta.slug || (models[0] && models[0].slug) || "";
@@ -472,19 +524,29 @@
 
             var chaptersHtml = "";
             if (scope === "model" && meta.isModelPage && curSlug === getPageModelMeta().slug) {
-                chaptersHtml =
-                    '<div class="print-chap-pills">' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-overview" checked> 1. Overview</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-schema" checked> 2. Star Schema</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-tables" checked> 3. Tables &amp; SQL</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-dax" checked> 4. DAX Catalog</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-lineage"> 5. Lineage</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-security" checked> 6. RLS &amp; Reports</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-health" checked> 7. Health Checks</label>' +
-                    '</div>';
+                var chapDefs = [
+                    ["sec-overview", "Overview", true],
+                    ["sec-schema", "Star Schema", true],
+                    ["sec-tables", "Sources & Tables", true],
+                    ["sec-dax", "DAX Measures", true],
+                    ["sec-lineage", "Model Lineage", false],
+                    ["sec-reports", "Bound Reports", true],
+                    ["sec-security", "RLS & Access", true],
+                    ["sec-health", "Health & Governance", true],
+                    ["sec-refresh", "Refresh Reliability", true],
+                    ["sec-cleanup", "Cleanup & Maintenance", true]
+                ];
+                var pillsArr = [];
+                chapDefs.forEach(function (cd) {
+                    if (document.getElementById(cd[0])) {
+                        pillsArr.push('<label><input type="checkbox" class="pub-ch-chk" value="' + cd[0] + '"' + (cd[2] ? " checked" : "") + '> ' + cd[1] + '</label>');
+                    }
+                });
+                chaptersHtml = '<div class="print-chap-pills">' + pillsArr.join("") + '</div>';
             }
 
             var validInitialSp = /^https:\/\//i.test((savedSpUrl || "").trim());
+            var studioReqMsg = "Open this portal from Studio to create this export.";
             var spCardBody = studio
                 ? ('<input type="url" id="pubSpUrlInput" value="' + savedSpUrl.replace(/"/g, "&quot;") + '" placeholder="https://contoso.sharepoint.com/sites/BI/Shared%20Documents/Portal" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--fg);font-size:12px">' +
                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
@@ -495,9 +557,9 @@
                      '<button type="button" class="publish-top-btn" id="btnDirectPublishSp"' + (validInitialSp ? '' : ' disabled title="Paste a https:// SharePoint Document Library URL above first"') + '>Publish Directly to SharePoint &rarr;</button>' +
                      '<button type="button" class="lin-btn" id="btnDownloadSpFile">Download SharePoint File</button>' +
                    '</div>')
-                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-doc-generator studio</code> for 1-click direct URL publishing.</p>' +
+                : ('<p>' + studioReqMsg + ' (Run <code>pbi-doc-generator studio</code> to package a self-contained SharePoint file or publish directly.)</p>' +
                    '<div class="publish-card-actions">' +
-                     '<button type="button" class="publish-top-btn" id="btnDownloadSpFile">Download SharePoint File (.html)</button>' +
+                     '<button type="button" class="lin-btn" id="btnDownloadSpFile" disabled title="' + studioReqMsg + '">Download SharePoint File (.html)</button>' +
                    '</div>');
 
             modal.innerHTML =
@@ -518,15 +580,17 @@
                       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
                         '<div class="view-toggle" role="group" aria-label="Export scope">' +
                           (models.length > 0 || meta.isModelPage
-                            ? '<button type="button" class="view-btn ' + (scope === "model" ? "active" : "") + '" data-pub-scope="model">This Semantic Model</button>'
+                            ? '<button type="button" class="view-btn ' + (scope === "model" ? "active" : "") + '" data-pub-scope="model">' + (meta.isModelPage ? "This Semantic Model" : "Selected Semantic Model") + '</button>'
                             : '') +
                           '<button type="button" class="view-btn ' + (scope === "catalog" ? "active" : "") + '" data-pub-scope="catalog">Entire Catalog (' + (models.length || 1) + ')</button>' +
                         '</div>' +
                         modelPickerHtml +
                       '</div>' +
-                      '<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
-                        '<input type="checkbox" id="pubAnonChk"> Anonymize owners &amp; emails' +
-                      '</label>' +
+                      (studio
+                        ? ('<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
+                           '<input type="checkbox" id="pubAnonChk"' + (anonChecked ? ' checked' : '') + '> Anonymize owners &amp; emails' +
+                           '</label>')
+                        : '') +
                     '</div>' +
 
                     '<div class="publish-grid">' +
@@ -536,23 +600,28 @@
                           ? "A4 print-optimized layout (hides navigation chrome, switches to crisp light ink, prevents split code/tables)."
                           : "Prints the active catalog view cleanly as an executive PDF inventory.") + '</p>' +
                         chaptersHtml +
+                        (studio && anonChecked
+                          ? '<div class="pub-anon-note" id="pubPrintAnonNote" role="status">Print does not anonymize. Download the anonymized HTML first, then print that file.</div>'
+                          : '') +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
-                            ? ('<button type="button" class="publish-top-btn" data-pub-print="exec">Print Executive Summary PDF</button>' +
-                               '<button type="button" class="lin-btn" data-pub-print="full">Print Full Technical Blueprint</button>')
-                            : '<button type="button" class="publish-top-btn" data-pub-print="catalog">Print Current Catalog View</button>') +
+                            ? ('<button type="button" class="publish-top-btn" data-pub-print="exec"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Executive Summary PDF</button>' +
+                               '<button type="button" class="lin-btn" data-pub-print="full"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Full Technical Blueprint</button>')
+                            : '<button type="button" class="publish-top-btn" data-pub-print="catalog"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Current Catalog View</button>') +
                         '</div>' +
                       '</div>' +
 
                       '<div class="publish-card">' +
                         '<h4>2. Standalone HTML or Offline .zip</h4>' +
-                        '<p>' + (scope === "model"
-                          ? "Self-contained interactive HTML file for <b>" + curModelLabel.replace(/</g, "&lt;") + "</b> (Star Schema, formatted DAX, SQL &amp; Report X-Ray wireframes in 1 file)."
-                          : "Share the complete multi-model portal by email, network drive, or static web server.") + '</p>' +
+                        '<p>' + (studio
+                          ? (scope === "model"
+                              ? "Self-contained interactive HTML file for <b>" + curModelLabel.replace(/</g, "&lt;") + "</b> (Star Schema, formatted DAX, SQL &amp; Report X-Ray wireframes in 1 file)."
+                              : "Share the complete multi-model portal by email, network drive, or static web server.")
+                          : studioReqMsg) + '</p>' +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
-                            ? '<button type="button" class="publish-top-btn" data-pub-html="model-single">Download Standalone Model (.html)</button>'
-                            : ('<button type="button" class="publish-top-btn" data-pub-html="catalog-single">Single-File Portal (.html)</button>' +
+                            ? '<button type="button" class="' + (studio ? 'publish-top-btn' : 'lin-btn') + '" data-pub-html="model-single"' + (studio ? '' : (' disabled title="' + studioReqMsg + '"')) + '>Download Standalone Model (.html)</button>'
+                            : ('<button type="button" class="' + (studio ? 'publish-top-btn' : 'lin-btn') + '" data-pub-html="catalog-single"' + (studio ? '' : (' disabled title="' + studioReqMsg + '"')) + '>Single-File Portal (.html)</button>' +
                                (studio ? '<button type="button" class="lin-btn" data-pub-html="catalog-zip">Offline Site Bundle (.zip)</button>' : ''))) +
                         '</div>' +
                       '</div>' +
@@ -564,17 +633,20 @@
                       '</div>' +
 
                       '<div class="publish-card">' +
-                        '<h4>' + (scope === "model" ? "4. Editable Spec &amp; Data Dictionary" : "4. Portfolio Inventory &amp; Governance Backlog") + '</h4>' +
+                        '<h4>' + (scope === "model" ? "4. Editable Spec &amp; Data Dictionary" : "4. Catalog Inventory &amp; Governance Backlog") + '</h4>' +
                         '<p>' + (scope === "model"
                           ? "Generate handover files for Confluence, Word, Git, or Excel governance reviews."
-                          : "Export portfolio inventory &amp; prioritized governance findings.") + '</p>' +
+                          : "Export catalog inventory &amp; prioritized governance findings.") + '</p>' +
+                        (studio && anonChecked && scope === "catalog"
+                          ? '<div class="pub-anon-note" id="pubCsvAnonNote" role="status">Governance Backlog (.csv) does not anonymize. Download the anonymized HTML first, then export from that file.</div>'
+                          : '') +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
                             ? ('<button type="button" class="lin-btn" data-pub-spec="doc">Word Spec (.doc)</button>' +
                                '<button type="button" class="lin-btn" data-pub-spec="md">Markdown (.md)</button>' +
                                '<button type="button" class="lin-btn" data-pub-spec="csv">Data Dictionary (.csv)</button>')
                             : ('<button type="button" class="lin-btn" data-export-catalog-md="1">Catalog Inventory (.md)</button>' +
-                               '<button type="button" class="lin-btn" data-pub-gov-csv="1">Governance Backlog (.csv)</button>')) +
+                               '<button type="button" class="lin-btn" data-pub-gov-csv="1"' + (studio && anonChecked ? ' disabled title="Governance Backlog (.csv) does not anonymize. Download the anonymized HTML first, then export from that file."' : '') + '>Governance Backlog (.csv)</button>')) +
                         '</div>' +
                       '</div>' +
                     '</div>' +
@@ -588,6 +660,15 @@
                     var mFound = models.find(function (m) { return m.slug === meta.slug; });
                     if (mFound) meta.name = mFound.name;
                     renderModalBody();
+                });
+            }
+            var anonEl = modal.querySelector("#pubAnonChk");
+            if (anonEl) {
+                anonEl.addEventListener("change", function () {
+                    anonChecked = !!anonEl.checked;
+                    renderModalBody();
+                    var nextAnon = modal.querySelector("#pubAnonChk");
+                    if (nextAnon) { try { nextAnon.focus(); } catch (e) {} }
                 });
             }
             var spInpEl = modal.querySelector("#pubSpUrlInput");
@@ -624,6 +705,7 @@
 
             var prBtn = ev.target.closest("[data-pub-print]");
             if (prBtn) {
+                if (prBtn.disabled || (studio && anonFlag === "1")) return;
                 var pMode = prBtn.getAttribute("data-pub-print");
                 if (pMode === "catalog") {
                     runCleanPrint("exec");
@@ -651,39 +733,24 @@
 
             var htmlBtn = ev.target.closest("[data-pub-html]");
             if (htmlBtn) {
+                if (!studio || htmlBtn.disabled) return;
                 var hKind = htmlBtn.getAttribute("data-pub-html");
-                if (studio) {
-                    if (hKind === "model-single") {
-                        window.location.href = "/api/export-site?format=single&model=" + encodeURIComponent(curSlug) + "&anonymous=" + anonFlag;
-                    } else if (hKind === "catalog-zip") {
-                        window.location.href = "/api/export-site?format=zip&anonymous=" + anonFlag;
-                    } else {
-                        window.location.href = "/api/export-site?format=single&anonymous=" + anonFlag;
-                    }
+                if (hKind === "model-single") {
+                    window.location.href = "/api/export-site?format=single&model=" + encodeURIComponent(curSlug) + "&anonymous=" + anonFlag;
+                } else if (hKind === "catalog-zip") {
+                    window.location.href = "/api/export-site?format=zip&anonymous=" + anonFlag;
                 } else {
-                    var clone = document.documentElement.cloneNode(true);
-                    var mRem = clone.querySelector("#pbiPublishModal");
-                    if (mRem) mRem.remove();
-                    if (hKind === "model-single") clone.setAttribute("data-standalone-model", "1");
-                    triggerDownload(slugFile(hKind === "model-single" ? (curSlug + "_Documentation") : "PBI_Portal") + ".html", "text/html;charset=utf-8", "<!DOCTYPE html>\n" + clone.outerHTML);
+                    window.location.href = "/api/export-site?format=single&anonymous=" + anonFlag;
                 }
                 return;
             }
 
             var dlSpBtn = ev.target.closest("#btnDownloadSpFile");
             if (dlSpBtn) {
+                if (!studio || dlSpBtn.disabled) return;
                 var useAspx = (modal.querySelector("#pubSpAspxChk") && modal.querySelector("#pubSpAspxChk").checked) ? "1" : "0";
-                if (studio) {
-                    var qModel = (scope === "model" && curSlug) ? ("&model=" + encodeURIComponent(curSlug)) : "";
-                    window.location.href = "/api/export-site?format=single&aspx=" + useAspx + "&anonymous=" + anonFlag + qModel;
-                } else {
-                    var cloneSp = document.documentElement.cloneNode(true);
-                    var mRem2 = cloneSp.querySelector("#pbiPublishModal");
-                    if (mRem2) mRem2.remove();
-                    if (scope === "model") cloneSp.setAttribute("data-standalone-model", "1");
-                    var ext = useAspx === "1" ? ".aspx" : ".html";
-                    triggerDownload(slugFile(scope === "model" ? (curSlug + "_SharePoint") : "PBI_Portal_SharePoint") + ext, "text/html;charset=utf-8", "<!DOCTYPE html>\n" + cloneSp.outerHTML);
-                }
+                var qModel = (scope === "model" && curSlug) ? ("&model=" + encodeURIComponent(curSlug)) : "";
+                window.location.href = "/api/export-site?format=single&aspx=" + useAspx + "&anonymous=" + anonFlag + qModel;
                 return;
             }
 
@@ -747,6 +814,7 @@
 
             var govCsvBtn = ev.target.closest("[data-pub-gov-csv]");
             if (govCsvBtn) {
+                if (govCsvBtn.disabled || (studio && anonFlag === "1")) return;
                 exportGovernanceCsv();
                 return;
             }
@@ -773,6 +841,815 @@
             }
         } catch (e) {}
     });
+
+    function _csCommentJs(val) {
+        var s = String(val || "");
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c < 0x20 || c === 0x7F || c === 0x0085 || c === 0x2028 || c === 0x2029) {
+                out += " ";
+            } else {
+                out += s.charAt(i);
+            }
+        }
+        return out;
+    }
+
+    function _csEscapeJs(val) {
+        var s = String(val || "");
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var ch = s.charAt(i);
+            var c = s.charCodeAt(i);
+            if (ch === "\\") out += "\\\\";
+            else if (ch === '"') out += '\\"';
+            else if (c === 0x0D) out += "\\r";
+            else if (c === 0x0A) out += "\\n";
+            else if (c === 0x09) out += "\\t";
+            else if (c === 0x00) out += "\\0";
+            else if (c < 0x20 || c === 0x7F || c === 0x0085 || c === 0x2028 || c === 0x2029) {
+                var hx = c.toString(16);
+                while (hx.length < 4) hx = "0" + hx;
+                out += "\\u" + hx;
+            } else {
+                out += ch;
+            }
+        }
+        return out;
+    }
+    window.PbiCsEscape = _csEscapeJs;
+    window.PbiCsCommentSanitize = _csCommentJs;
+
+    function _escHtmlJs(val) {
+        return String(val || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function _fmtBytesJs(b) {
+        var n = Number(b || 0);
+        if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MB";
+        if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+        return n + " B";
+    }
+
+    function buildCleanupCsxScript(data, selCols, selMeas, action) {
+        var act = action === "delete" ? "delete" : "hide";
+        var modelName = _csCommentJs(data.model || "Model");
+        var wsName = _csCommentJs(data.workspace || "");
+        var depTag = "[Deprecated by pbi-doc-generator audit]";
+        var lines = [
+            "// ============================================================================",
+            "// pbi-doc-generator Tabular Editor 2/3 Cleanup Script (.csx)",
+            "// Model:           " + modelName,
+            "// Workspace:       " + wsName,
+            "// Action:          " + act.toUpperCase(),
+            "// Scanned Reports: " + (data.scanned_reports || 0) + " of " + (data.total_reports || 0) + " bound report(s)",
+            "// Target Measures: " + selMeas.length + " (ordered leaf-first for dependency safety)",
+            "// Target Columns:  " + selCols.length,
+            "// ============================================================================",
+            "// SAFETY CHECKLIST BEFORE EXECUTION:",
+            "// 1. Verify unscanned workspaces, Analyze in Excel workbooks, Paginated Reports, and downstream composite models.",
+            "// 2. Back up your semantic model (.bim / .pbip) or commit to Git first.",
+            "// 3. Prefer Hide before permanently deleting fields.",
+            "// ============================================================================",
+            "",
+            "int affectedMeasures = 0;",
+            "int affectedColumns = 0;",
+            'string deprecationTag = "' + _csEscapeJs(depTag) + '";',
+            ""
+        ];
+
+        if (selMeas.length) {
+            lines.push("// --- Unused DAX Measures (leaf-first dependency order) ---");
+            selMeas.forEach(function (m) {
+                var tEsc = _csEscapeJs(m.table);
+                var nEsc = _csEscapeJs(m.name);
+                lines.push('if (Model.Tables.Contains("' + tEsc + '") && Model.Tables["' + tEsc + '"].Measures.Contains("' + nEsc + '"))');
+                lines.push("{");
+                lines.push('    var m = Model.Tables["' + tEsc + '"].Measures["' + nEsc + '"];');
+                if (act === "hide") {
+                    lines.push("    m.IsHidden = true;");
+                    lines.push("    if (string.IsNullOrEmpty(m.Description) || !m.Description.Contains(deprecationTag))");
+                    lines.push("    {");
+                    lines.push('        m.Description = string.IsNullOrEmpty(m.Description) ? deprecationTag : m.Description + "\\n" + deprecationTag;');
+                    lines.push("    }");
+                } else {
+                    lines.push("    m.Delete();");
+                }
+                lines.push("    affectedMeasures++;");
+                lines.push("}");
+                lines.push("");
+            });
+        }
+
+        if (selCols.length) {
+            lines.push("// --- Unused Columns ---");
+            selCols.forEach(function (c) {
+                var tEsc = _csEscapeJs(c.table);
+                var nEsc = _csEscapeJs(c.name);
+                lines.push('if (Model.Tables.Contains("' + tEsc + '") && Model.Tables["' + tEsc + '"].Columns.Contains("' + nEsc + '"))');
+                lines.push("{");
+                lines.push('    var c = Model.Tables["' + tEsc + '"].Columns["' + nEsc + '"];');
+                if (act === "hide") {
+                    lines.push("    c.IsHidden = true;");
+                    lines.push("    if (string.IsNullOrEmpty(c.Description) || !c.Description.Contains(deprecationTag))");
+                    lines.push("    {");
+                    lines.push('        c.Description = string.IsNullOrEmpty(c.Description) ? deprecationTag : c.Description + "\\n" + deprecationTag;');
+                    lines.push("    }");
+                } else {
+                    lines.push("    c.Delete();");
+                }
+                lines.push("    affectedColumns++;");
+                lines.push("}");
+                lines.push("");
+            });
+        }
+
+        lines.push('Info("Cleanup (" + "' + act.toUpperCase() + '" + ") complete: " + affectedMeasures + " measure(s) and " + affectedColumns + " column(s) updated.");');
+        return lines.join("\n") + "\n";
+    }
+
+    function openCleanupDialog(initialScope, triggerEl) {
+        var tag = document.getElementById("cleanupDialogData");
+        if (!tag) return;
+        var data;
+        try { data = JSON.parse(tag.textContent || "{}"); } catch (e) { return; }
+        var cols = Array.isArray(data.columns) ? data.columns : [];
+        var meas = Array.isArray(data.measures) ? data.measures : [];
+        if (!cols.length && !meas.length) return;
+
+        var returnFocusEl = triggerEl || document.activeElement;
+        var modal = document.getElementById("pbiCleanupModal");
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.id = "pbiCleanupModal";
+            modal.className = "pbi-modal-backdrop";
+            modal.setAttribute("data-print-hide", "1");
+            document.body.appendChild(modal);
+        }
+
+        var selectedCols = new Set();
+        var selectedMeas = new Set();
+        var action = "hide";
+        var deleteConfirmed = false;
+        var statusMsg = "";
+        var statusTone = "";
+        var fallbackScript = "";
+
+        function applyPreset(scopeKey) {
+            selectedCols.clear();
+            selectedMeas.clear();
+            if (scopeKey === "columns") {
+                cols.forEach(function (_, i) { selectedCols.add(i); });
+                if (!cols.length) meas.forEach(function (_, i) { selectedMeas.add(i); });
+            } else if (scopeKey === "measures") {
+                meas.forEach(function (_, i) { selectedMeas.add(i); });
+                if (!meas.length) cols.forEach(function (_, i) { selectedCols.add(i); });
+            } else {
+                cols.forEach(function (_, i) { selectedCols.add(i); });
+                meas.forEach(function (_, i) { selectedMeas.add(i); });
+            }
+            deleteConfirmed = false;
+            statusMsg = "";
+            fallbackScript = "";
+        }
+
+        applyPreset(initialScope || "both");
+
+        function getSelectedLists() {
+            var sCols = [];
+            cols.forEach(function (c, i) { if (selectedCols.has(i)) sCols.push(c); });
+            var sMeas = [];
+            meas.forEach(function (m, i) { if (selectedMeas.has(i)) sMeas.push(m); });
+            return { cols: sCols, meas: sMeas };
+        }
+
+        function getMissingDependents(lists) {
+            var selRefs = new Set();
+            lists.cols.forEach(function (c) { if (c.ref) selRefs.add(c.ref); });
+            lists.meas.forEach(function (m) { if (m.ref) selRefs.add(m.ref); });
+            var missing = [];
+            var seenMiss = new Set();
+            lists.cols.concat(lists.meas).forEach(function (item) {
+                (item.dependents || []).forEach(function (depRef) {
+                    if (depRef && !selRefs.has(depRef) && !seenMiss.has(depRef)) {
+                        seenMiss.add(depRef);
+                        missing.push(depRef);
+                    }
+                });
+            });
+            return missing;
+        }
+
+        function selectMissingDependents() {
+            var lists = getSelectedLists();
+            var missing = new Set(getMissingDependents(lists));
+            cols.forEach(function (c, i) { if (missing.has(c.ref)) selectedCols.add(i); });
+            meas.forEach(function (m, i) { if (missing.has(m.ref)) selectedMeas.add(i); });
+            deleteConfirmed = false;
+            statusMsg = "";
+            fallbackScript = "";
+            syncCheckboxesFromSets();
+        }
+
+        function currentScript() {
+            var lists = getSelectedLists();
+            return buildCleanupCsxScript(data, lists.cols, lists.meas, action);
+        }
+
+        function currentFilename() {
+            return "cleanup_" + slugFile(data.slug || data.model || "model") + "_" + action + ".csx";
+        }
+
+        function closeDialog() {
+            modal.classList.remove("is-open");
+            document.removeEventListener("keydown", onKeyDown, true);
+            if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+                try { returnFocusEl.focus(); } catch (e) {}
+            }
+        }
+
+        function onKeyDown(ev) {
+            if (!modal.classList.contains("is-open")) return;
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeDialog();
+                return;
+            }
+            if (ev.key === "Tab") {
+                var dlg = modal.querySelector(".pbi-modal");
+                if (!dlg) return;
+                var focusables = Array.from(
+                    dlg.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+                ).filter(function (el) { return el.offsetParent !== null; });
+                if (!focusables.length) return;
+                var first = focusables[0];
+                var last = focusables[focusables.length - 1];
+                if (ev.shiftKey) {
+                    if (document.activeElement === first || !dlg.contains(document.activeElement)) {
+                        ev.preventDefault();
+                        last.focus();
+                    }
+                } else {
+                    if (document.activeElement === last || !dlg.contains(document.activeElement)) {
+                        ev.preventDefault();
+                        first.focus();
+                    }
+                }
+            }
+        }
+
+        function updateDynamicParts() {
+            var lists = getSelectedLists();
+            var totalSel = lists.cols.length + lists.meas.length;
+            var cntEl = modal.querySelector("#cleanupSelSummary");
+            if (cntEl) {
+                cntEl.textContent = "Selected: " + lists.cols.length + " column" + (lists.cols.length === 1 ? "" : "s") +
+                    ", " + lists.meas.length + " measure" + (lists.meas.length === 1 ? "" : "s");
+            }
+            var ramEl = modal.querySelector("#cleanupRamLine");
+            if (ramEl) {
+                if (data.ram_savings_applicable) {
+                    var sumBytes = 0;
+                    lists.cols.forEach(function (c) { if (c.ram_eligible && c.size_bytes) sumBytes += Number(c.size_bytes); });
+                    if (sumBytes > 0) {
+                        var mbTxt = (sumBytes / (1024 * 1024)).toFixed(2);
+                        ramEl.style.display = "";
+                        ramEl.textContent = "Estimated Import/Dual RAM savings for selected columns: up to " + mbTxt + " MB (upper bound; actual savings depend on dictionary overlap).";
+                    } else {
+                        ramEl.style.display = "none";
+                        ramEl.textContent = "";
+                    }
+                } else {
+                    ramEl.style.display = "none";
+                }
+            }
+            var missingDeps = (action === "delete") ? getMissingDependents(lists) : [];
+            var depWarnEl = modal.querySelector("#cleanupDepWarn");
+            var depListEl = modal.querySelector("#cleanupDepList");
+            if (depWarnEl && depListEl) {
+                if (missingDeps.length > 0) {
+                    depListEl.textContent = missingDeps.join(", ");
+                    depWarnEl.classList.add("is-visible");
+                } else {
+                    depListEl.textContent = "";
+                    depWarnEl.classList.remove("is-visible");
+                }
+            }
+
+            var delBox = modal.querySelector("#cleanupDeleteConfirmWrap");
+            var delChk = modal.querySelector("#cleanupDeleteConfirmChk");
+            if (delBox) delBox.style.display = (action === "delete") ? "flex" : "none";
+            if (delChk) delChk.checked = deleteConfirmed;
+
+            modal.querySelectorAll(".cleanup-choice-card").forEach(function (card) {
+                card.classList.toggle("is-selected", card.getAttribute("data-choice-val") === action);
+            });
+            modal.querySelectorAll('input[name="cleanupActionRadio"]').forEach(function (r) {
+                r.checked = (r.value === action);
+            });
+
+            var canRun = totalSel > 0 && (action === "hide" || (deleteConfirmed && missingDeps.length === 0));
+            var copyBtn = modal.querySelector("#cleanupCopyBtn");
+            var dlBtn = modal.querySelector("#cleanupDownloadBtn");
+            if (copyBtn) copyBtn.disabled = !canRun;
+            if (dlBtn) dlBtn.disabled = !canRun;
+
+            var stEl = modal.querySelector("#cleanupStatus");
+            if (stEl) {
+                stEl.className = "cleanup-status" + (statusMsg ? (" is-visible" + (statusTone ? (" is-" + statusTone) : "")) : "");
+                stEl.textContent = statusMsg;
+            }
+            var fbWrap = modal.querySelector("#cleanupFallbackWrap");
+            var fbTxt = modal.querySelector("#cleanupFallbackText");
+            if (fbWrap && fbTxt) {
+                if (fallbackScript) {
+                    fbWrap.classList.add("is-visible");
+                    fbTxt.value = fallbackScript;
+                } else {
+                    fbWrap.classList.remove("is-visible");
+                    fbTxt.value = "";
+                }
+            }
+        }
+
+        function syncCheckboxesFromSets() {
+            modal.querySelectorAll('input[data-cl-col]').forEach(function (inp) {
+                inp.checked = selectedCols.has(parseInt(inp.getAttribute("data-cl-col"), 10));
+            });
+            modal.querySelectorAll('input[data-cl-meas]').forEach(function (inp) {
+                inp.checked = selectedMeas.has(parseInt(inp.getAttribute("data-cl-meas"), 10));
+            });
+            updateDynamicParts();
+        }
+
+        var colRowsHtml = [];
+        cols.forEach(function (c, i) {
+            var szBadge = (data.ram_savings_applicable && c.ram_eligible && c.size_bytes > 0)
+                ? ('<span class="badge">' + _escHtmlJs(_fmtBytesJs(c.size_bytes)) + '</span>')
+                : "";
+            colRowsHtml.push(
+                '<div class="cleanup-field-item">' +
+                  '<label><input type="checkbox" data-cl-col="' + i + '"' + (selectedCols.has(i) ? " checked" : "") + '> ' +
+                  '<span class="badge badge-dim">Column</span> <code>' + _escHtmlJs(c.ref || (c.table + "[" + c.name + "]")) + '</code></label>' +
+                  szBadge +
+                '</div>'
+            );
+        });
+        var measRowsHtml = [];
+        meas.forEach(function (m, i) {
+            measRowsHtml.push(
+                '<div class="cleanup-field-item">' +
+                  '<label><input type="checkbox" data-cl-meas="' + i + '"' + (selectedMeas.has(i) ? " checked" : "") + '> ' +
+                  '<span class="badge badge-accent">Measure</span> <code>' + _escHtmlJs(m.ref || (m.table + "[" + m.name + "]")) + '</code></label>' +
+                '</div>'
+            );
+        });
+        // Show the preselected type first in the list
+        var fieldRowsHtml = (initialScope === "measures")
+            ? measRowsHtml.concat(colRowsHtml)
+            : colRowsHtml.concat(measRowsHtml);
+
+        var caveatsHtml = (data.caveats || []).map(function (cv) {
+            return "<li>" + _escHtmlJs(cv) + "</li>";
+        }).join("");
+
+        var presetBtns = [];
+        if (cols.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="columns">Columns (' + cols.length + ')</button>');
+        if (meas.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="measures">Measures (' + meas.length + ')</button>');
+        if (cols.length && meas.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="both">Both (' + (cols.length + meas.length) + ')</button>');
+        presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="none">Clear</button>');
+
+        modal.innerHTML =
+            '<div class="pbi-modal cleanup-modal" role="dialog" aria-modal="true" aria-labelledby="cleanupModalTitle">' +
+              '<div class="pbi-modal-hdr">' +
+                '<div>' +
+                  '<h3 id="cleanupModalTitle">Clean up unused fields</h3>' +
+                  '<div style="font-size:12px;color:var(--fg-muted);margin-top:2px">' + _escHtmlJs(data.model || "Model") + ' &bull; Tabular Editor 2/3 (.csx) script generator</div>' +
+                '</div>' +
+                '<button type="button" class="pbi-modal-close-btn" id="cleanupCloseBtn" aria-label="Close dialog">&times; Close</button>' +
+              '</div>' +
+              '<div class="pbi-modal-body" id="cleanupModalBody">' +
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title">' +
+                    '<span>1. Fields to include</span>' +
+                    '<span id="cleanupSelSummary" style="font-weight:600;color:var(--accent);font-size:12px"></span>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap">' + presetBtns.join("") + '</div>' +
+                  '<div id="cleanupRamLine" class="cleanup-ram-line" style="display:none"></div>' +
+                  '<div class="cleanup-field-list">' + fieldRowsHtml.join("") + '</div>' +
+                '</div>' +
+
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title"><span>2. What this scan cannot see</span></div>' +
+                  '<ul class="caveat-list">' + caveatsHtml + '</ul>' +
+                '</div>' +
+
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title"><span>3. Action: Hide or Delete</span></div>' +
+                  '<div class="cleanup-choice-group">' +
+                    '<label class="cleanup-choice-card is-selected" data-choice-val="hide">' +
+                      '<input type="radio" name="cleanupActionRadio" value="hide" checked style="margin-top:2px">' +
+                      '<span><b>Hide (Recommended)</b><br><span style="color:var(--fg-muted);font-size:11.5px">Sets IsHidden = true and marks Description as deprecated. Easy to reverse if a user reports a hidden dependency.</span></span>' +
+                    '</label>' +
+                    '<label class="cleanup-choice-card is-danger" data-choice-val="delete">' +
+                      '<input type="radio" name="cleanupActionRadio" value="delete" style="margin-top:2px">' +
+                      '<span><b>Delete (Permanent)</b><br><span style="color:var(--fg-muted);font-size:11.5px">Permanently removes selected fields from the model. Measures are ordered leaf-first.</span></span>' +
+                    '</label>' +
+                  '</div>' +
+                  '<div id="cleanupDepWarn" class="cleanup-dep-warn" role="alert">' +
+                    '<div><b>Delete blocked:</b> these dependent field(s) would break if left in the model: <code id="cleanupDepList"></code></div>' +
+                    '<div><button type="button" class="lin-btn" id="cleanupSelectDepsBtn">Also select dependent fields</button></div>' +
+                  '</div>' +
+                  '<label id="cleanupDeleteConfirmWrap" class="cleanup-delete-confirm" style="display:none">' +
+                    '<input type="checkbox" id="cleanupDeleteConfirmChk" style="margin-top:2px">' +
+                    '<span>I understand that permanent deletion cannot be undone and I have verified Analyze in Excel, Paginated Reports, and downstream composite models.</span>' +
+                  '</label>' +
+                '</div>' +
+
+                '<div class="cleanup-section" style="margin-bottom:0">' +
+                  '<div class="cleanup-section-title"><span>4. How to run in Tabular Editor</span></div>' +
+                  '<ol class="cleanup-steps">' +
+                    '<li>Back up your semantic model (<code>.pbip</code> / <code>.bim</code>) or commit to Git first.</li>' +
+                    '<li>Open the model in Tabular Editor 2 or 3 and open the <b>C# Script</b> tab.</li>' +
+                    '<li>Load the downloaded <code>.csx</code> file or paste the copied script, review the target list, and click <b>Run</b> (F5).</li>' +
+                  '</ol>' +
+                '</div>' +
+              '</div>' +
+              '<div class="pbi-modal-ftr">' +
+                '<div class="cleanup-footer">' +
+                  '<button type="button" class="lin-btn" id="cleanupCancelBtn">Cancel</button>' +
+                  '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+                    '<button type="button" class="lin-btn" id="cleanupCopyBtn">Copy script</button>' +
+                    '<button type="button" class="publish-top-btn" id="cleanupDownloadBtn">Download script</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div id="cleanupStatus" class="cleanup-status" role="status" aria-live="polite"></div>' +
+                '<div id="cleanupFallbackWrap" class="cleanup-fallback-wrap">' +
+                  '<label for="cleanupFallbackText" style="display:block;font-size:12px;font-weight:650;margin-bottom:4px">Select all and copy (Ctrl+A, Ctrl+C):</label>' +
+                  '<textarea id="cleanupFallbackText" class="cleanup-fallback-area" readonly></textarea>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+
+        updateDynamicParts();
+        modal.classList.add("is-open");
+        document.addEventListener("keydown", onKeyDown, true);
+
+        var bodyScrollEl = modal.querySelector("#cleanupModalBody");
+        if (bodyScrollEl) bodyScrollEl.scrollTop = 0;
+        var cancelBtn = modal.querySelector("#cleanupCancelBtn");
+        if (cancelBtn) {
+            try { cancelBtn.focus({ preventScroll: true }); } catch (e) {
+                try { cancelBtn.focus(); } catch (e2) {}
+            }
+        }
+        if (bodyScrollEl) bodyScrollEl.scrollTop = 0;
+
+        modal.onchange = function (ev) {
+            var colChk = ev.target.closest("input[data-cl-col]");
+            if (colChk) {
+                var ci = parseInt(colChk.getAttribute("data-cl-col"), 10);
+                if (colChk.checked) selectedCols.add(ci); else selectedCols.delete(ci);
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            var measChk = ev.target.closest("input[data-cl-meas]");
+            if (measChk) {
+                var mi = parseInt(measChk.getAttribute("data-cl-meas"), 10);
+                if (measChk.checked) selectedMeas.add(mi); else selectedMeas.delete(mi);
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            var actRad = ev.target.closest('input[name="cleanupActionRadio"]');
+            if (actRad) {
+                action = actRad.value === "delete" ? "delete" : "hide";
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            if (ev.target && ev.target.id === "cleanupDeleteConfirmChk") {
+                deleteConfirmed = !!ev.target.checked;
+                updateDynamicParts();
+            }
+        };
+
+        modal.onclick = function (ev) {
+            if (ev.target === modal || ev.target.closest("#cleanupCloseBtn") || ev.target.closest("#cleanupCancelBtn")) {
+                closeDialog();
+                return;
+            }
+            if (ev.target.closest("#cleanupSelectDepsBtn")) {
+                selectMissingDependents();
+                return;
+            }
+            var pBtn = ev.target.closest("[data-cl-preset]");
+            if (pBtn) {
+                var pk = pBtn.getAttribute("data-cl-preset");
+                if (pk === "none") {
+                    selectedCols.clear();
+                    selectedMeas.clear();
+                    deleteConfirmed = false;
+                    statusMsg = "";
+                    fallbackScript = "";
+                } else {
+                    applyPreset(pk);
+                }
+                syncCheckboxesFromSets();
+                return;
+            }
+            if (ev.target.closest("#cleanupCopyBtn")) {
+                var scriptTxt = currentScript();
+                var lists = getSelectedLists();
+                var nTotal = lists.cols.length + lists.meas.length;
+                var showCopyFallback = function () {
+                    statusMsg = "Clipboard access is blocked in this browser context. Select and copy the script below.";
+                    statusTone = "warn";
+                    fallbackScript = scriptTxt;
+                    updateDynamicParts();
+                    var ta = modal.querySelector("#cleanupFallbackText");
+                    if (ta) { try { ta.focus(); ta.select(); } catch (e) {} }
+                };
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    navigator.clipboard.writeText(scriptTxt).then(function () {
+                        statusMsg = "Copied " + action.toUpperCase() + " script to clipboard (" + nTotal + " field" + (nTotal === 1 ? "" : "s") + ").";
+                        statusTone = "ok";
+                        fallbackScript = "";
+                        updateDynamicParts();
+                    }).catch(showCopyFallback);
+                } else {
+                    showCopyFallback();
+                }
+                return;
+            }
+            if (ev.target.closest("#cleanupDownloadBtn")) {
+                var dlScript = currentScript();
+                var dlName = currentFilename();
+                var dlLists = getSelectedLists();
+                var dlN = dlLists.cols.length + dlLists.meas.length;
+                try {
+                    if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+                        throw new Error("Download API unavailable");
+                    }
+                    triggerDownload(dlName, "text/plain;charset=utf-8", dlScript);
+                    statusMsg = "Downloaded " + dlName + " (" + dlN + " field" + (dlN === 1 ? "" : "s") + "). If your browser blocked the download, use Copy script.";
+                    statusTone = "ok";
+                    fallbackScript = "";
+                    updateDynamicParts();
+                } catch (dlErr) {
+                    statusMsg = "File download is blocked in this browser context. Select and copy the script below.";
+                    statusTone = "warn";
+                    fallbackScript = dlScript;
+                    updateDynamicParts();
+                    var ta2 = modal.querySelector("#cleanupFallbackText");
+                    if (ta2) { try { ta2.focus(); ta2.select(); } catch (e) {} }
+                }
+            }
+        };
+    }
+
+    function getActiveHelpViewKey() {
+        var meta = getPageModelMeta();
+        if (meta.isModelPage) return "model";
+        var actTab = document.querySelector(".top-tab.active");
+        if (actTab) {
+            var tid = actTab.getAttribute("data-tab") || "tab-portfolio";
+            return tid;
+        }
+        return "tab-portfolio";
+    }
+
+    function openHelpDrawer(triggerEl) {
+        var hData = window.PBI_HELP_DATA;
+        if (!hData) return;
+        var returnFocusEl = triggerEl || document.activeElement;
+        var isStandalone = document.documentElement.getAttribute("data-standalone-model") === "1";
+        var meta = getPageModelMeta();
+        var guideBase = meta.isModelPage ? "../guide.html" : "guide.html";
+        var viewKey = getActiveHelpViewKey();
+        var viewObj = (hData.views && hData.views[viewKey]) || (hData.views && hData.views["tab-portfolio"]) || { title: "Help", summary: "", bullets: [], guide_links: [] };
+
+        var backdrop = document.getElementById("pbiHelpBackdrop");
+        if (!backdrop) {
+            backdrop = document.createElement("div");
+            backdrop.id = "pbiHelpBackdrop";
+            backdrop.setAttribute("data-print-hide", "1");
+            document.body.appendChild(backdrop);
+        }
+
+        var bulletsHtml = (viewObj.bullets || []).map(function (b) { return "<li>" + _escHtmlJs(b) + "</li>"; }).join("");
+        var gLinksHtml = "";
+        if (!isStandalone) {
+            var lnks = (viewObj.guide_links || []).map(function (gl) {
+                return '<a class="lin-btn help-guide-link" href="' + _escHtmlJs(guideBase + "#" + gl.anchor) + '" style="text-decoration:none">' + _escHtmlJs(gl.label) + ' &rarr;</a>';
+            });
+            lnks.push('<a class="publish-top-btn help-guide-link" href="' + _escHtmlJs(guideBase) + '" style="text-decoration:none">Open full guide &rarr;</a>');
+            gLinksHtml = '<div class="help-guide-link-row">' + lnks.join("") + '</div>';
+        }
+
+        var legendsHtml = "";
+        if (hData.legends) {
+            ["star_schema", "lineage", "xray"].forEach(function (lk) {
+                var lg = hData.legends[lk];
+                if (!lg) return;
+                var items = (lg.items || []).map(function (it) {
+                    var dot = it.swatch
+                        ? ('<span class="legend-dot is-' + _escHtmlJs(it.swatch) + '" style="margin-right:6px;vertical-align:middle"></span>')
+                        : "";
+                    return '<li>' + dot + '<b>' + _escHtmlJs(it.label) + ':</b> ' + _escHtmlJs(it.desc) + '</li>';
+                }).join("");
+                legendsHtml += '<div style="margin-bottom:10px"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px">' + _escHtmlJs(lg.title) + '</div><ul style="list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:12px">' + items + '</ul></div>';
+            });
+        }
+
+        var glossHtml = (hData.glossary || []).map(function (g) {
+            return '<li><b>' + _escHtmlJs(g.term) + ':</b> ' + _escHtmlJs(g.def) + '</li>';
+        }).join("");
+
+        backdrop.innerHTML =
+            '<div class="help-drawer" role="dialog" aria-modal="true" aria-labelledby="helpDrawerTitle">' +
+              '<div class="help-drawer-hdr">' +
+                '<h3 id="helpDrawerTitle">Help: ' + _escHtmlJs(viewObj.title) + '</h3>' +
+                '<button type="button" class="pbi-modal-close-btn" id="helpDrawerCloseBtn" aria-label="Close help">&times; Close</button>' +
+              '</div>' +
+              '<div class="help-drawer-body" id="helpDrawerBody">' +
+                '<section class="help-sec">' +
+                  '<h4>This view</h4>' +
+                  '<p>' + _escHtmlJs(viewObj.summary || "") + '</p>' +
+                  '<ul>' + bulletsHtml + '</ul>' +
+                  gLinksHtml +
+                '</section>' +
+                '<section class="help-sec">' +
+                  '<h4>Legend</h4>' +
+                  legendsHtml +
+                '</section>' +
+                '<section class="help-sec">' +
+                  '<h4>Glossary</h4>' +
+                  '<ul style="list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:12px">' + glossHtml + '</ul>' +
+                '</section>' +
+              '</div>' +
+            '</div>';
+
+        function closeHelp() {
+            backdrop.classList.remove("is-open");
+            document.removeEventListener("keydown", onHelpKey, true);
+            if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+                try { returnFocusEl.focus(); } catch (e) {}
+            }
+        }
+
+        function onHelpKey(ev) {
+            if (!backdrop.classList.contains("is-open")) return;
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeHelp();
+                return;
+            }
+            if (ev.key === "Tab") {
+                var dr = backdrop.querySelector(".help-drawer");
+                if (!dr) return;
+                var fcs = Array.from(dr.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')).filter(function (el) { return el.offsetParent !== null; });
+                if (!fcs.length) return;
+                if (ev.shiftKey) {
+                    if (document.activeElement === fcs[0] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[fcs.length - 1].focus(); }
+                } else {
+                    if (document.activeElement === fcs[fcs.length - 1] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[0].focus(); }
+                }
+            }
+        }
+
+        backdrop.classList.add("is-open");
+        document.addEventListener("keydown", onHelpKey, true);
+        var bBody = backdrop.querySelector("#helpDrawerBody");
+        if (bBody) bBody.scrollTop = 0;
+        var closeBtn = backdrop.querySelector("#helpDrawerCloseBtn");
+        if (closeBtn) {
+            try { closeBtn.focus({ preventScroll: true }); } catch (e) { try { closeBtn.focus(); } catch (e2) {} }
+        }
+
+        backdrop.onclick = function (ev) {
+            if (ev.target === backdrop || ev.target.closest("#helpDrawerCloseBtn")) {
+                closeHelp();
+                return;
+            }
+            var gA = ev.target.closest("a.help-guide-link");
+            if (gA && window.PBIDOC_SHELL && typeof window.PBIDOC_SHELL.nav === "function") {
+                ev.preventDefault();
+                var href = gA.getAttribute("href") || "";
+                closeHelp();
+                window.PbiNavigate(href);
+            }
+        };
+    }
+
+    // 4 Info Popovers (open on click / Enter / Space; close on Escape, outside click, or focus elsewhere)
+    (function initInfoPopoversAndIntros() {
+        var popCard = null;
+        var activeTrigger = null;
+
+        function closePopover(restoreFocus) {
+            if (popCard) popCard.classList.remove("is-open");
+            if (activeTrigger) {
+                activeTrigger.setAttribute("aria-expanded", "false");
+                if (restoreFocus) { try { activeTrigger.focus(); } catch (e) {} }
+                activeTrigger = null;
+            }
+        }
+
+        function showPopover(btn) {
+            var hData = window.PBI_HELP_DATA;
+            if (!hData || !hData.popovers) return;
+            var key = btn.getAttribute("data-info-pop");
+            var info = hData.popovers[key];
+            if (!info) return;
+            if (!popCard) {
+                popCard = document.createElement("div");
+                popCard.id = "pbiInfoPopover";
+                popCard.className = "info-popover-card";
+                popCard.setAttribute("role", "tooltip");
+                popCard.setAttribute("data-print-hide", "1");
+                document.body.appendChild(popCard);
+            }
+            if (activeTrigger && activeTrigger !== btn) activeTrigger.setAttribute("aria-expanded", "false");
+            activeTrigger = btn;
+            btn.setAttribute("aria-expanded", "true");
+            popCard.innerHTML = "<h5>" + _escHtmlJs(info.title) + "</h5><p>" + _escHtmlJs(info.body) + "</p>";
+            popCard.style.visibility = "hidden";
+            popCard.classList.add("is-open");
+            var r = btn.getBoundingClientRect();
+            var popRect = popCard.getBoundingClientRect();
+            var popH = popRect.height || popCard.offsetHeight || 120;
+            var popW = popRect.width || popCard.offsetWidth || 320;
+            var pad = 8;
+            var top;
+            if (r.bottom + pad + popH <= window.innerHeight - pad) {
+                top = r.bottom + pad;
+            } else if (r.top - pad - popH >= pad) {
+                top = r.top - pad - popH;
+            } else {
+                top = Math.max(pad, Math.min(window.innerHeight - popH - pad, r.bottom + pad));
+            }
+            var left = Math.max(pad, Math.min(window.innerWidth - popW - pad, r.left - 12));
+            popCard.style.top = Math.round(top) + "px";
+            popCard.style.left = Math.round(left) + "px";
+            popCard.style.visibility = "";
+        }
+
+        document.addEventListener("click", function (ev) {
+            var btn = ev.target.closest("[data-info-pop]");
+            if (btn) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (activeTrigger === btn && popCard && popCard.classList.contains("is-open")) {
+                    closePopover(false);
+                } else {
+                    showPopover(btn);
+                }
+                return;
+            }
+            if (popCard && popCard.classList.contains("is-open") && !popCard.contains(ev.target)) {
+                closePopover(false);
+            }
+        });
+        document.addEventListener("focusin", function (ev) {
+            if (!popCard || !popCard.classList.contains("is-open")) return;
+            var t = ev.target;
+            if (t && activeTrigger && t !== activeTrigger && !popCard.contains(t)) {
+                closePopover(false);
+            }
+        });
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && popCard && popCard.classList.contains("is-open")) {
+                ev.preventDefault();
+                closePopover(true);
+            }
+        });
+
+        // Collapsible intro strips with blocked-localStorage-safe persistence
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("details.help-intro-strip[data-intro-key]").forEach(function (det) {
+                var k = det.getAttribute("data-intro-key");
+                if (safeGet(k) === "closed") det.open = false;
+                det.addEventListener("toggle", function () {
+                    safeSet(k, det.open ? "open" : "closed");
+                });
+            });
+        });
+    })();
 
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape") {
@@ -848,6 +1725,19 @@
             el.style.display = match ? "" : "none";
             if (q && match && el.tagName === "DETAILS") el.open = true;
         });
+
+        var cntEl = document.getElementById("modelFilterCount");
+        if (cntEl) {
+            if (q) {
+                var visTbls = Array.from(document.querySelectorAll("details.table-blueprint")).filter(function (d) { return d.style.display !== "none"; }).length;
+                var visMeas = Array.from(document.querySelectorAll("#daxListContainer tr[data-measure-usage]")).filter(function (r) { return r.style.display !== "none"; }).length;
+                cntEl.textContent = visTbls + " table(s), " + visMeas + " measure(s) matched";
+                cntEl.classList.add("is-visible");
+            } else {
+                cntEl.textContent = "";
+                cntEl.classList.remove("is-visible");
+            }
+        }
     };
 
     function activateTopTab(target, syncHash) {
@@ -855,35 +1745,158 @@
         if (!btn) return;
         document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
         document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
+        var linNote = document.getElementById("scopeLineageNote");
+        if (linNote) linNote.classList.toggle("is-visible", target === "tab-lineage");
         if (syncHash) {
-            try {
-                if (window.history && window.history.replaceState) {
-                    window.history.replaceState(null, "", "#" + target);
-                }
-            } catch (err) {}
+            var curWsVal = (typeof window.PbiGetScopeWs === "function") ? window.PbiGetScopeWs() : "";
+            window.PbiHash.set(window.PbiHash.build(target, { ws: curWsVal }));
         }
+        try { window.scrollTo(0, 0); } catch (e) {}
         if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
     }
+    window.PbiActivateTopTab = activateTopTab;
 
-    (function syncInitialTabFromHash() {
-        try {
-            var h = (window.location.hash || "").replace(/^#/, "");
-            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
-                activateTopTab(h, false);
+    (function initHashAndModelScrollspy() {
+        var parsedInit = window.PbiHash.parse();
+        var isIndexPage = !!document.querySelector(".top-tab[data-tab]");
+        if (isIndexPage) {
+            if (parsedInit.base && document.querySelector('.top-tab[data-tab="' + parsedInit.base + '"]')) {
+                activateTopTab(parsedInit.base, false);
             }
-        } catch (err) {}
+            window.addEventListener("hashchange", function () {
+                var ph = window.PbiHash.parse();
+                if (ph.base && document.querySelector('.top-tab[data-tab="' + ph.base + '"]')) {
+                    activateTopTab(ph.base, false);
+                }
+                if (typeof window.PbiApplyHashScope === "function") {
+                    window.PbiApplyHashScope(ph.params.ws || "");
+                }
+            });
+            return;
+        }
+
+        // Model page: remember originating tab & workspace in memory once at load
+        var returnTab = parsedInit.params.from || "";
+        var returnWs = parsedInit.params.ws || "";
+        var modelWsKey = (document.querySelector('meta[name="pbi-model-ws-key"]') || {}).content || "";
+        var homeHash = window.PbiHash.build(returnTab || "tab-portfolio", { ws: returnWs });
+        var homeHref = "../index.html" + (homeHash && homeHash !== "tab-portfolio" ? ("#" + homeHash) : "");
+        var wsHash = window.PbiHash.build("tab-portfolio", { ws: modelWsKey || returnWs });
+        var wsHref = "../index.html#" + wsHash;
+
+        document.querySelectorAll('a[data-crumb-home="1"]').forEach(function (a) { a.setAttribute("href", homeHref); });
+        document.querySelectorAll('a[data-crumb-ws="1"]').forEach(function (a) { a.setAttribute("href", wsHref); });
+
+        function setActiveToc(secId) {
+            document.querySelectorAll(".toc-list a[href^='#']").forEach(function (a) {
+                a.classList.toggle("active", a.getAttribute("href") === ("#" + secId));
+            });
+        }
+
+        // Scrollspy via IntersectionObserver with explicit pin on click/hash (keeps short bottom sections active)
+        var secEls = Array.from(document.querySelectorAll('main.doc-main section[id^="sec-"]'));
+        var pinnedSecId = null;
+        var pinClearTimer = null;
+        function pinActiveToc(secId) {
+            pinnedSecId = secId;
+            setActiveToc(secId);
+            if (pinClearTimer) { clearTimeout(pinClearTimer); pinClearTimer = null; }
+        }
+        function releasePinnedToc() {
+            pinnedSecId = null;
+        }
+        window.addEventListener("wheel", releasePinnedToc, { passive: true });
+        window.addEventListener("touchmove", releasePinnedToc, { passive: true });
+        window.addEventListener("keydown", function (ke) {
+            var tag = (ke.target && ke.target.tagName) ? ke.target.tagName.toUpperCase() : "";
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].indexOf(ke.key) !== -1) {
+                releasePinnedToc();
+            }
+        });
+
+        function updateScrollspyFromViewport(visibleMap) {
+            if (pinnedSecId) return;
+            if (!secEls.length) return;
+            var docEl = document.documentElement;
+            var atBottom = (window.innerHeight + window.scrollY) >= ((docEl.scrollHeight || document.body.scrollHeight) - 8);
+            if (atBottom) {
+                setActiveToc(secEls[secEls.length - 1].id);
+                return;
+            }
+            var bestId = null;
+            for (var i = 0; i < secEls.length; i++) {
+                if (visibleMap[secEls[i].id] > 0) { bestId = secEls[i].id; break; }
+            }
+            if (bestId) setActiveToc(bestId);
+        }
+
+        if (secEls.length) {
+            var initSecId = (parsedInit.base && document.getElementById(parsedInit.base)) ? parsedInit.base : secEls[0].id;
+            if (parsedInit.base && document.getElementById(parsedInit.base)) {
+                pinActiveToc(initSecId);
+            } else {
+                setActiveToc(initSecId);
+            }
+            var visibleMap = {};
+            if (typeof IntersectionObserver === "function") {
+                var obs = new IntersectionObserver(function (entries) {
+                    entries.forEach(function (en) {
+                        visibleMap[en.target.id] = en.isIntersecting ? en.intersectionRatio : 0;
+                    });
+                    updateScrollspyFromViewport(visibleMap);
+                }, { rootMargin: "-12% 0px -65% 0px", threshold: [0, 0.1, 0.5] });
+                secEls.forEach(function (s) { obs.observe(s); });
+            }
+            window.addEventListener("scroll", function () {
+                updateScrollspyFromViewport(visibleMap);
+            }, { passive: true });
+        }
+
+        document.addEventListener("click", function (ev) {
+            var tocA = ev.target.closest('.toc-list a[href^="#sec-"], a.status-pill[href^="#sec-"], button[data-jump-sec]');
+            if (!tocA) return;
+            var targetId = tocA.getAttribute("data-jump-sec") || (tocA.getAttribute("href") || "").replace(/^#/, "");
+            var targetEl = targetId ? document.getElementById(targetId) : null;
+            if (!targetEl) return;
+            ev.preventDefault();
+            pinActiveToc(targetId);
+            window.PbiHash.set(targetId);
+            targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        function applyModelHash(ph) {
+            if (!ph || !ph.base) return;
+            if (ph.base === "sec-lineage" && ph.params && ph.params.focus) {
+                pinActiveToc("sec-lineage");
+                setTimeout(function () {
+                    pinActiveToc("sec-lineage");
+                    if (window.PbiFocusLineage) window.PbiFocusLineage(ph.params.focus);
+                }, 80);
+                return;
+            }
+            var targetEl = document.getElementById(ph.base);
+            if (targetEl) {
+                pinActiveToc(ph.base);
+                setTimeout(function () { targetEl.scrollIntoView({ behavior: "auto", block: "start" }); }, 40);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            applyModelHash(window.PbiHash.parse());
+        });
+        window.addEventListener("hashchange", function () {
+            applyModelHash(window.PbiHash.parse());
+        });
     })();
 
-    window.addEventListener("hashchange", function () {
-        try {
-            var h = (window.location.hash || "").replace(/^#/, "");
-            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
-                activateTopTab(h, false);
-            }
-        } catch (err) {}
-    });
-
     document.addEventListener("click", function (e) {
+        var openHelp = e.target.closest("[data-open-help]");
+        if (openHelp) {
+            e.preventDefault();
+            openHelpDrawer(openHelp);
+            return;
+        }
         var openPub = e.target.closest("[data-open-publish-modal]");
         if (openPub) {
             e.preventDefault();
@@ -911,19 +1924,27 @@
             if (window.PbiFocusLineage) window.PbiFocusLineage(traceBtn.getAttribute("data-trace-e2e"));
             return;
         }
-        var csxBtn = e.target.closest("[data-export-csx]");
-        if (csxBtn) {
+        var cleanupBtn = e.target.closest("[data-open-cleanup-dialog]");
+        if (cleanupBtn) {
             e.preventDefault();
-            var csxKind = csxBtn.getAttribute("data-export-csx") || "all";
-            var csxTag = document.getElementById("csxCleanupData");
-            if (csxTag) {
-                try {
-                    var csxMap = JSON.parse(csxTag.textContent || "{}");
-                    var entry = csxMap[csxKind] || csxMap.all;
-                    if (entry && entry.script) {
-                        triggerDownload(entry.filename || ("cleanup_" + csxKind + ".csx"), "text/plain;charset=utf-8", entry.script);
-                    }
-                } catch (csxErr) {}
+            if (cleanupBtn.getAttribute("aria-disabled") === "true") {
+                var noteId = cleanupBtn.getAttribute("data-unavailable-note");
+                if (noteId) {
+                    var noteEl = document.getElementById(noteId);
+                    if (noteEl) noteEl.classList.add("is-visible");
+                }
+                return;
+            }
+            openCleanupDialog(cleanupBtn.getAttribute("data-open-cleanup-dialog") || "both", cleanupBtn);
+            return;
+        }
+        var unavailBtn = e.target.closest('[aria-disabled="true"][data-unavailable-note]');
+        if (unavailBtn) {
+            e.preventDefault();
+            var uNoteId = unavailBtn.getAttribute("data-unavailable-note");
+            if (uNoteId) {
+                var uNoteEl = document.getElementById(uNoteId);
+                if (uNoteEl) uNoteEl.classList.toggle("is-visible");
             }
             return;
         }
@@ -1016,12 +2037,14 @@
         }
         var colUsageBtn = e.target.closest("[data-col-usage]");
         if (colUsageBtn) {
+            if (colUsageBtn.getAttribute("aria-disabled") === "true") return;
             document.querySelectorAll("[data-col-usage]").forEach(function (b) { b.classList.toggle("active", b === colUsageBtn); });
             window.PbiApplyModelFilters();
             return;
         }
         var daxUsageBtn = e.target.closest("[data-dax-usage]");
         if (daxUsageBtn) {
+            if (daxUsageBtn.getAttribute("aria-disabled") === "true") return;
             document.querySelectorAll("[data-dax-usage]").forEach(function (b) { b.classList.toggle("active", b === daxUsageBtn); });
             window.PbiApplyModelFilters();
             return;

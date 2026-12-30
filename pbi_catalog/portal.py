@@ -7845,7 +7845,7 @@ def generate_portal(
 
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:260px">
-        <input type="search" id="catalogSearch" data-quick-search="1" placeholder="Search semantic models, workspaces, source connectors, or tables (Ctrl+K)...">
+        <input type="search" id="catalogSearch" data-quick-search="1" placeholder="Search models, workspaces, connectors, or tables (Ctrl+K)">
         <button type="button" class="chip-btn active" data-status-chip="all">All</button>
         <button type="button" class="chip-btn" data-status-chip="ok">Healthy</button>
         <button type="button" class="chip-btn" data-status-chip="warn">Needs attention</button>

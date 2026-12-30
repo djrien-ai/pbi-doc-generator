@@ -425,7 +425,7 @@
                 rightEl.innerHTML = insp;
             } else {
                 var hintScope = isPortfolio
-                    ? "Portfolio Architecture view hides intermediate DAX KPIs by default so cross-workspace Source &rarr; Dataflow &rarr; Semantic Model &rarr; Report chains stay clean. Click any model or toggle <b>+ Show Core KPIs</b> to drill deeper."
+                    ? "Cross-workspace Lineage hides intermediate DAX KPIs by default so Source &rarr; Dataflow &rarr; Semantic Model &rarr; Report chains stay clean. Click any model or toggle <b>+ Show Core KPIs</b> to drill deeper."
                     : "Click any source, SQL query, dataflow Gen1/Gen2 entity, table, column, DAX measure, or thin report to trace its upstream origins and downstream impact in real time.";
                 rightEl.innerHTML = '<h4>Interactive Live Lineage</h4><div class="lin-kv">' + hintScope + '</div>';
             }
@@ -572,16 +572,18 @@
         });
     };
     window.PbiFocusLineage = function (targetId) {
-        if (!targetId) return;
+        if (!targetId) return false;
         var tabBtn = document.querySelector('.top-tab[data-tab="tab-lineage"]');
         if (tabBtn && !tabBtn.classList.contains("active")) {
             tabBtn.click();
         }
         var secLin = document.getElementById("sec-lineage");
+        var noteEl = document.getElementById("lineageNotFoundNote");
+        if (noteEl) noteEl.classList.remove("is-visible");
         var matched = false;
         document.querySelectorAll(".lineage-app").forEach(function (el) {
             if (!matched && typeof el._focusNode === "function") {
-                matched = el._focusNode(targetId);
+                matched = !!el._focusNode(targetId);
                 if (matched) {
                     setTimeout(function () {
                         (secLin || el).scrollIntoView({ behavior: "smooth", block: "start" });
@@ -589,5 +591,13 @@
                 }
             }
         });
+        if (!matched && noteEl) {
+            noteEl.textContent = "This field is not in the lineage of this model";
+            noteEl.classList.add("is-visible");
+            if (secLin) {
+                setTimeout(function () { secLin.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40);
+            }
+        }
+        return matched;
     };
 })();
