@@ -196,7 +196,7 @@ pbi-doc-generator mcp
 
 - **100% Local Execution:** Metadata, TMDL/PBIR/Notebook definitions, and generated HTML stay on your machine (`127.0.0.1`). Zero telemetry or external CDN calls.
 - **Hardcoded Read-Only Power BI API Guard:** `PowerBiReadOnlyClient` blocks `DELETE`, `PATCH`, `PUT`, and mutating `POST` calls at the transport layer (including binary export requests), allowing only `GET` metadata/export endpoints and read-only `getDefinition` calls.
-- **In-Memory Tokens Only:** OAuth access tokens live strictly in Python RAM for the active session and are never written to disk.
+- **In-Memory OAuth Tokens:** Standard OAuth (`Sign in with Microsoft`) keeps access tokens in Python RAM for the active session and does not write them to disk. If you choose the alternative `Power BI Web Window` sign-in, it keeps a local browser profile in `%LOCALAPPDATA%\PbiDocGenerator\browser_profile` so your Microsoft session can remain on that computer.
 - **Automatic Secret & Storage Redaction:** Connection passwords, SAS signatures, API keys, bearer tokens, and internal Dataflow storage URLs are automatically masked or stripped. See [SECURITY.md](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SECURITY.md) for details.
 
 ---

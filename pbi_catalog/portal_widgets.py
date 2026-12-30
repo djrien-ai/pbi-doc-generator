@@ -2641,6 +2641,16 @@ XRAY_DRAWER_JS = r"""
                       '</div>' +
                     '</div>' +
                     '<div class="xray-svg-wrap">' + renderWireframeSvg(pg, visuals) + '</div>' +
+                    (function () {
+                        var lg = window.PBI_HELP_DATA && window.PBI_HELP_DATA.legends && window.PBI_HELP_DATA.legends.xray;
+                        if (!lg || !lg.items) return '';
+                        return '<div class="inline-legend-bar" data-legend-kind="xray" style="margin:8px 0 0 0">' +
+                            '<span class="inline-legend-title">' + escHtml(lg.title) + ':</span>' +
+                            lg.items.map(function (it) {
+                                return '<span class="inline-legend-item" title="' + escHtml(it.desc) + '"><span class="legend-dot is-' + escHtml(it.swatch) + '"></span><b>' + escHtml(it.label) + '</b></span>';
+                            }).join("") +
+                        '</div>';
+                    })() +
                   '</div>' +
                   '<div class="xray-inspector-pane">' + inspHtml + '</div>' +
                 '</div>';

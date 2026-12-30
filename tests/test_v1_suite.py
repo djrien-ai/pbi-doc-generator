@@ -5631,6 +5631,153 @@ def test_v13_step_c_cleanup_dialog_and_special_names():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_v13_step_d_help_guide_anchors_labels_and_budget():
+    """Verify Step D single-source help, BPA rule sync, anchor/label validation, standalone hiding, and <=40KB SharePoint budget."""
+    import re as _re
+    import urllib.request
+
+    from pbi_catalog.bpa_rules import get_bpa_rule_catalog
+    from pbi_catalog.export_bundle import build_single_model_export, build_site_export
+    from pbi_catalog.help_content import (
+        HELP_INTROS,
+        HELP_POPOVERS,
+        HELP_VIEWS,
+        UI_CONTROL_LABELS,
+        build_help_drawer_payload,
+        get_all_guide_anchors,
+        render_guide_html,
+    )
+    from pbi_catalog.portal import PORTAL_COMMON_JS
+    from pbi_catalog.store import CatalogStore
+    from pbi_catalog.web_ui import create_studio_server
+
+    # 1. Single-source content rules: zero em-dashes, zero P0/P1/P2, zero .vpax, zero CDN links, zero '?' shortcut
+    g_html = render_guide_html("1.3.0")
+    payload = build_help_drawer_payload()
+    combined = g_html + json.dumps(payload, ensure_ascii=False) + json.dumps(HELP_INTROS, ensure_ascii=False)
+    assert "\u2014" not in combined, "Help content must contain zero em-dashes"
+    assert "vpax" not in combined.lower(), "Help content must contain zero .vpax mentions"
+    for forbidden in ("P0", "P1", "P2"):
+        assert forbidden not in combined, f"Help content must not use {forbidden}"
+    assert "http://" not in g_html and "https://" not in g_html, "guide.html must have zero external links/CDNs"
+    assert 'key === "?"' not in PORTAL_COMMON_JS and "key === '?'" not in PORTAL_COMMON_JS, "No '?' keyboard shortcut"
+
+    # Model size honesty points & text refinements (points 5-8)
+    ms_text = (HELP_POPOVERS["model_size"]["body"] + "\n" + g_html).lower()
+    assert "off by default" in ms_text
+    assert "dataset execute queries rest api" in ms_text
+    assert "pro workspaces have not been tested" in ms_text
+    assert "time the scan ran" in ms_text
+    assert "no credentials saved on disk" not in combined.lower()
+    assert "tab 3" not in combined.lower()
+    assert "3. Ask AI (Copilot / Claude MCP)" in combined
+    assert "Columns are loaded into memory when needed, so the tool shows no RAM savings for unused columns." in combined
+    assert "--fail-level" in g_html and "medium" in g_html and "low" in g_html
+    assert "open the portal from Studio" in g_html
+
+    # Bug 1-4 static contracts (popover positioning & no focusin open, guide anchor handler, no DOM clone export, legend colors)
+    assert "popRect.height" in PORTAL_COMMON_JS and "r.top - pad - popH" in PORTAL_COMMON_JS
+    assert "cloneNode(true)" not in PORTAL_COMMON_JS, "Broken DOM-cloning HTML export outside Studio must be removed"
+    assert "Open this portal from Studio to create this export." in PORTAL_COMMON_JS
+    assert 'closest(\'a[href^="#"]\')' in g_html and "scrollToGuideAnchor" in g_html
+    from pbi_catalog.portal import PORTAL_CSS
+    assert ".legend-dot.is-single { width: 18px; height: 2.5px; border-radius: 2px; background: #0b63ce; }" in PORTAL_CSS
+    assert ".legend-dot.is-bidi { width: 18px; height: 2.5px; border-radius: 2px; background: #d97706; }" in PORTAL_CSS
+    assert ".legend-dot.is-inactive { width: 18px; height: 0; border-radius: 0; border-top: 2.5px dashed #0b63ce;" in PORTAL_CSS
+    assert ".legend-dot.is-upstream { background: #0f766e; }" in PORTAL_CSS
+    assert ".legend-dot.is-downstream { background: #7c3aed; }" in PORTAL_CSS
+    lin_items = payload["legends"]["lineage"]["items"]
+    assert any(it["swatch"] == "" and "Click any node" in it["desc"] for it in lin_items)
+    from pbi_catalog.web_ui import STUDIO_HTML
+    assert "credentials are never stored on disk" not in STUDIO_HTML.lower()
+    assert "The access token stays in memory and is not written to disk." in STUDIO_HTML
+    assert r"%LOCALAPPDATA%\PbiDocGenerator\browser_profile" in STUDIO_HTML
+    readme_txt = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    assert r"%LOCALAPPDATA%\PbiDocGenerator\browser_profile" in readme_txt
+
+    # 2. All 14 BPA rules from get_bpa_rule_catalog() appear in guide.html
+    from pbi_catalog.security import esc as _esc
+
+    catalog_rules = get_bpa_rule_catalog()
+    assert len(catalog_rules) == 14
+    for r in catalog_rules:
+        assert r["rule_id"] in g_html and _esc(r["title"]) in g_html
+
+    # 3. Every guide anchor referenced in help links & guide TOC exists in guide.html
+    valid_anchors = get_all_guide_anchors()
+    for a in valid_anchors:
+        assert f'id="{a}"' in g_html, f"Missing anchor id={a} in guide.html"
+    for toc_a in _re.findall(r'href="#([^"]+)"', g_html):
+        assert f'id="{toc_a}"' in g_html, f"Broken TOC link #{toc_a} in guide.html"
+    for vk, vo in HELP_VIEWS.items():
+        for gl in vo.get("guide_links") or []:
+            assert gl["anchor"] in valid_anchors, f"Broken guide link {gl} in view {vk}"
+    for pk, po in HELP_POPOVERS.items():
+        assert po["guide_anchor"] in valid_anchors, f"Broken guide anchor in popover {pk}"
+    for ik, io_item in HELP_INTROS.items():
+        assert io_item["guide_anchor"] in valid_anchors, f"Broken guide anchor in intro {ik}"
+
+    # 4. Every UI control label referenced in help exists literally in Studio / Portal / Widgets source
+    pkg_dir = Path(__file__).resolve().parent.parent / "pbi_catalog"
+    ui_src = (
+        (pkg_dir / "web_ui.py").read_text(encoding="utf-8")
+        + "\n"
+        + (pkg_dir / "portal.py").read_text(encoding="utf-8")
+        + "\n"
+        + (pkg_dir / "portal_widgets.py").read_text(encoding="utf-8")
+    )
+    for lbl in UI_CONTROL_LABELS:
+        assert (lbl in ui_src) or (lbl.replace("&", "&amp;") in ui_src), f"Help references UI label not found verbatim in UI: {lbl!r}"
+
+    # 5. SharePoint demo single-file <= +40 KB help budget + guide.html packed + standalone hides guide
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_demo_portal as bdp
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_step_d_"))
+    studio_srv = None
+    try:
+        demo_cat = tmp / "demo"
+        idx = bdp.build_demo(demo_cat)
+        assert (idx.parent / "guide.html").is_file()
+        assert (idx.parent / "assets" / "help_data.js").is_file()
+        sp_file = build_site_export(CatalogStore(demo_cat), tmp / "demo_sp.html", single_file_only=True)
+        sp_size = sp_file.stat().st_size
+        # Step C baseline measured before Step D: 218,354 bytes; budget <= +40 KB (40,960 bytes) -> <= 259,314 bytes
+        step_c_baseline = 218_354
+        delta_bytes = sp_size - step_c_baseline
+        assert delta_bytes <= 40 * 1024, f"Step D exceeded 40 KB SharePoint budget: +{delta_bytes} bytes ({delta_bytes / 1024:.2f} KB)"
+        sp_txt = sp_file.read_text(encoding="utf-8")
+        assert '"guide.html"' in sp_txt and '"assets/help_data.js"' in sp_txt
+
+        # Standalone model export: embeds PBI_HELP_DATA, marks data-standalone-model="1", does not embed guide.html
+        first_slug = next(p.stem for p in (idx.parent / "models").glob("*.html"))
+        sa_file = build_single_model_export(CatalogStore(demo_cat), first_slug, tmp / "standalone.html")
+        sa_txt = sa_file.read_text(encoding="utf-8")
+        assert 'data-standalone-model="1"' in sa_txt
+        assert "window.PBI_HELP_DATA=" in sa_txt
+        assert "PBI Doc Generator User Guide" not in sa_txt
+
+        # Studio HTTP endpoints: / serves Help button + intro strip, /guide.html returns 200 with all 14 BPA rules
+        studio_srv, _ = create_studio_server(demo_cat, host="127.0.0.1", port=0)
+        port = studio_srv.server_address[1]
+        t_srv = threading.Thread(target=studio_srv.serve_forever, daemon=True)
+        t_srv.start()
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r_home:
+            home_body = r_home.read().decode("utf-8")
+            assert 'id="btnStudioHelp"' in home_body and 'id="studioIntroStrip"' in home_body
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/guide.html", timeout=5) as r_g:
+            assert r_g.status == 200
+            g_body = r_g.read().decode("utf-8")
+            assert "BPA-DAX-001" in g_body and "BPA-FMT-001" in g_body
+
+        print(f"  [v1.3 Step D] single-source help, 14 BPA sync, anchors & literal UI labels, standalone hiding, Studio /guide.html, SP delta +{delta_bytes / 1024:.2f} KB (<= 40 KB): OK")
+    finally:
+        if studio_srv:
+            studio_srv.shutdown()
+            studio_srv.server_close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -5659,4 +5806,5 @@ if __name__ == "__main__":
     test_v13_backend_contracts()
     test_v13_step_b_arrow_service_size_and_ui_contracts()
     test_v13_step_c_cleanup_dialog_and_special_names()
-    print("ALL 27 V1.3 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v13_step_d_help_guide_anchors_labels_and_budget()
+    print("ALL 28 V1.3 TEST SUITES PASSED SUCCESSFULLY!")

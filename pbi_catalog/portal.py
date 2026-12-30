@@ -20,6 +20,13 @@ from .analyzer import analyze_model, split_qualified_ref
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import build_e2e_graph
 from .governance_extras import format_duration_short
+from .help_content import (
+    render_guide_html,
+    render_help_data_js,
+    render_info_popover_btn,
+    render_inline_legend_html,
+    render_intro_strip_html,
+)
 from .portal_widgets import (
     STAR_SCHEMA_WIDGET_JS,
     V11_WIDGETS_CSS,
@@ -1007,8 +1014,182 @@ code, pre {
   resize: vertical;
 }
 @media print {
-  #pbiCleanupModal, .cleanup-modal { display: none !important; }
+  #pbiCleanupModal, .cleanup-modal,
+  #pbiHelpBackdrop, .help-drawer,
+  .help-top-btn, .info-pop-btn, .info-popover-card, .help-intro-strip { display: none !important; }
 }
+/* Step D: Built-in Help Drawer, 4 Info Popovers, 2 Intro Strips, 3 Inline Legends */
+.help-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.28);
+  background: rgba(255,255,255,0.14);
+  color: #fff;
+  white-space: nowrap;
+}
+.help-top-btn:hover { background: rgba(255,255,255,0.24); }
+.help-top-btn.surface-btn {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--border);
+}
+.help-top-btn.surface-btn:hover { border-color: var(--accent); color: var(--accent); }
+#pbiHelpBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.44);
+  z-index: 9960;
+  display: none;
+  justify-content: flex-end;
+}
+#pbiHelpBackdrop.is-open { display: flex; }
+.help-drawer {
+  width: min(460px, 100vw);
+  height: 100%;
+  background: var(--surface);
+  color: var(--fg);
+  border-left: 1px solid var(--border);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.help-drawer-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.help-drawer-hdr h3 { margin: 0; font-size: 16px; }
+.help-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px 28px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.help-sec {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--surface-alt);
+}
+.help-sec h4 { margin: 0 0 6px 0; font-size: 13.5px; color: var(--fg); }
+.help-sec p { margin: 0 0 8px 0; font-size: 12.5px; color: var(--fg-muted); }
+.help-sec ul { margin: 0; padding-left: 18px; font-size: 12.5px; display: grid; gap: 5px; }
+.help-guide-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+[data-standalone-model="1"] .help-guide-link,
+[data-standalone-model="1"] .help-guide-link-row { display: none !important; }
+.info-pop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 750;
+  font-style: italic;
+  font-family: Georgia, serif;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 6px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.info-pop-btn:hover, .info-pop-btn:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.info-popover-card {
+  position: fixed;
+  z-index: 9970;
+  max-width: min(340px, calc(100vw - 24px));
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 11px 13px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: none;
+}
+.info-popover-card.is-open { display: block; }
+.info-popover-card h5 { margin: 0 0 5px 0; font-size: 13px; color: var(--fg); }
+.info-popover-card p { margin: 0; color: var(--fg-muted); }
+.help-intro-strip {
+  margin: 0 0 14px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 12.5px;
+}
+.help-intro-strip > summary {
+  padding: 9px 14px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.help-intro-strip > summary::-webkit-details-marker { display: none; }
+.help-intro-strip[open] > summary .acc-chev { transform: rotate(90deg); }
+.help-intro-body {
+  padding: 0 14px 11px 14px;
+  color: var(--fg-muted);
+  line-height: 1.5;
+}
+.inline-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 7px 12px;
+  margin: 0 0 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.inline-legend-title { font-weight: 700; color: var(--fg); }
+.inline-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.inline-legend-item b { font-weight: 600; color: var(--fg); }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+.legend-dot.is-fact { background: #0b63ce; }
+.legend-dot.is-dim { background: #0f766e; }
+.legend-dot.is-single { width: 18px; height: 2.5px; border-radius: 2px; background: #0b63ce; }
+.legend-dot.is-bidi { width: 18px; height: 2.5px; border-radius: 2px; background: #d97706; }
+.legend-dot.is-inactive { width: 18px; height: 0; border-radius: 0; border-top: 2.5px dashed #0b63ce; background: transparent; }
+.legend-dot.is-focus { background: #0b63ce; }
+.legend-dot.is-upstream { background: #0f766e; }
+.legend-dot.is-downstream { background: #7c3aed; }
+.legend-dot.is-ok { background: var(--ok); }
+.legend-dot.is-bad { background: var(--bad); }
+.legend-dot.is-warn { background: var(--warn); }
 
 /* Filter Bar & Cards */
 .filter-bar {
@@ -2883,7 +3064,8 @@ PORTAL_COMMON_JS = r"""
 
     function isStudioServer() {
         return (location.protocol === "http:" || location.protocol === "https:") &&
-            (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+            (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+            /^\/portal(\/|$)/.test(location.pathname || "");
     }
 
     function buildModelSpecFromGraph(modelId, modelName, modelWs) {
@@ -3178,6 +3360,7 @@ PORTAL_COMMON_JS = r"""
             }
 
             var validInitialSp = /^https:\/\//i.test((savedSpUrl || "").trim());
+            var studioReqMsg = "Open this portal from Studio to create this export.";
             var spCardBody = studio
                 ? ('<input type="url" id="pubSpUrlInput" value="' + savedSpUrl.replace(/"/g, "&quot;") + '" placeholder="https://contoso.sharepoint.com/sites/BI/Shared%20Documents/Portal" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--fg);font-size:12px">' +
                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
@@ -3188,9 +3371,9 @@ PORTAL_COMMON_JS = r"""
                      '<button type="button" class="publish-top-btn" id="btnDirectPublishSp"' + (validInitialSp ? '' : ' disabled title="Paste a https:// SharePoint Document Library URL above first"') + '>Publish Directly to SharePoint &rarr;</button>' +
                      '<button type="button" class="lin-btn" id="btnDownloadSpFile">Download SharePoint File</button>' +
                    '</div>')
-                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-doc-generator studio</code> for 1-click direct URL publishing.</p>' +
+                : ('<p>' + studioReqMsg + ' (Run <code>pbi-doc-generator studio</code> to package a self-contained SharePoint file or publish directly.)</p>' +
                    '<div class="publish-card-actions">' +
-                     '<button type="button" class="publish-top-btn" id="btnDownloadSpFile">Download SharePoint File (.html)</button>' +
+                     '<button type="button" class="lin-btn" id="btnDownloadSpFile" disabled title="' + studioReqMsg + '">Download SharePoint File (.html)</button>' +
                    '</div>');
 
             modal.innerHTML =
@@ -3239,13 +3422,15 @@ PORTAL_COMMON_JS = r"""
 
                       '<div class="publish-card">' +
                         '<h4>2. Standalone HTML or Offline .zip</h4>' +
-                        '<p>' + (scope === "model"
-                          ? "Self-contained interactive HTML file for <b>" + curModelLabel.replace(/</g, "&lt;") + "</b> (Star Schema, formatted DAX, SQL &amp; Report X-Ray wireframes in 1 file)."
-                          : "Share the complete multi-model portal by email, network drive, or static web server.") + '</p>' +
+                        '<p>' + (studio
+                          ? (scope === "model"
+                              ? "Self-contained interactive HTML file for <b>" + curModelLabel.replace(/</g, "&lt;") + "</b> (Star Schema, formatted DAX, SQL &amp; Report X-Ray wireframes in 1 file)."
+                              : "Share the complete multi-model portal by email, network drive, or static web server.")
+                          : studioReqMsg) + '</p>' +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
-                            ? '<button type="button" class="publish-top-btn" data-pub-html="model-single">Download Standalone Model (.html)</button>'
-                            : ('<button type="button" class="publish-top-btn" data-pub-html="catalog-single">Single-File Portal (.html)</button>' +
+                            ? '<button type="button" class="' + (studio ? 'publish-top-btn' : 'lin-btn') + '" data-pub-html="model-single"' + (studio ? '' : (' disabled title="' + studioReqMsg + '"')) + '>Download Standalone Model (.html)</button>'
+                            : ('<button type="button" class="' + (studio ? 'publish-top-btn' : 'lin-btn') + '" data-pub-html="catalog-single"' + (studio ? '' : (' disabled title="' + studioReqMsg + '"')) + '>Single-File Portal (.html)</button>' +
                                (studio ? '<button type="button" class="lin-btn" data-pub-html="catalog-zip">Offline Site Bundle (.zip)</button>' : ''))) +
                         '</div>' +
                       '</div>' +
@@ -3344,39 +3529,24 @@ PORTAL_COMMON_JS = r"""
 
             var htmlBtn = ev.target.closest("[data-pub-html]");
             if (htmlBtn) {
+                if (!studio || htmlBtn.disabled) return;
                 var hKind = htmlBtn.getAttribute("data-pub-html");
-                if (studio) {
-                    if (hKind === "model-single") {
-                        window.location.href = "/api/export-site?format=single&model=" + encodeURIComponent(curSlug) + "&anonymous=" + anonFlag;
-                    } else if (hKind === "catalog-zip") {
-                        window.location.href = "/api/export-site?format=zip&anonymous=" + anonFlag;
-                    } else {
-                        window.location.href = "/api/export-site?format=single&anonymous=" + anonFlag;
-                    }
+                if (hKind === "model-single") {
+                    window.location.href = "/api/export-site?format=single&model=" + encodeURIComponent(curSlug) + "&anonymous=" + anonFlag;
+                } else if (hKind === "catalog-zip") {
+                    window.location.href = "/api/export-site?format=zip&anonymous=" + anonFlag;
                 } else {
-                    var clone = document.documentElement.cloneNode(true);
-                    var mRem = clone.querySelector("#pbiPublishModal");
-                    if (mRem) mRem.remove();
-                    if (hKind === "model-single") clone.setAttribute("data-standalone-model", "1");
-                    triggerDownload(slugFile(hKind === "model-single" ? (curSlug + "_Documentation") : "PBI_Portal") + ".html", "text/html;charset=utf-8", "<!DOCTYPE html>\n" + clone.outerHTML);
+                    window.location.href = "/api/export-site?format=single&anonymous=" + anonFlag;
                 }
                 return;
             }
 
             var dlSpBtn = ev.target.closest("#btnDownloadSpFile");
             if (dlSpBtn) {
+                if (!studio || dlSpBtn.disabled) return;
                 var useAspx = (modal.querySelector("#pubSpAspxChk") && modal.querySelector("#pubSpAspxChk").checked) ? "1" : "0";
-                if (studio) {
-                    var qModel = (scope === "model" && curSlug) ? ("&model=" + encodeURIComponent(curSlug)) : "";
-                    window.location.href = "/api/export-site?format=single&aspx=" + useAspx + "&anonymous=" + anonFlag + qModel;
-                } else {
-                    var cloneSp = document.documentElement.cloneNode(true);
-                    var mRem2 = cloneSp.querySelector("#pbiPublishModal");
-                    if (mRem2) mRem2.remove();
-                    if (scope === "model") cloneSp.setAttribute("data-standalone-model", "1");
-                    var ext = useAspx === "1" ? ".aspx" : ".html";
-                    triggerDownload(slugFile(scope === "model" ? (curSlug + "_SharePoint") : "PBI_Portal_SharePoint") + ext, "text/html;charset=utf-8", "<!DOCTYPE html>\n" + cloneSp.outerHTML);
-                }
+                var qModel = (scope === "model" && curSlug) ? ("&model=" + encodeURIComponent(curSlug)) : "";
+                window.location.href = "/api/export-site?format=single&aspx=" + useAspx + "&anonymous=" + anonFlag + qModel;
                 return;
             }
 
@@ -4046,6 +4216,236 @@ PORTAL_COMMON_JS = r"""
         };
     }
 
+    function getActiveHelpViewKey() {
+        var meta = getPageModelMeta();
+        if (meta.isModelPage) return "model";
+        var actTab = document.querySelector(".top-tab.active");
+        if (actTab) {
+            var tid = actTab.getAttribute("data-tab") || "tab-portfolio";
+            return tid;
+        }
+        return "tab-portfolio";
+    }
+
+    function openHelpDrawer(triggerEl) {
+        var hData = window.PBI_HELP_DATA;
+        if (!hData) return;
+        var returnFocusEl = triggerEl || document.activeElement;
+        var isStandalone = document.documentElement.getAttribute("data-standalone-model") === "1";
+        var meta = getPageModelMeta();
+        var guideBase = meta.isModelPage ? "../guide.html" : "guide.html";
+        var viewKey = getActiveHelpViewKey();
+        var viewObj = (hData.views && hData.views[viewKey]) || (hData.views && hData.views["tab-portfolio"]) || { title: "Help", summary: "", bullets: [], guide_links: [] };
+
+        var backdrop = document.getElementById("pbiHelpBackdrop");
+        if (!backdrop) {
+            backdrop = document.createElement("div");
+            backdrop.id = "pbiHelpBackdrop";
+            backdrop.setAttribute("data-print-hide", "1");
+            document.body.appendChild(backdrop);
+        }
+
+        var bulletsHtml = (viewObj.bullets || []).map(function (b) { return "<li>" + _escHtmlJs(b) + "</li>"; }).join("");
+        var gLinksHtml = "";
+        if (!isStandalone) {
+            var lnks = (viewObj.guide_links || []).map(function (gl) {
+                return '<a class="lin-btn help-guide-link" href="' + _escHtmlJs(guideBase + "#" + gl.anchor) + '" style="text-decoration:none">' + _escHtmlJs(gl.label) + ' &rarr;</a>';
+            });
+            lnks.push('<a class="publish-top-btn help-guide-link" href="' + _escHtmlJs(guideBase) + '" style="text-decoration:none">Open full guide &rarr;</a>');
+            gLinksHtml = '<div class="help-guide-link-row">' + lnks.join("") + '</div>';
+        }
+
+        var legendsHtml = "";
+        if (hData.legends) {
+            ["star_schema", "lineage", "xray"].forEach(function (lk) {
+                var lg = hData.legends[lk];
+                if (!lg) return;
+                var items = (lg.items || []).map(function (it) {
+                    var dot = it.swatch
+                        ? ('<span class="legend-dot is-' + _escHtmlJs(it.swatch) + '" style="margin-right:6px;vertical-align:middle"></span>')
+                        : "";
+                    return '<li>' + dot + '<b>' + _escHtmlJs(it.label) + ':</b> ' + _escHtmlJs(it.desc) + '</li>';
+                }).join("");
+                legendsHtml += '<div style="margin-bottom:10px"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px">' + _escHtmlJs(lg.title) + '</div><ul style="list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:12px">' + items + '</ul></div>';
+            });
+        }
+
+        var glossHtml = (hData.glossary || []).map(function (g) {
+            return '<li><b>' + _escHtmlJs(g.term) + ':</b> ' + _escHtmlJs(g.def) + '</li>';
+        }).join("");
+
+        backdrop.innerHTML =
+            '<div class="help-drawer" role="dialog" aria-modal="true" aria-labelledby="helpDrawerTitle">' +
+              '<div class="help-drawer-hdr">' +
+                '<h3 id="helpDrawerTitle">Help: ' + _escHtmlJs(viewObj.title) + '</h3>' +
+                '<button type="button" class="pbi-modal-close-btn" id="helpDrawerCloseBtn" aria-label="Close help">&times; Close</button>' +
+              '</div>' +
+              '<div class="help-drawer-body" id="helpDrawerBody">' +
+                '<section class="help-sec">' +
+                  '<h4>This view</h4>' +
+                  '<p>' + _escHtmlJs(viewObj.summary || "") + '</p>' +
+                  '<ul>' + bulletsHtml + '</ul>' +
+                  gLinksHtml +
+                '</section>' +
+                '<section class="help-sec">' +
+                  '<h4>Legend</h4>' +
+                  legendsHtml +
+                '</section>' +
+                '<section class="help-sec">' +
+                  '<h4>Glossary</h4>' +
+                  '<ul style="list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:12px">' + glossHtml + '</ul>' +
+                '</section>' +
+              '</div>' +
+            '</div>';
+
+        function closeHelp() {
+            backdrop.classList.remove("is-open");
+            document.removeEventListener("keydown", onHelpKey, true);
+            if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+                try { returnFocusEl.focus(); } catch (e) {}
+            }
+        }
+
+        function onHelpKey(ev) {
+            if (!backdrop.classList.contains("is-open")) return;
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeHelp();
+                return;
+            }
+            if (ev.key === "Tab") {
+                var dr = backdrop.querySelector(".help-drawer");
+                if (!dr) return;
+                var fcs = Array.from(dr.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')).filter(function (el) { return el.offsetParent !== null; });
+                if (!fcs.length) return;
+                if (ev.shiftKey) {
+                    if (document.activeElement === fcs[0] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[fcs.length - 1].focus(); }
+                } else {
+                    if (document.activeElement === fcs[fcs.length - 1] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[0].focus(); }
+                }
+            }
+        }
+
+        backdrop.classList.add("is-open");
+        document.addEventListener("keydown", onHelpKey, true);
+        var bBody = backdrop.querySelector("#helpDrawerBody");
+        if (bBody) bBody.scrollTop = 0;
+        var closeBtn = backdrop.querySelector("#helpDrawerCloseBtn");
+        if (closeBtn) {
+            try { closeBtn.focus({ preventScroll: true }); } catch (e) { try { closeBtn.focus(); } catch (e2) {} }
+        }
+
+        backdrop.onclick = function (ev) {
+            if (ev.target === backdrop || ev.target.closest("#helpDrawerCloseBtn")) {
+                closeHelp();
+                return;
+            }
+            var gA = ev.target.closest("a.help-guide-link");
+            if (gA && window.PBIDOC_SHELL && typeof window.PBIDOC_SHELL.nav === "function") {
+                ev.preventDefault();
+                var href = gA.getAttribute("href") || "";
+                closeHelp();
+                window.PbiNavigate(href);
+            }
+        };
+    }
+
+    // 4 Info Popovers (open on click / Enter / Space; close on Escape, outside click, or focus elsewhere)
+    (function initInfoPopoversAndIntros() {
+        var popCard = null;
+        var activeTrigger = null;
+
+        function closePopover(restoreFocus) {
+            if (popCard) popCard.classList.remove("is-open");
+            if (activeTrigger) {
+                activeTrigger.setAttribute("aria-expanded", "false");
+                if (restoreFocus) { try { activeTrigger.focus(); } catch (e) {} }
+                activeTrigger = null;
+            }
+        }
+
+        function showPopover(btn) {
+            var hData = window.PBI_HELP_DATA;
+            if (!hData || !hData.popovers) return;
+            var key = btn.getAttribute("data-info-pop");
+            var info = hData.popovers[key];
+            if (!info) return;
+            if (!popCard) {
+                popCard = document.createElement("div");
+                popCard.id = "pbiInfoPopover";
+                popCard.className = "info-popover-card";
+                popCard.setAttribute("role", "tooltip");
+                popCard.setAttribute("data-print-hide", "1");
+                document.body.appendChild(popCard);
+            }
+            if (activeTrigger && activeTrigger !== btn) activeTrigger.setAttribute("aria-expanded", "false");
+            activeTrigger = btn;
+            btn.setAttribute("aria-expanded", "true");
+            popCard.innerHTML = "<h5>" + _escHtmlJs(info.title) + "</h5><p>" + _escHtmlJs(info.body) + "</p>";
+            popCard.style.visibility = "hidden";
+            popCard.classList.add("is-open");
+            var r = btn.getBoundingClientRect();
+            var popRect = popCard.getBoundingClientRect();
+            var popH = popRect.height || popCard.offsetHeight || 120;
+            var popW = popRect.width || popCard.offsetWidth || 320;
+            var pad = 8;
+            var top;
+            if (r.bottom + pad + popH <= window.innerHeight - pad) {
+                top = r.bottom + pad;
+            } else if (r.top - pad - popH >= pad) {
+                top = r.top - pad - popH;
+            } else {
+                top = Math.max(pad, Math.min(window.innerHeight - popH - pad, r.bottom + pad));
+            }
+            var left = Math.max(pad, Math.min(window.innerWidth - popW - pad, r.left - 12));
+            popCard.style.top = Math.round(top) + "px";
+            popCard.style.left = Math.round(left) + "px";
+            popCard.style.visibility = "";
+        }
+
+        document.addEventListener("click", function (ev) {
+            var btn = ev.target.closest("[data-info-pop]");
+            if (btn) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (activeTrigger === btn && popCard && popCard.classList.contains("is-open")) {
+                    closePopover(false);
+                } else {
+                    showPopover(btn);
+                }
+                return;
+            }
+            if (popCard && popCard.classList.contains("is-open") && !popCard.contains(ev.target)) {
+                closePopover(false);
+            }
+        });
+        document.addEventListener("focusin", function (ev) {
+            if (!popCard || !popCard.classList.contains("is-open")) return;
+            var t = ev.target;
+            if (t && activeTrigger && t !== activeTrigger && !popCard.contains(t)) {
+                closePopover(false);
+            }
+        });
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && popCard && popCard.classList.contains("is-open")) {
+                ev.preventDefault();
+                closePopover(true);
+            }
+        });
+
+        // Collapsible intro strips with blocked-localStorage-safe persistence
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("details.help-intro-strip[data-intro-key]").forEach(function (det) {
+                var k = det.getAttribute("data-intro-key");
+                if (safeGet(k) === "closed") det.open = false;
+                det.addEventListener("toggle", function () {
+                    safeSet(k, det.open ? "open" : "closed");
+                });
+            });
+        });
+    })();
+
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape") {
             var m = document.getElementById("pbiPublishModal");
@@ -4286,6 +4686,12 @@ PORTAL_COMMON_JS = r"""
     })();
 
     document.addEventListener("click", function (e) {
+        var openHelp = e.target.closest("[data-open-help]");
+        if (openHelp) {
+            e.preventDefault();
+            openHelpDrawer(openHelp);
+            return;
+        }
         var openPub = e.target.closest("[data-open-publish-modal]");
         if (openPub) {
             e.preventDefault();
@@ -5611,7 +6017,7 @@ def render_model_html(
             sz_right_badges.append(f'<span class="badge badge-warn">{int(ri_cnt_banner)} RI violation(s)</span>')
         model_size_banner_html = (
             f'<div class="size-summary-banner" id="modelSizeBanner">'
-            f'<div>{" &bull; ".join(sz_meta_parts)}</div>'
+            f'<div>{" &bull; ".join(sz_meta_parts)}{render_info_popover_btn("model_size")}</div>'
             f'<div style="display:flex;gap:6px;flex-wrap:wrap">{"".join(sz_right_badges)}</div>'
             f'</div>'
         )
@@ -5619,7 +6025,7 @@ def render_model_html(
         reason_txt = size_error_reason or "Metadata query did not succeed for this semantic model."
         model_size_banner_html = (
             f'<div class="size-summary-banner is-muted" id="modelSizeBanner">'
-            f'<div><b>Model size not available:</b> {esc(reason_txt)}</div>'
+            f'<div><b>Model size not available:</b> {esc(reason_txt)}{render_info_popover_btn("model_size")}</div>'
             f'</div>'
         )
 
@@ -6290,7 +6696,7 @@ def render_model_html(
         refresh_section_html = (
             f'\n    <section class="section" id="sec-refresh">\n'
             f'      <div class="section-header">\n'
-            f'        <div><h2>Refresh Reliability</h2><div class="hint">Recent refresh runs, duration percentiles, and scheduled refresh settings</div></div>\n'
+            f'        <div><h2>Refresh Reliability{render_info_popover_btn("refresh")}</h2><div class="hint">Recent refresh runs, duration percentiles, and scheduled refresh settings</div></div>\n'
             f'      </div>\n'
             f'      {ref_body}\n'
             f'    </section>\n'
@@ -6345,7 +6751,7 @@ def render_model_html(
         cleanup_section_html = (
             f'\n    <section class="section" id="sec-cleanup">\n'
             f'      <div class="section-header">\n'
-            f'        <div><h2>Cleanup &amp; Maintenance</h2><div class="hint">Unreferenced columns and DAX measures across scanned bound reports</div></div>\n'
+            f'        <div><h2>Cleanup &amp; Maintenance{render_info_popover_btn("unused")}</h2><div class="hint">Unreferenced columns and DAX measures across scanned bound reports</div></div>\n'
             f'      </div>\n'
             f'      {cleanup_body}\n'
             f'    </section>\n'
@@ -6421,6 +6827,7 @@ def render_model_html(
         <a class="lin-btn studio-only-link" href="/#mcp" style="display:none;text-decoration:none">AI Assistant (MCP)</a>
         {switcher_html}
         <button type="button" class="publish-top-btn" data-open-publish-modal="model" title="Export PDF, standalone HTML, SharePoint page, or Data Dictionary for this model">Export / Publish</button>
+        <button type="button" class="help-top-btn surface-btn" data-open-help="1" aria-label="Open Help">Help</button>
         <button type="button" class="theme-icon-btn surface-btn" data-toggle-theme="1" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
           <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -6454,6 +6861,7 @@ def render_model_html(
           <div class="hint">Switch between Focused Stars per Fact table or All Tables &bull; Click any table card to isolate its join keys</div>
         </div>
       </div>
+      {render_inline_legend_html("star_schema")}
       <div class="star-shell" data-star-id="starSchemaData"></div>
       <script type="application/json" id="starSchemaData">{star_json}</script>
       {rel_table_html}
@@ -6499,6 +6907,7 @@ def render_model_html(
         <h2>Model Lineage</h2>
         <span class="hint">Click any source, dataflow, table, column, DAX measure, or report to trace upstream &amp; downstream impact</span>
       </div>
+      {render_inline_legend_html("lineage")}
       <div id="lineageNotFoundNote" class="lin-not-found-note" role="status"></div>
       <div class="lineage-app" data-lineage-id="modelLineageData"></div>
       <script type="application/json" id="modelLineageData">{lineage_json}</script>
@@ -6524,7 +6933,7 @@ def render_model_html(
     <section class="section" id="sec-health">
       <div class="section-header">
         <div>
-          <h2>Health &amp; Governance</h2>
+          <h2>Health &amp; Governance{render_info_popover_btn("verdict")}</h2>
           <div class="hint">Refresh health, architecture best practices, broken references, and governance checks</div>
         </div>
         <span class="badge {health_badge_cls}">{health_badge_lbl}</span>
@@ -6538,6 +6947,7 @@ def render_model_html(
 
 {csx_cleanup_script_tag}<script type="application/json" id="xrayRegistryData">{xray_json}</script>
 <script src="../assets/e2e_graph.js"></script>
+<script src="../assets/help_data.js"></script>
 <script src="../assets/portal_common.js"></script>
 <script src="../assets/star_schema_widget.js"></script>
 <script src="../assets/lineage_widget.js"></script>
@@ -6606,8 +7016,10 @@ def generate_portal(
     _atomic_write_text(assets_dir / "portal.css", PORTAL_CSS + "\n" + V11_WIDGETS_CSS)
     _atomic_write_text(assets_dir / "star_schema_widget.js", STAR_SCHEMA_WIDGET_JS)
     _atomic_write_text(assets_dir / "lineage_widget.js", LINEAGE_WIDGET_JS)
+    _atomic_write_text(assets_dir / "help_data.js", render_help_data_js())
     _atomic_write_text(assets_dir / "portal_common.js", PORTAL_COMMON_JS)
     _atomic_write_text(assets_dir / "xray_drawer.js", XRAY_DRAWER_JS)
+    _atomic_write_text(out_root / "guide.html", render_guide_html(__version__))
 
     state = store.load_scoped()
     portal_warnings: list[str] = list(state.get("errors") or [])
@@ -7301,6 +7713,7 @@ def generate_portal(
       </div>
       <a class="btn-ghost studio-only-link" href="/#mcp" style="display:none;text-decoration:none">AI Assistant (MCP)</a>
       <button type="button" class="publish-top-btn" data-open-publish-modal="catalog" aria-label="Export or Publish Documentation">Export / Publish</button>
+      <button type="button" class="help-top-btn" data-open-help="1" aria-label="Open Help">Help</button>
       <button type="button" class="theme-icon-btn" data-toggle-theme="1" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
         <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -7483,14 +7896,16 @@ def generate_portal(
   </section>
 
   <section class="tab-pane" id="tab-lineage">
-    <div style="margin-bottom:12px;color:var(--fg-muted);font-size:13px">
+    <div style="margin-bottom:10px;color:var(--fg-muted);font-size:13px">
       Trace data end-to-end across all workspaces from upstream platforms, dataflows, and database views through semantic models into downstream Power BI reports. Toggle <b>+ Show Core KPIs</b> or switch between <b>Horizontal / Vertical</b> swimlanes in the toolbar.
     </div>
+    {render_inline_legend_html("lineage")}
     <div class="lineage-app" data-lineage-id="portfolioLineageData"></div>
     <script type="application/json" id="portfolioLineageData">{portfolio_lineage_json}</script>
   </section>
 
   <section class="tab-pane" id="tab-health">
+    {render_intro_strip_html("governance")}
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1;min-width:200px">
         <input type="search" id="healthTabSearch" placeholder="Filter findings by model, workspace, or rule...">
@@ -7523,6 +7938,7 @@ def generate_portal(
 
 <script type="application/json" id="xrayRegistryData">{catalog_xray_json}</script>
 <script src="assets/e2e_graph.js"></script>
+<script src="assets/help_data.js"></script>
 <script src="assets/portal_common.js"></script>
 <script src="assets/lineage_widget.js"></script>
 <script src="assets/xray_drawer.js"></script>
