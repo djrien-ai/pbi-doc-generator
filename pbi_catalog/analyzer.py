@@ -679,7 +679,9 @@ def analyze_m_partition(code: str, params: dict[str, str], shared_names: list[st
                 arg = m.group(2).replace('""', '"')
             elif m.group(3):
                 pname = m.group(3).strip("#").strip('"')
-                if pname in params:
+                if pname.lower() == "null":
+                    arg = ""
+                elif pname in params:
                     arg = f"{params[pname]} (param {pname})"
                 else:
                     arg = pname

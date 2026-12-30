@@ -5202,7 +5202,7 @@ def test_v13_step_b_arrow_service_size_and_ui_contracts():
         assert "Model size (Power BI Service)" in m_prod_html
         assert "2026-12-30 12:00:00 UTC" in m_prod_html
         sec_tables_chunk = m_prod_html[m_prod_html.index('id="sec-tables"') : m_prod_html.index('id="sec-dax"')]
-        assert "<th>Size</th><th>Share of model</th>" in sec_tables_chunk
+        assert '<th class="col-size">Size</th><th class="col-share">Share of model</th>' in sec_tables_chunk
         assert "<th>Cardinality</th>" not in sec_tables_chunk, "Service size must omit Cardinality column in #sec-tables (never show 0)"
         assert 'id="modelAdviceAccordion"' in m_prod_html and '<details class="section-accordion" id="modelAdviceAccordion"' in m_prod_html
         assert "Across 10 completed runs" in m_prod_html
@@ -6598,7 +6598,31 @@ table FactOrders
             for r_obj in a_base["reports"]:
                 assert summarize_report_broken_state(r_obj)["is_broken_report"] is False
 
-        print("  [v1.3] broken-visual central classification (PBIR + PBIR-Legacy, all 7 scenarios, used-col guard, Portal/CSV/MCP/X-Ray/Diff parity): OK")
+        # Verify PowerPlatform.Dataflows(null) and PowerBI.Dataflows(null) never emit "Power BI Dataflow: null"
+        from pbi_catalog.analyzer import analyze_m_partition
+
+        for m_df in (
+            'let Source = PowerPlatform.Dataflows(null), Ws = Source{[Id="Workspaces"]}[Data] in Ws',
+            'let Source = PowerBI.Dataflows(null), Ws = Source{[workspaceId="w1"]}[Data] in Ws',
+        ):
+            minfo_df = analyze_m_partition(m_df, {}, [])
+            df_srcs = [s for s in minfo_df["sources"] if s["type"] == "Power BI Dataflow"]
+            assert df_srcs and all(s["detail"] == "" for s in df_srcs), f"Unexpected null detail in {df_srcs}"
+        df_tmdl = """// ===== definition/tables/DimDfNull.tmdl
+table DimDfNull
+\tcolumn Id
+\t\tdataType: int64
+\tpartition DimDfNull = m
+\t\tmode: import
+\t\tsource =
+\t\t\tlet Source = PowerPlatform.Dataflows(null), Ws = Source{[Id="Workspaces"]}[Data] in Ws
+"""
+        a_df_null = analyze_model(m_meta, df_tmdl, reports=[])
+        ts_df_null = a_df_null["table_summaries"][0]
+        assert ts_df_null["details"] == ["Power BI Dataflow"], f"Got unexpected Dataflow detail: {ts_df_null['details']}"
+        assert not any("null" in d.lower() for d in ts_df_null["details"])
+
+        print("  [v1.3] broken-visual central classification (PBIR + PBIR-Legacy, all 7 scenarios, used-col guard, Portal/CSV/MCP/X-Ray/Diff parity) + Dataflow(null) fix: OK")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

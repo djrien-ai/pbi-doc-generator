@@ -1209,6 +1209,44 @@ table.data-table td .badge {
 }
 table.data-table tr:last-child td { border-bottom: none; }
 table.data-table tr:hover td { background: rgba(11, 99, 206, 0.03); }
+table.data-table th.col-size,
+table.data-table td.col-size,
+table.data-table td.col-share,
+table.data-table th.col-num,
+table.data-table td.col-num,
+table.data-table td.col-mode {
+  white-space: nowrap;
+}
+table.data-table th.col-size,
+table.data-table td.col-size,
+table.data-table th.col-share,
+table.data-table td.col-share,
+table.data-table th.col-num,
+table.data-table td.col-num {
+  text-align: right;
+}
+table.data-table th.col-share {
+  white-space: normal;
+  min-width: 64px;
+}
+table.data-table td.col-table,
+table.data-table td.col-table a,
+table.data-table td.col-table b {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table.data-table td.col-table {
+  min-width: 118px;
+}
+table.data-table td.col-endpoint {
+  min-width: 175px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table.tables-summary-table th,
+table.tables-summary-table td {
+  padding: 8px 9px;
+}
 
 /* Visual Power Query Pipeline Ribbon */
 .pq-pipeline {

@@ -1487,6 +1487,44 @@ table.data-table td .badge {
 }
 table.data-table tr:last-child td { border-bottom: none; }
 table.data-table tr:hover td { background: rgba(11, 99, 206, 0.03); }
+table.data-table th.col-size,
+table.data-table td.col-size,
+table.data-table td.col-share,
+table.data-table th.col-num,
+table.data-table td.col-num,
+table.data-table td.col-mode {
+  white-space: nowrap;
+}
+table.data-table th.col-size,
+table.data-table td.col-size,
+table.data-table th.col-share,
+table.data-table td.col-share,
+table.data-table th.col-num,
+table.data-table td.col-num {
+  text-align: right;
+}
+table.data-table th.col-share {
+  white-space: normal;
+  min-width: 64px;
+}
+table.data-table td.col-table,
+table.data-table td.col-table a,
+table.data-table td.col-table b {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table.data-table td.col-table {
+  min-width: 118px;
+}
+table.data-table td.col-endpoint {
+  min-width: 175px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table.tables-summary-table th,
+table.tables-summary-table td {
+  padding: 8px 9px;
+}
 
 /* Visual Power Query Pipeline Ribbon */
 .pq-pipeline {
@@ -6102,6 +6140,11 @@ def render_model_html(
             if tt_l and tt_l != ft_l:
                 ri_rels_by_table[tt_l].append(r_ri)
 
+    def _wrap_endpoint_html(raw_ep: str) -> str:
+        """Escape endpoint text and allow clean breaks at '.', '/', '-', ':' instead of mid-word."""
+        safe = esc(raw_ep)
+        return re.sub(r"([./:-])", r"\1<wbr>", safe)
+
     summary_rows = []
     for ts in analysis["table_summaries"]:
         role_badge = (
@@ -6116,18 +6159,19 @@ def render_model_html(
         if has_size_info:
             t_sz_txt = _fmt_bytes_short(ts_vpax.get("total_size_bytes")) if ts_vpax else "-"
             t_pct_txt = f"{ts_vpax.get('pct_of_model', 0.0)}%" if ts_vpax and ts_vpax.get("pct_of_model") is not None else "-"
-            size_tds = f"<td><b>{esc(t_sz_txt)}</b></td><td>{esc(t_pct_txt)}</td>"
+            size_tds = f'<td class="col-size"><b>{esc(t_sz_txt)}</b></td><td class="col-share">{esc(t_pct_txt)}</td>'
+        ep_txt = ", ".join(ts["details"][:2]) or "-"
         summary_rows.append(
             f"<tr>"
-            f'<td><a href="#{_table_anchor(ts["name"])}"><b>{esc(ts["name"])}</b></a>{hid_tbl_badge}</td>'
+            f'<td class="col-table"><a href="#{_table_anchor(ts["name"])}"><b>{esc(ts["name"])}</b></a>{hid_tbl_badge}</td>'
             f"<td>{role_badge}</td>"
-            f"<td><code>{esc(ts['mode'])}</code></td>"
+            f'<td class="col-mode"><code>{esc(ts["mode"])}</code></td>'
             f"<td>{esc(', '.join(ts['source_types']) or 'Calculated / Measures')}{sql_badge}</td>"
-            f"<td>{esc(', '.join(ts['details'][:2]) or '-')}</td>"
+            f'<td class="col-endpoint">{_wrap_endpoint_html(ep_txt)}</td>'
             f"<td>{esc(ts['description'] or '-')}</td>"
-            f"<td>{ts['columns_count']}</td>"
-            f"<td>{ts['measures_count']}</td>"
-            f"<td>{ts['pq_steps']}</td>"
+            f'<td class="col-num">{ts["columns_count"]}</td>'
+            f'<td class="col-num">{ts["measures_count"]}</td>'
+            f'<td class="col-num">{ts["pq_steps"]}</td>'
             f"{size_tds}"
             f"</tr>"
         )
@@ -6942,9 +6986,9 @@ def render_model_html(
       {upstream_df_html}
       {model_size_banner_html}
       <div class="{tbl_scroll_cls}" style="margin-bottom:18px">
-        <table class="data-table">
+        <table class="data-table tables-summary-table">
           <thead>
-            <tr><th>Table</th><th>Role</th><th>Mode</th><th>Connector</th><th>Endpoint / Database</th><th>Description</th><th>Cols</th><th>Measures</th><th>PQ Steps</th>{('<th>Size</th><th>Share of model</th>' if has_size_info else '')}</tr>
+            <tr><th>Table</th><th>Role</th><th>Mode</th><th>Connector</th><th>Endpoint / Database</th><th>Description</th><th class="col-num">Cols</th><th class="col-num">Measures</th><th class="col-num">PQ Steps</th>{('<th class="col-size">Size</th><th class="col-share">Share of model</th>' if has_size_info else '')}</tr>
           </thead>
           <tbody>{''.join(summary_rows)}</tbody>
         </table>

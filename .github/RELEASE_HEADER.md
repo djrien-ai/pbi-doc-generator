@@ -9,13 +9,15 @@
 
 ## What's New in `v1.3.0` (At a Glance)
 
-- **Model Memory Size (`--model-size` & Studio opt-in):** See which tables and columns use the most memory, without opening another tool. Runs 2 read-only metadata queries per Power BI Service model across 4 parallel workers (zero extra dependencies) and shows table share, column memory, and potential Import/Dual RAM savings (`up to X MB`) for unused columns. Local `.pbix` files show `"Estimated from .pbix storage"`, Direct Lake / DirectQuery models never claim RAM savings, and DAX Studio / VertiPaq Analyzer remains the dedicated tool when you need deeper single-model encoding detail.
+- **Model Memory Size (`--model-size` & Studio opt-in):** See which tables and columns use the most memory, without opening another tool. Runs 2 read-only metadata queries per Power BI Service model across 4 parallel workers (zero extra dependencies) and shows table share, column memory, and potential Import/Dual RAM savings (`up to X MB`) for unused columns. Tested on dedicated capacity; not yet verified on Pro or PPU workspaces. Local `.pbix` files show `"Estimated from .pbix storage"`, Direct Lake / DirectQuery models never claim RAM savings, and DAX Studio / VertiPaq Analyzer remains the dedicated tool when you need deeper single-model encoding detail.
 - **Refresh Reliability & Schedule Telemetry (`#sec-refresh`):** Tracks up to 20 recent refresh runs per model with Failure Rate, Median duration, p95 duration (once >= 10 completed runs exist), scheduled slots, upstream Dataflow timing-clash alerts, and clean HTTP 403 (`Not available with your role`) handling.
 - **Accurate Broken Visual vs. Active Filter vs. Leftover Classification:** Counts distinct broken visuals (missing data-role fields or broken report measures in a data role) as **Critical**, active filters with conditions and unprojected broken report DAX as **Warning**, and leftover `Sort By`, `Conditional Formatting`, or unconfigured filter references as optional **Advice** (neutral in Report X-Ray, never red, excluded from verdict). Existing columns used only in sorting, formatting, filters, or bookmarks remain `"used"`.
 - **14 Built-In Best Practice Rules & Categorical Verdicts:** Evaluates models with clear `Healthy`, `Needs attention`, and `Action required` verdicts, keeping optional `Advice` collapsed by default and excluded from finding totals.
 - **Unified Safe Cleanup Dialog (`Clean up unused fields...`):** One guided Tabular Editor `.csx` dialog across tables, measures, and Cleanup & Maintenance, defaulting to `Hide`, blocking unsafe `Delete` when dependent unused fields are excluded, and supporting both `Download script` and `Copy script`.
 - **Workspace Scope Bar, 5-Chapter Model Navigation, Built-In Help & Offline `guide.html`:** Persistent URL-hash workspace scope across tabs and SharePoint single-file exports, 5 sidebar chapters with scrollspy, contextual Help drawer, 4 info popovers, inline legends, and a task-ordered offline User Guide.
 - **Local `*.Dataflow` Import & CI Diff Gate (`--fail-on-breaking`):** Completes nested Fabric Git `*.Dataflow` discovery and adds `--fail-on-breaking` / `--fail-level` (`high`, `medium`, `low`, exit code `3`) for CI/CD pipelines.
+
+Also includes all v1.2.3 fixes, which were not released separately.
 
 ---
 

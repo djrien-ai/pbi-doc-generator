@@ -1,7 +1,7 @@
-# PBI Doc Generator v1.2 - Technical Architecture
+# PBI Doc Generator v1.3 - Technical Architecture
 
 ## 1. Product Vision
-**PBI Doc Generator v1.2** is a **Zero-Admin Power BI & Microsoft Fabric Architecture Portal, Report X-Ray Inspector & Local AI (MCP) Studio**:
+**PBI Doc Generator v1.3** is a **Zero-Admin Power BI & Microsoft Fabric Architecture Portal, Report X-Ray Inspector & Local AI (MCP) Studio**:
 
 - **No manual `.pbix` downloads required:** Reads semantic models, thin & embedded reports, Dataflows Gen1, Fabric Dataflows Gen2, Direct Lake bindings, Fabric Notebooks/Lakehouse tables, and workspace permissions directly via the official Power BI REST API and Microsoft Fabric `getDefinition` APIs (plus an opt-in read-only `.pbix` export fallback for restricted Pro tenants).
 - **No Tenant Admin or Entra App Registration required:** Works immediately inside corporate tenants using the user's own read-only Microsoft session in memory (OAuth2 PKCE with auto-refresh, corporate SSO browser fallback, Azure CLI, or Service Principal).
@@ -17,7 +17,7 @@
 pbi-doc-generator/
 ├── SKILL.md                     # Bundled agent playbook for Copilot, Claude, Cursor & Antigravity
 ├── pbi_catalog/
-│   ├── __init__.py              # Package version (1.2.1) & public API
+│   ├── __init__.py              # Package version (1.3.0) & public API
 │   ├── __main__.py              # Module entrypoint (`python -m pbi_catalog`)
 │   ├── security.py              # Secret redaction, Dataflow storage URL stripping & anonymization
 │   ├── auth.py                  # In-memory OAuth2 PKCE (with auto-refresh), Web SSO, Azure CLI & SPN auth

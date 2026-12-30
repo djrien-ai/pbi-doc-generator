@@ -33,7 +33,7 @@ Thank you for your interest in contributing! Bug reports, connector improvements
    pbi-doc-generator
    ```
 
-## Project Architecture (`v1.2`)
+## Project Architecture (`v1.3`)
 
 - `pbi_catalog/auth.py` - Zero-admin in-memory OAuth2 PKCE (with auto-refresh), Web SSO fallback, Azure CLI, and Service Principal auth.
 - `pbi_catalog/api.py` - Enforced read-only Power BI & Fabric REST client with HTTP/1.1 keep-alive pooling and opt-in Pro `.pbix` export fallback.

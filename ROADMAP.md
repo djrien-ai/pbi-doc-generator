@@ -1,6 +1,19 @@
 # Roadmap
 
-## Delivered in `v1.2.3` (Latest Stable)
+## Delivered in `v1.3.0` (Latest Stable)
+
+- **Model Memory Size from Power BI Service (`--model-size` & Studio opt-in):** Automatic parallel collection of table and column memory sizes via read-only `INFO.STORAGETABLECOLUMNS()` / `INFO.STORAGETABLECOLUMNSEGMENTS()` metadata queries (pure-stdlib Apache Arrow IPC + LZ4 reader, zero extra dependencies), showing table share, column memory, and potential Import/Dual RAM savings (`up to X MB`) for unused columns while never claiming RAM savings for Direct Lake or DirectQuery. Local `.pbix` imports show `"Estimated from .pbix storage"`. Tested on dedicated capacity; not yet verified on Pro or PPU workspaces.
+- **Refresh Reliability & Schedule Telemetry (`#sec-refresh`):** Tracks up to 20 recent refresh runs per model with Failure Rate, Median duration, p95 duration (once >= 10 completed runs exist), scheduled slots, upstream Dataflow timing-clash warnings, and graceful HTTP 403 (`Not available with your role`) handling.
+- **14 Built-In Best Practice Rules & Categorical Health Verdicts:** Evaluates models with `Healthy`, `Needs attention`, and `Action required` verdicts, keeping optional `Advice` items collapsed by default and excluded from finding totals.
+- **Accurate Broken Visual vs. Active Filter vs. Leftover Classification:** Separates Critical broken visuals (missing field in a visual data role or broken report measure in a data role) from Warning active filters with conditions and unprojected broken report DAX, while treating missing `Sort By`, `Conditional Formatting`, or unconfigured filter references as optional Advice (neutral in Report X-Ray, never red). Existing fields used only in sorting, formatting, filters, or bookmarks remain `"used"`.
+- **Unified Safe Cleanup Dialog (`Clean up unused fields...`):** Single guided Tabular Editor `.csx` dialog defaulting to `Hide`, blocking unsafe `Delete` when dependent unused fields are excluded (UI and MCP), hardened C# escaping, and both `Download script` and `Copy script`.
+- **Workspace Scope Bar, 5-Chapter Model Sidebar, Built-In Help & Offline `guide.html`:** Persistent URL-hash workspace scope surviving folder and SharePoint single-file exports, 5 sidebar chapters with scrollspy, contextual Help drawer, 4 info popovers, inline legends, and offline User Guide.
+- **Local `*.Dataflow` Folders & CI/CD Diff Gate (`--fail-on-breaking`):** Completes nested Fabric Git `*.Dataflow` discovery ([#31](https://github.com/djrien-ai/pbi-doc-generator/issues/31)) and adds `--fail-on-breaking` / `--fail-level` (exit code `3`) on `pbi-doc-generator diff`.
+- **Also includes all `v1.2.3` fixes** (DAX UDFs in `functions.tmdl`, Dataflow M restoration, incremental rescan metadata preservation, Fabric pagination, and HTTP client hardening), which were not released separately.
+
+---
+
+## Delivered in `v1.2.3` (Included in `v1.3.0`)
 
 - **DAX User-Defined Functions (`functions.tmdl`), Dataflow M Restoration & Hardening:** Added full `definition/functions.tmdl` parsing across unused-field auditing, MCP search, and `diff`; restored Dataflow M scripts and `endpoints` in Portal X-Ray and MCP; preserved extra catalog fields across incremental rescans; added full Fabric `continuationToken` pagination, strict HTTPS host allowlisting, end-of-path `/getdefinition` checking, and HTTP-date `Retry-After` handling; shipped nested Power BI/Fabric `.SemanticModel` + `definition.pbir` cross-folder `.Report` binding (#31 Part 1); and added Studio/Portal UX polish + Official MCP Registry automation (`server.json`).
 
@@ -50,12 +63,12 @@
 
 ---
 
-## Exploring for `v1.3`
+## Exploring for `v1.4+`
 
-- **Optional `.vpax` (VertiPaq Analyzer) Ingestion ([#27](https://github.com/djrien-ai/pbi-doc-generator/issues/27)):** Parse `DaxVpaView.json` from `.vpax` exports (DAX Studio / Bravo / Tabular Editor) to display actual table/column memory footprint (MB) and cardinality alongside unused-column audits, `.csx` cleanup scripts, and MCP tool outputs.
-- **Nested Fabric / Power BI Git Workspace Subfolders & Local Dataflows ([#31](https://github.com/djrien-ai/pbi-doc-generator/issues/31)):** Full multi-model, cross-subfolder `.Report` binding (`definition.pbir`), and local `.Dataflow` support in `pbi-doc-generator import-local`.
+- **Workspace-Filtered Cross-Workspace Lineage & Broken Badges on Lineage Nodes:** Filter the Cross-workspace Lineage view by active workspace scope while keeping connected upstream sources visible, and highlight broken downstream nodes directly on the lineage graph.
 - **Fabric Data Pipeline & Copy Activity Lineage:** Trace Fabric Data Factory pipeline Copy/Notebook activities into the Medallion graph alongside Notebooks and Dataflows Gen2.
-- **Historical Drift Snapshots & CI/CD Diff Gates:** Optional GitHub Action / Azure DevOps PR summary comment powered by `pbi-doc-generator diff` for automated breaking-change review before deployment.
+- **Pro & PPU Workspace Verification for Model Memory Size ([#27](https://github.com/djrien-ai/pbi-doc-generator/issues/27)):** Verify and refine `executeDaxQueries` model-size extraction across Power BI Pro and Premium Per User (PPU) workspaces.
+- **Historical Drift Snapshots:** Track model size, refresh reliability, and schema growth over time across consecutive catalog scans.
 - **Paginated Reports (`.rdl`) & Analyze in Excel Telemetry Hints:** Surface additional downstream consumer references alongside Power BI thin reports.
 
 ---
