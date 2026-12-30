@@ -388,7 +388,7 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "category": {
                     "type": "string",
                     "default": "",
-                    "description": "Optional category filter (e.g. 'broken_refs', 'bpa', 'refresh', 'rls_bypass', 'hidden_filters', 'visual_perf', 'vertipaq').",
+                    "description": "Optional category filter (e.g. 'broken_refs', 'broken_filters', 'broken_report_dax', 'leftover_refs', 'bpa', 'refresh', 'rls_bypass', 'hidden_filters', 'visual_perf', 'vertipaq').",
                 },
                 "limit": {
                     "type": "integer",
@@ -965,6 +965,11 @@ class CatalogMcpEngine:
                     "measures": a["stats"]["measures"],
                     "relationships": a["stats"]["relationships"],
                     "reports": len(a["reports"]),
+                    "broken_reports": a["stats"].get("broken_reports", 0),
+                    "broken_visuals": a["stats"].get("broken_visuals", 0),
+                    "broken_active_filters": a["stats"].get("broken_active_filters", 0),
+                    "broken_report_dax": a["stats"].get("broken_report_dax", 0),
+                    "leftover_report_refs": a["stats"].get("leftover_report_refs", 0),
                     "upstream_dataflows": len(a.get("upstream_dataflows") or []),
                     "refresh_status": (a.get("last_refresh") or {}).get("status", ""),
                     "verdict": (a.get("bpa") or {}).get("verdict") or ("Action required" if crit_cnt else ("Needs attention" if warn_cnt else "Healthy")),
@@ -1329,7 +1334,11 @@ class CatalogMcpEngine:
                         }
                         for rm in (lay.get("report_measures") or [])
                     ]
+                    entry["broken_visuals_count"] = int(enr.get("broken_visuals_count") or 0)
                     entry["broken_refs"] = enr.get("broken_refs") or []
+                    entry["broken_active_filters"] = enr.get("broken_active_filters") or []
+                    entry["broken_report_dax"] = enr.get("broken_report_dax") or []
+                    entry["leftover_refs"] = enr.get("leftover_refs") or []
                     if include_vis:
                         pages_out = []
                         for p in pages_raw:

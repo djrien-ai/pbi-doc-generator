@@ -12,8 +12,9 @@ import collections
 import re
 from typing import Any
 
-from .analyzer import analyze_m_partition, parse_filter_string_refs
+from .analyzer import analyze_m_partition, filter_field_has_condition, parse_filter_string_refs
 from .portal import extract_m_steps, format_dax_pretty
+from .report_parser import field_binding_kind
 from .security import mask_secrets, slugify
 
 DEPRECATED_TAG = "[Deprecated by pbi-doc-generator audit]"
@@ -802,8 +803,17 @@ def _collect_impacted_base_reports(
     impacts: list[dict[str, str]] = []
     seen: set[tuple[str, str, str, str, str]] = set()
 
-    def _add(rep_name: str, rep_ws: str, page: str, visual: str, field_ref: str, reason: str) -> None:
-        sig = (rep_name, page, visual, field_ref, reason)
+    def _add(
+        rep_name: str,
+        rep_ws: str,
+        page: str,
+        visual: str,
+        field_ref: str,
+        reason: str,
+        impact_kind: str = "broken_visual",
+        severity: str = "high",
+    ) -> None:
+        sig = (rep_name, page, visual, field_ref, reason, impact_kind)
         if sig not in seen:
             seen.add(sig)
             impacts.append(
@@ -814,10 +824,22 @@ def _collect_impacted_base_reports(
                     "visual": visual,
                     "broken_field": field_ref,
                     "reason": reason,
+                    "impact_kind": impact_kind,
+                    "severity": severity,
                 }
             )
 
-    def _check_field(rep_name: str, rep_ws: str, page: str, visual: str, entity: str, prop: str, kind: str) -> None:
+    def _check_field(
+        rep_name: str,
+        rep_ws: str,
+        page: str,
+        visual: str,
+        entity: str,
+        prop: str,
+        kind: str,
+        impact_kind: str = "broken_visual",
+        severity: str = "high",
+    ) -> None:
         ent = (entity or "").strip()
         pr = (prop or "").strip()
         if not pr:
@@ -826,17 +848,17 @@ def _collect_impacted_base_reports(
         pl = pr.lower()
         ref = f"{ent}[{pr}]" if ent else f"[{pr}]"
         if el and el in removed_tables_low:
-            _add(rep_name, rep_ws, page, visual, ref, f"Table '{ent}' removed in target model")
+            _add(rep_name, rep_ws, page, visual, ref, f"Table '{ent}' removed in target model", impact_kind=impact_kind, severity=severity)
             return
         if kind == "measure":
             if (el, pl) in removed_measures_low or (not el and pl in removed_measure_names_low and pl not in target_measure_names_low):
-                _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model")
+                _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model", impact_kind=impact_kind, severity=severity)
             return
         if (el, pl) in removed_cols_low:
-            _add(rep_name, rep_ws, page, visual, ref, "Column removed in target model")
+            _add(rep_name, rep_ws, page, visual, ref, "Column removed in target model", impact_kind=impact_kind, severity=severity)
             return
         if (el, pl) in removed_measures_low:
-            _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model")
+            _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model", impact_kind=impact_kind, severity=severity)
 
     base_tables_low = {
         str(t.get("name") or "").lower(): str(t.get("name") or "")
@@ -853,11 +875,24 @@ def _collect_impacted_base_reports(
         visual: str,
         structured: list[dict] | None,
         raw_strs: list[str] | None,
+        level: str = "",
+        filter_items: list[dict] | None = None,
+        has_filter_items_key: bool = False,
     ) -> None:
         has_structured = False
         for sf in structured or []:
             if isinstance(sf, dict) and (sf.get("property") or sf.get("name")):
                 has_structured = True
+                if str(sf.get("origin") or "").strip().lower() == "bookmark":
+                    continue
+                has_cond = filter_field_has_condition(
+                    sf,
+                    filter_items=filter_items,
+                    has_filter_items_key=has_filter_items_key,
+                    level=level,
+                )
+                ik = "active_filter" if has_cond else "leftover"
+                sev = "medium" if has_cond else "low"
                 _check_field(
                     rep_name,
                     rep_ws,
@@ -866,12 +901,14 @@ def _collect_impacted_base_reports(
                     sf.get("entity") or sf.get("table") or "",
                     sf.get("property") or sf.get("name") or "",
                     (sf.get("kind") or "column").lower(),
+                    impact_kind=ik,
+                    severity=sev,
                 )
         if has_structured:
             return
         for rs in raw_strs or []:
             for ent_nm, prop_nm in parse_filter_string_refs(str(rs or ""), known_tables_low=base_tables_low):
-                _check_field(rep_name, rep_ws, page, visual, ent_nm, prop_nm, "column")
+                _check_field(rep_name, rep_ws, page, visual, ent_nm, prop_nm, "column", impact_kind="active_filter", severity="medium")
 
     for rep in base_analysis.get("reports") or []:
         rep_name = rep.get("name", "Report")
@@ -887,18 +924,34 @@ def _collect_impacted_base_reports(
             "Report Filter",
             layout.get("report_filter_fields"),
             layout.get("report_filters"),
+            level="report",
+            filter_items=layout.get("report_filter_items"),
+            has_filter_items_key="report_filter_items" in layout,
         )
+
+        # Track which report-level DAX measures are projected into visual data roles
+        data_role_rep_meas: set[str] = set()
+        for pg in layout.get("pages") or []:
+            for vis in pg.get("visuals") or []:
+                for fld in vis.get("fields") or []:
+                    if field_binding_kind(fld) == "data":
+                        p_nm = str(fld.get("property") or fld.get("name") or "").strip().lower()
+                        if p_nm:
+                            data_role_rep_meas.add(p_nm)
 
         # Report-level thin DAX measures
         for rm in layout.get("report_measures") or []:
             rm_name = rm.get("name", "Report Measure")
+            in_data_role = rm_name.lower() in data_role_rep_meas
+            rm_ik = "broken_visual" if in_data_role else "report_dax"
+            rm_sev = "high" if in_data_role else "medium"
             dax = _strip_dax_comments_and_strings(rm.get("expr") or "")
             spans: list[tuple[int, int]] = []
             for tm in _DAX_TBL_COL_RE.finditer(dax):
                 spans.append(tm.span())
                 ent = _unquote(tm.group(1))
                 pr = tm.group(2).replace("]]", "]").strip()
-                _check_field(rep_name, rep_ws, "Report Measures", f"Report DAX [{rm_name}]", ent, pr, "column")
+                _check_field(rep_name, rep_ws, "Report Measures", f"Report DAX [{rm_name}]", ent, pr, "column", impact_kind=rm_ik, severity=rm_sev)
             if spans:
                 chars = list(dax)
                 for s_i, e_i in spans:
@@ -918,14 +971,29 @@ def _collect_impacted_base_reports(
                         f"Report DAX [{rm_name}]",
                         f"[{pr}]",
                         "Referenced measure removed in target model",
+                        impact_kind=rm_ik,
+                        severity=rm_sev,
                     )
 
         for pg in layout.get("pages") or []:
             pg_name = pg.get("name", "Page")
-            _check_filters(rep_name, rep_ws, pg_name, "Page Filter", pg.get("filter_fields"), pg.get("filters"))
+            _check_filters(
+                rep_name,
+                rep_ws,
+                pg_name,
+                "Page Filter",
+                pg.get("filter_fields"),
+                pg.get("filters"),
+                level="page",
+                filter_items=pg.get("filter_items"),
+                has_filter_items_key="filter_items" in pg,
+            )
             for vis in pg.get("visuals") or []:
                 vis_label = vis.get("title") or vis.get("type_label") or vis.get("type") or "Visual"
                 for fld in vis.get("fields") or []:
+                    bk = field_binding_kind(fld)
+                    ik = "broken_visual" if bk == "data" else "leftover"
+                    sev = "high" if bk == "data" else "low"
                     _check_field(
                         rep_name,
                         rep_ws,
@@ -934,8 +1002,20 @@ def _collect_impacted_base_reports(
                         fld.get("entity") or fld.get("table") or "",
                         fld.get("property") or fld.get("name") or "",
                         (fld.get("kind") or "column").lower(),
+                        impact_kind=ik,
+                        severity=sev,
                     )
-                _check_filters(rep_name, rep_ws, pg_name, vis_label, vis.get("filter_fields"), vis.get("filters"))
+                _check_filters(
+                    rep_name,
+                    rep_ws,
+                    pg_name,
+                    vis_label,
+                    vis.get("filter_fields"),
+                    vis.get("filters"),
+                    level="visual",
+                    filter_items=vis.get("filter_items"),
+                    has_filter_items_key="filter_items" in vis,
+                )
 
     return impacts
 
@@ -1475,6 +1555,9 @@ def diff_semantic_models(
         "breaking_changes": len(breaking_changes),
         "silent_logic_changes": silent_logic_changes,
         "impacted_base_reports": len(impacted_base_reports),
+        "impacted_broken_visuals": len(
+            {(imp.get("report"), imp.get("page"), imp.get("visual")) for imp in impacted_base_reports if imp.get("impact_kind") == "broken_visual"}
+        ),
     }
 
     return {

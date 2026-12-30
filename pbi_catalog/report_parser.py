@@ -19,7 +19,24 @@ from typing import Any
 
 from .security import mask_secrets
 
-LAYOUT_VERSION = 3
+LAYOUT_VERSION = 4
+
+NON_DATA_VISUAL_ROLES: frozenset[str] = frozenset({"sort by", "conditional formatting"})
+
+
+def field_binding_kind(fld: dict[str, Any] | None) -> str:
+    """Return canonical visual field binding kind: 'data', 'sort', or 'formatting'."""
+    if not isinstance(fld, dict):
+        return "data"
+    bk = str(fld.get("binding_kind") or "").strip().lower()
+    if bk in ("data", "sort", "formatting"):
+        return bk
+    role_l = str(fld.get("role") or "").strip().lower()
+    if role_l == "sort by":
+        return "sort"
+    if role_l == "conditional formatting":
+        return "formatting"
+    return "data"
 
 VISUAL_TYPE_LABELS: dict[str, str] = {
     "barChart": "Bar Chart",
@@ -131,10 +148,16 @@ def readable_visual_type(vtype: str) -> str:
     return VISUAL_TYPE_LABELS.get(vtype, vtype)
 
 
-def _make_field_entry(f_info: dict[str, Any], role: str, display: str) -> dict[str, Any]:
+def _make_field_entry(
+    f_info: dict[str, Any],
+    role: str,
+    display: str,
+    binding_kind: str = "data",
+) -> dict[str, Any]:
     """Create a visual field binding dict and flag implicit column aggregations."""
-    entry: dict[str, Any] = {**f_info, "role": role, "display": display}
-    if (f_info.get("kind") or "").lower() == "column" and bool(f_info.get("agg")):
+    bk = binding_kind if binding_kind in ("data", "sort", "formatting") else "data"
+    entry: dict[str, Any] = {**f_info, "role": role, "display": display, "binding_kind": bk}
+    if bk == "data" and (f_info.get("kind") or "").lower() == "column" and bool(f_info.get("agg")):
         entry["is_implicit_measure"] = True
     return entry
 
@@ -392,28 +415,41 @@ def _parse_filter_def(flt: Any) -> tuple[str, list[str]]:
     return " and ".join(texts), values
 
 
-def _parse_filters_full(raw_filters: Any, level: str) -> tuple[list[str], list[dict[str, Any]], list[dict[str, str]]]:
+def _parse_filters_full(raw_filters: Any, level: str) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]]:
     """Return `(ref_strings, rich_filter_items, structured_filter_fields)`."""
     arr = _loads(raw_filters, [])
     if not isinstance(arr, list):
         return [], [], []
     refs: list[str] = []
     seen_refs: set[str] = set()
-    field_refs: list[dict[str, str]] = []
-    seen_f_sigs: set[tuple[str, str, str]] = set()
+    field_refs: list[dict[str, Any]] = []
+    field_ref_by_sig: dict[tuple[str, str, str], dict[str, Any]] = {}
     items: list[dict[str, Any]] = []
 
-    def _add_fref(fr: dict[str, str]) -> None:
+    def _add_fref(fr: dict[str, Any], has_cond: bool, cond_txt: str) -> None:
         if not fr or not fr.get("property"):
             return
         r_str = fr.get("ref") or ""
         if r_str and r_str not in seen_refs:
             seen_refs.add(r_str)
             refs.append(r_str)
-        sig = (fr.get("kind", "").lower(), fr.get("entity", "").lower(), fr.get("property", "").lower())
-        if sig not in seen_f_sigs:
-            seen_f_sigs.add(sig)
-            field_refs.append(fr)
+        sig = (str(fr.get("kind", "")).lower(), str(fr.get("entity", "")).lower(), str(fr.get("property", "")).lower())
+        existing = field_ref_by_sig.get(sig)
+        if existing is None:
+            rec: dict[str, Any] = {
+                **fr,
+                "has_condition": bool(has_cond),
+                "filter_level": level,
+                "origin": "filter",
+            }
+            if cond_txt:
+                rec["condition"] = cond_txt
+            field_ref_by_sig[sig] = rec
+            field_refs.append(rec)
+        elif has_cond:
+            existing["has_condition"] = True
+            if cond_txt and not existing.get("condition"):
+                existing["condition"] = cond_txt
 
     for f in arr:
         if not isinstance(f, dict):
@@ -421,14 +457,16 @@ def _parse_filters_full(raw_filters: Any, level: str) -> tuple[list[str], list[d
         fld = _extract_field_ref(f.get("field") or f.get("expression"))
         raw_flt_obj = _loads(f.get("filter"), {}) or {}
         ast_refs = _walk_ast_field_refs([f.get("field") or f.get("expression"), raw_flt_obj])
-        if fld:
-            _add_fref(fld)
-        for ar in ast_refs:
-            _add_fref(ar)
         cond, values = _parse_filter_def(raw_flt_obj)
-        if level == "visual" and not cond:
+        raw_where = raw_flt_obj.get("Where") if isinstance(raw_flt_obj, dict) else None
+        has_condition = bool(cond or values or (isinstance(raw_where, list) and len(raw_where) > 0))
+        if fld:
+            _add_fref(fld, has_condition, cond)
+        for ar in ast_refs:
+            _add_fref(ar, has_condition, cond)
+        if level == "visual" and not has_condition:
             continue
-        if not fld and not cond:
+        if not fld and not has_condition:
             continue
         is_hidden = bool(f.get("isHiddenInViewMode"))
         is_locked = bool(f.get("isLockedInViewMode"))
@@ -443,6 +481,7 @@ def _parse_filters_full(raw_filters: Any, level: str) -> tuple[list[str], list[d
             "ref": fld["ref"] if fld else "",
             "type": str(f.get("type") or ""),
             "condition": cond,
+            "has_condition": has_condition,
             "values": values,
             "hidden": is_hidden,
             "locked": is_locked,
@@ -642,14 +681,14 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                     == (b_ref.get("kind", "").lower(), b_ref.get("entity", "").lower(), b_ref.get("property", "").lower())
                     for x in report_filter_fields
                 ):
-                    report_filter_fields.append(b_ref)
+                    report_filter_fields.append({**b_ref, "origin": "bookmark", "has_condition": False})
         for b_ref in _walk_ast_field_refs(cfg_obj.get("bookmarks")):
             if not any(
                 (x.get("kind", "").lower(), x.get("entity", "").lower(), x.get("property", "").lower())
                 == (b_ref.get("kind", "").lower(), b_ref.get("entity", "").lower(), b_ref.get("property", "").lower())
                 for x in report_filter_fields
             ):
-                report_filter_fields.append(b_ref)
+                report_filter_fields.append({**b_ref, "origin": "bookmark", "has_condition": False})
     pages: list[dict[str, Any]] = []
 
     sections = sorted(data.get("sections") or [], key=lambda s: s.get("ordinal", 0))
@@ -669,7 +708,7 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                     == (pb_ref.get("kind", "").lower(), pb_ref.get("entity", "").lower(), pb_ref.get("property", "").lower())
                     for x in p_filter_fields
                 ):
-                    p_filter_fields.append(pb_ref)
+                    p_filter_fields.append({**pb_ref, "origin": "drillthrough", "has_condition": False})
 
         visuals: list[dict[str, Any]] = []
         for v_idx, vc in enumerate(sec.get("visualContainers") or [], 1):
@@ -737,6 +776,19 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
             seen_refs: set[tuple[str, str]] = set()
             seen_field_sigs: set[tuple[str, str, str]] = set()
             dt = _loads(vc.get("dataTransforms"), {}) or {}
+            objs = sv.get("objects") or {}
+            vc_objs = sv.get("vcObjects") or {}
+            order_by_refs = _walk_ast_field_refs([pq.get("OrderBy"), dt.get("orderBy") if isinstance(dt, dict) else None], alias_map)
+            fx_refs = _walk_ast_field_refs([objs, vc_objs], alias_map)
+            order_by_sigs = {
+                (r.get("kind", "").lower(), r.get("entity", "").lower(), r.get("property", "").lower())
+                for r in order_by_refs
+            }
+            fx_sigs = {
+                (r.get("kind", "").lower(), r.get("entity", "").lower(), r.get("property", "").lower())
+                for r in fx_refs
+            }
+
             if isinstance(dt, dict):
                 for sel in dt.get("selects") or []:
                     if not isinstance(sel, dict):
@@ -745,13 +797,26 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                     if not f_info:
                         continue
                     roles = sel.get("roles") or {}
-                    role = next(iter(roles.keys()), "Values") if isinstance(roles, dict) else "Values"
+                    active_roles = [k for k, v in roles.items() if v] if isinstance(roles, dict) else []
+                    sig = (f_info.get("kind", "").lower(), f_info.get("entity", "").lower(), f_info.get("property", "").lower())
+                    if active_roles:
+                        role = active_roles[0]
+                        b_kind = "data"
+                    elif sig in order_by_sigs:
+                        role = "Sort By"
+                        b_kind = "sort"
+                    elif sig in fx_sigs:
+                        role = "Conditional Formatting"
+                        b_kind = "formatting"
+                    else:
+                        role = next(iter(roles.keys()), "Values") if isinstance(roles, dict) else "Values"
+                        b_kind = "data"
                     disp = str(sel.get("displayName") or f_info["property"]).strip()
                     rk = (role, f_info["ref"])
                     if rk not in seen_refs:
                         seen_refs.add(rk)
-                        seen_field_sigs.add((f_info.get("kind", "").lower(), f_info.get("entity", "").lower(), f_info.get("property", "").lower()))
-                        fields.append(_make_field_entry(f_info, role, disp))
+                        seen_field_sigs.add(sig)
+                        fields.append(_make_field_entry(f_info, role, disp, binding_kind=b_kind))
 
             proj_role: dict[str, str] = {}
             for r_name, r_items in (sv.get("projections") or {}).items():
@@ -767,26 +832,35 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                     continue
                 qname = str(sel.get("Name") or "")
                 disp = str(sel.get("NativeReferenceName") or f_info["property"]).strip()
-                role = proj_role.get(qname, "Values")
                 sig = (f_info.get("kind", "").lower(), f_info.get("entity", "").lower(), f_info.get("property", "").lower())
+                if qname in proj_role:
+                    role = proj_role[qname]
+                    b_kind = "data"
+                elif proj_role and sig in order_by_sigs:
+                    role = "Sort By"
+                    b_kind = "sort"
+                elif proj_role and sig in fx_sigs:
+                    role = "Conditional Formatting"
+                    b_kind = "formatting"
+                else:
+                    role = "Values"
+                    b_kind = "data"
                 rk = (role, f_info["ref"])
                 if rk not in seen_refs and sig not in seen_field_sigs:
                     seen_refs.add(rk)
                     seen_field_sigs.add(sig)
-                    fields.append(_make_field_entry(f_info, role, disp))
+                    fields.append(_make_field_entry(f_info, role, disp, binding_kind=b_kind))
 
-            objs = sv.get("objects") or {}
-            vc_objs = sv.get("vcObjects") or {}
-            for s_ref in _walk_ast_field_refs([pq.get("OrderBy"), dt.get("orderBy") if isinstance(dt, dict) else None], alias_map):
+            for s_ref in order_by_refs:
                 sig = (s_ref.get("kind", "").lower(), s_ref.get("entity", "").lower(), s_ref.get("property", "").lower())
                 if sig not in seen_field_sigs:
                     seen_field_sigs.add(sig)
-                    fields.append(_make_field_entry(s_ref, "Sort By", s_ref["property"]))
-            for fx_ref in _walk_ast_field_refs([objs, vc_objs], alias_map):
+                    fields.append(_make_field_entry(s_ref, "Sort By", s_ref["property"], binding_kind="sort"))
+            for fx_ref in fx_refs:
                 sig = (fx_ref.get("kind", "").lower(), fx_ref.get("entity", "").lower(), fx_ref.get("property", "").lower())
                 if sig not in seen_field_sigs:
                     seen_field_sigs.add(sig)
-                    fields.append(_make_field_entry(fx_ref, "Conditional Formatting", fx_ref["property"]))
+                    fields.append(_make_field_entry(fx_ref, "Conditional Formatting", fx_ref["property"], binding_kind="formatting"))
 
             v_filters, v_filter_items, v_filter_fields = _parse_filters_full(vc.get("filters"), "visual")
             v_item: dict[str, Any] = {
@@ -965,7 +1039,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
                     == (b_ref.get("kind", "").lower(), b_ref.get("entity", "").lower(), b_ref.get("property", "").lower())
                     for x in report_filter_fields
                 ):
-                    report_filter_fields.append(b_ref)
+                    report_filter_fields.append({**b_ref, "origin": "bookmark", "has_condition": False})
 
     page_order: list[str] = []
     pages_meta_key = lower_to_norm.get("definition/pages/pages.json")
@@ -1006,7 +1080,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
                     == (pb_ref.get("kind", "").lower(), pb_ref.get("entity", "").lower(), pb_ref.get("property", "").lower())
                     for x in p_filter_fields
                 ):
-                    p_filter_fields.append(pb_ref)
+                    p_filter_fields.append({**pb_ref, "origin": "drillthrough", "has_condition": False})
         pages_by_id[pid] = {
             "id": pid,
             "name": str(pdata.get("displayName") or pid),
@@ -1100,7 +1174,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
                     if rk not in seen_refs:
                         seen_refs.add(rk)
                         seen_field_sigs.add((f_info.get("kind", "").lower(), f_info.get("entity", "").lower(), f_info.get("property", "").lower()))
-                        fields.append(_make_field_entry(f_info, str(role), disp))
+                        fields.append(_make_field_entry(f_info, str(role), disp, binding_kind="data"))
 
         objs = vis.get("objects") or {}
         vc_objs = vis.get("visualContainerObjects") or vis.get("vcObjects") or {}
@@ -1109,12 +1183,12 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             sig = (s_ref.get("kind", "").lower(), s_ref.get("entity", "").lower(), s_ref.get("property", "").lower())
             if sig not in seen_field_sigs:
                 seen_field_sigs.add(sig)
-                fields.append(_make_field_entry(s_ref, "Sort By", s_ref["property"]))
+                fields.append(_make_field_entry(s_ref, "Sort By", s_ref["property"], binding_kind="sort"))
         for fx_ref in _walk_ast_field_refs([objs, vc_objs]):
             sig = (fx_ref.get("kind", "").lower(), fx_ref.get("entity", "").lower(), fx_ref.get("property", "").lower())
             if sig not in seen_field_sigs:
                 seen_field_sigs.add(sig)
-                fields.append(_make_field_entry(fx_ref, "Conditional Formatting", fx_ref["property"]))
+                fields.append(_make_field_entry(fx_ref, "Conditional Formatting", fx_ref["property"], binding_kind="formatting"))
 
         v_filters, v_filter_items, v_filter_fields = _parse_filters_full(
             (vdata.get("filterConfig") or {}).get("filters") or vdata.get("filters"),
@@ -1215,8 +1289,10 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
         return [_scrub_str(str(x)) for x in (strs or [])]
 
     _scrub_items(out.get("report_filter_items") or [])
+    _scrub_items(out.get("report_filter_fields") or [])
     _scrub_items(out.get("filter_items") or [])
     _scrub_items(out.get("hidden_hardcoded_filters") or [])
+    _scrub_items(out.get("broken_active_filters") or [])
     if "report_filters" in out:
         out["report_filters"] = _scrub_str_list(out.get("report_filters") or [])
 
@@ -1237,12 +1313,15 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
 
     for pg in out.get("pages") or []:
         _scrub_items(pg.get("filter_items") or [])
+        _scrub_items(pg.get("filter_fields") or [])
         _scrub_items(pg.get("hidden_hardcoded_filters") or [])
         if "filters" in pg:
             pg["filters"] = _scrub_str_list(pg.get("filters") or [])
         for vis in pg.get("visuals") or []:
             _scrub_items(vis.get("filter_items") or [])
+            _scrub_items(vis.get("filter_fields") or [])
             _scrub_items(vis.get("hidden_hardcoded_filters") or [])
+            _scrub_items(vis.get("broken_active_filters") or [])
             if "filters" in vis:
                 vis["filters"] = _scrub_str_list(vis.get("filters") or [])
             if "selection" in vis:

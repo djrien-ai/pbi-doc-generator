@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__
-from .analyzer import analyze_model, split_qualified_ref
+from .analyzer import analyze_model, split_qualified_ref, summarize_report_broken_state
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import build_e2e_graph
 from .governance_extras import format_duration_short
@@ -5776,9 +5776,11 @@ def _render_finding_action_buttons(f: dict[str, Any], slug: str = "", from_index
     targets = f.get("report_targets") or []
     if not targets:
         return ""
-    is_broken = f.get("category") == "broken_refs"
+    f_cat = str(f.get("category") or "")
+    is_broken_vis = f_cat == "broken_refs"
+    is_broken_ref_warn = f_cat in ("broken_filters", "broken_report_dax")
     btns: list[str] = []
-    if is_broken:
+    if is_broken_vis:
         shown = targets[:3]
         multi = len(targets) > 1
         for t in shown:
@@ -5797,6 +5799,25 @@ def _render_finding_action_buttons(f: dict[str, Any], slug: str = "", from_index
             all_href = f"models/{slug}.html#sec-reports" if (from_index and slug) else "#sec-reports"
             btns.append(
                 f'<a class="lin-btn" href="{esc(all_href)}" style="text-decoration:none">Show all broken reports ({len(targets)})</a>'
+            )
+    elif is_broken_ref_warn:
+        shown = targets[:3]
+        multi = len(targets) > 1
+        for t in shown:
+            rid = str(t.get("report_id") or "")
+            if not rid:
+                continue
+            rname = str(t.get("report_name") or "Report")
+            base_lbl = "Inspect broken reference"
+            lbl = f"{base_lbl}: {middle_truncate(rname, 28)}" if multi else base_lbl
+            btns.append(
+                f'<button type="button" class="badge-warn-btn" data-open-xray="rep:{esc(rid)}" '
+                f'title="{esc(base_lbl + " in " + rname)}">{esc(lbl)}</button>'
+            )
+        if len(targets) > 3:
+            all_href = f"models/{slug}.html#sec-reports" if (from_index and slug) else "#sec-reports"
+            btns.append(
+                f'<a class="lin-btn" href="{esc(all_href)}" style="text-decoration:none">Show all affected reports ({len(targets)})</a>'
             )
     else:
         shown = targets[:2]
@@ -5918,7 +5939,9 @@ def render_model_html(
         )
 
     # Overview Status Row + top Critical Findings Callout (at most 3, X-Ray targets first, omitted when 0)
-    broken_reports_on_model = [r for r in (analysis.get("reports") or []) if r.get("broken_refs")]
+    broken_reports_on_model = [
+        r for r in (analysis.get("reports") or []) if summarize_report_broken_state(r)["is_broken_report"]
+    ]
     broken_rep_cnt = len(broken_reports_on_model)
     rt = analysis.get("refresh_telemetry") or {}
     has_refresh_section = bool(
@@ -7285,16 +7308,21 @@ def generate_portal(
         rid_raw = rep.get("id", "")
         enr_tuple = enriched_rep_by_id.get(rid_raw)
         enr_rep = enr_tuple[0] if enr_tuple else rep
-        br_c = len(enr_rep.get("broken_refs") or [])
-        report_entries_raw.append((rep, enr_rep, br_c))
+        br_st = summarize_report_broken_state(enr_rep)
+        report_entries_raw.append((rep, enr_rep, br_st))
 
     report_entries_raw.sort(
-        key=lambda item: (-item[2], (item[0].get("workspace") or "").lower(), (item[0].get("name") or "").lower())
+        key=lambda item: (
+            -item[2]["broken_visuals"],
+            -item[2]["broken_other"],
+            (item[0].get("workspace") or "").lower(),
+            (item[0].get("name") or "").lower(),
+        )
     )
 
     report_map_rows = []
     rep_models_for_select: dict[str, str] = {}
-    for rep, enr_rep, br_c in report_entries_raw:
+    for rep, enr_rep, br_st in report_entries_raw:
         rid_raw = rep.get("id", "")
         ds_id = rep.get("dataset_id", "")
         ds_meta = state["models"].get(ds_id) or {}
@@ -7307,7 +7335,10 @@ def generate_portal(
         cross = bool(ds_ws and rep.get("workspace") and ds_ws != rep.get("workspace"))
         if cross:
             cross_reports_total += 1
-        if br_c:
+        br_vis_cnt = br_st["broken_visuals"]
+        br_oth_cnt = br_st["broken_other"]
+        is_broken_rep = br_st["is_broken_report"]
+        if is_broken_rep:
             broken_reports_total += 1
         arch_badge = (
             '<span class="badge badge-accent" title="Cross-Workspace Shared Dataset">Cross-Workspace</span>'
@@ -7317,19 +7348,22 @@ def generate_portal(
         pg_c = enr_rep.get("pages_count") or len((store.read_report_layout(rid_raw) or {}).get("pages", []))
         vis_c = enr_rep.get("visuals_count") or sum(len(p.get("visuals", [])) for p in (store.read_report_layout(rid_raw) or {}).get("pages", []))
         struct_cell = f"{pg_c} page(s) &bull; {vis_c} visual(s)" if pg_c else f"<code>{esc(rep.get('report_type', 'PowerBIReport'))}</code>"
-        br_vis_cnt = int(enr_rep.get("broken_visuals_count") or 0)
-        br_btn_lbl = "Inspect broken visual" if br_vis_cnt > 0 else "Inspect broken reference"
-        br_pill = (
-            f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="{esc(br_btn_lbl)}">{esc(br_btn_lbl)} ({br_c})</button>'
-            if br_c
-            else ""
-        )
+        if br_vis_cnt > 0:
+            br_pill = (
+                f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="Inspect broken visual">Inspect broken visual ({br_vis_cnt})</button>'
+            )
+        elif br_oth_cnt > 0:
+            br_pill = (
+                f'<button type="button" class="badge badge-warn badge-warn-btn" data-open-xray="rep:{esc(rid_raw)}" title="Inspect broken reference">Inspect broken reference ({br_oth_cnt})</button>'
+            )
+        else:
+            br_pill = ""
         insp_btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid_raw)}">Open Report X-Ray &rarr;</button>'
         rep_nm = rep.get("name") or ""
         rep_ws = rep.get("workspace") or ""
         rep_ws_k = _ws_scope_key(rep.get("workspace_id"), rep_ws, anonymous=anonymous)
         report_map_rows.append(
-            f'<tr data-wstab-row="1" data-wstab-report="1" data-report-id="rep:{esc(rid_raw)}" data-ws-id="{esc(rep_ws_k)}" data-rep-model="{esc(ds_name.lower())}" data-wstab-search="{esc((rep_nm + " " + rep_ws + " " + ds_name).lower())}" data-wstab-broken="{"1" if br_c else "0"}" data-wstab-cross="{"1" if cross else "0"}">'
+            f'<tr data-wstab-row="1" data-wstab-report="1" data-report-id="rep:{esc(rid_raw)}" data-ws-id="{esc(rep_ws_k)}" data-rep-model="{esc(ds_name.lower())}" data-wstab-search="{esc((rep_nm + " " + rep_ws + " " + ds_name).lower())}" data-wstab-broken="{"1" if is_broken_rep else "0"}" data-wstab-cross="{"1" if cross else "0"}">'
             f"<td><b>{esc(middle_truncate(rep_nm, 48))}</b></td>"
             f"<td>{esc(rep_ws)}</td>"
             f"<td>{ds_link}</td>"
@@ -7505,7 +7539,7 @@ def generate_portal(
         ref_txt = last_ref_dict.get("status") or "Snapshot"
         search_blob = f"{a['name']} {a['workspace']} {fmt_short} {' '.join(a['source_types'])} {' '.join(t['name'] for t in a['table_summaries'])}".lower()
         mdl_ws_key = _ws_scope_key(a.get("workspace_id"), a.get("workspace"), anonymous=anonymous)
-        mdl_broken_reps = [r for r in (a.get("reports") or []) if r.get("broken_refs")]
+        mdl_broken_reps = [r for r in (a.get("reports") or []) if summarize_report_broken_state(r)["is_broken_report"]]
         if len(mdl_broken_reps) == 1:
             r0 = mdl_broken_reps[0]
             br_card_btn = (
@@ -7619,7 +7653,9 @@ def generate_portal(
     advice_findings_cnt = sum(1 for t in health_entries if t[0] == 2)
     cat_counts: dict[str, int] = collections.Counter(t[4] for t in health_entries if t[0] in (0, 1))
     health_cat_defs = [
-        ("broken_refs", "Broken References", ""),
+        ("broken_refs", "Broken Visuals", "Visuals missing a field in a data role"),
+        ("broken_filters", "Broken Filters", "Active visual, page, or report filters referencing missing fields"),
+        ("broken_report_dax", "Broken Report DAX", "Unused report-level DAX measures referencing missing fields"),
         ("rls_bypass", "RLS Bypass", ""),
         ("hidden_filters", "Hidden Filters", "Hidden or locked hardcoded filters and stale bookmarks"),
         ("visual_perf", "Visual Perf", "Implicit column aggregations and overloaded report pages (>15 visuals)"),

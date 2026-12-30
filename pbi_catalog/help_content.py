@@ -92,10 +92,11 @@ HELP_POPOVERS: dict[str, dict[str, str]] = {
     "verdict": {
         "title": "Health verdict",
         "body": (
-            "Action required means at least one Critical finding exists (such as broken visuals, "
-            "failed refresh, or missing upstream dataflows). Needs attention means Warning findings exist. "
-            "Healthy means zero Critical or Warning findings. Optional Advice items never change the verdict "
-            "or the findings counter."
+            "Action required means at least one Critical finding exists (such as broken visuals missing a field "
+            "in a data role, failed refresh, or missing upstream dataflows). Needs attention means Warning findings "
+            "exist (such as active filters on a missing field, unused report DAX on missing fields, or stale bookmarks). "
+            "Healthy means zero Critical or Warning findings. Optional Advice items (including leftover references in "
+            "Sort By, Conditional Formatting, or filters without a condition) never change the verdict or findings count."
         ),
         "guide_anchor": "task-bpa",
     },
@@ -153,10 +154,10 @@ HELP_LEGENDS: dict[str, dict[str, Any]] = {
     "xray": {
         "title": "Report X-Ray legend",
         "items": [
-            {"swatch": "ok", "label": "Healthy visual", "desc": "All projected fields resolve cleanly in the semantic model."},
-            {"swatch": "bad", "label": "Broken visual or reference", "desc": "Red border or chip marks missing columns or measures."},
-            {"swatch": "dim", "label": "Hidden page", "desc": "Report page hidden in view mode (still counts as used)."},
-            {"swatch": "warn", "label": "Hidden hardcoded filter", "desc": "Locked or hidden filter that narrows report numbers silently."},
+            {"swatch": "ok", "label": "Healthy visual", "desc": "All data-role fields resolve cleanly in the semantic model."},
+            {"swatch": "bad", "label": "Broken visual", "desc": "Red border marks a missing field in a visual data role (or a broken report measure in a data role)."},
+            {"swatch": "warn", "label": "Filter / DAX warning", "desc": "Amber chip marks an active filter on a missing field, unused broken report DAX, or a hidden hardcoded filter."},
+            {"swatch": "dim", "label": "Hidden / leftover", "desc": "Hidden page (counts as used) or neutral leftover reference (Sort By, Conditional Formatting, or filter without a condition)."},
         ],
     },
 }
@@ -257,12 +258,12 @@ GUIDE_TASKS: tuple[dict[str, Any], ...] = (
     {
         "id": "task-broken-report",
         "title": "1. Find a broken report",
-        "intro": "Broken visual or filter bindings happen when a column or measure is renamed or deleted while reports still reference it.",
+        "intro": "Missing model fields are classified by real viewer impact so broken visuals are never inflated by leftover sort, formatting, or empty filter metadata.",
         "steps": [
-            'From "Semantic Models", click the red broken report button on a model card, or open "Governance & Health" to see every broken binding across workspaces.',
-            'Click "Inspect broken visual" (when a visual projection is broken) or "Inspect broken reference" (when only a filter, bookmark, or report DAX measure is broken).',
-            'Report X-Ray opens directly on the affected page and highlights broken visuals in red. Click a red filter chip to jump to that page.',
-            'Inside Report X-Ray, click "View in Model" to inspect the field definition or "Trace to SQL" to trace its lineage.',
+            'Critical (broken visuals): only visuals missing a field in a data role (or using a report-level DAX measure in a data role that references a missing field). Click the red broken report button on a model card, or open "Governance & Health" and click "Inspect broken visual".',
+            'Warning (active filters and unused report DAX): visual, page, or report filters with a condition on a missing field, and report-level DAX measures not placed in a visual data role. Click "Inspect broken reference" to open Report X-Ray on the amber warning strip.',
+            'Advice (leftover references): missing fields that appear only in Sort By, Conditional Formatting, or filters without a condition. These do not count in broken visuals, finding totals, or the health verdict, and appear neutrally (never red) inside the visual detail pane.',
+            'Report X-Ray highlights only broken data-role visuals in red. Click a warning chip to jump to that page, or click "View in Model" / "Trace to SQL" on any healthy field.',
         ],
     },
     {

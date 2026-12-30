@@ -572,7 +572,7 @@ def test_v11_report_xray_star_schema_dataflow_and_dax() -> None:
         assert "principals-details" in otif_html
 
         legacy_html = (tmp / "portal" / "models" / "supply-chain-procurement-analytics-regional-vendor-spend-tracker.html").read_text(encoding="utf-8")
-        assert "broken visual field reference" in legacy_html
+        assert "broken visual" in legacy_html
 
         for html_file in (tmp / "portal").rglob("*.html"):
             content = html_file.read_text(encoding="utf-8")
@@ -1757,12 +1757,14 @@ def test_v11_column_usage_and_broken_reference_recovery() -> None:
         assert col_map["Dim Customer[UnusedCustomerFax]"]["is_referenced"] is False
         assert col_map["StagingFeed[UnusedStagingCol]"]["is_referenced"] is False
 
-        # Verify Rien's Post-Deletion Broken-Reference Recovery Scenario!
+        # Verify Post-Deletion Broken-Reference Recovery & Central Classification!
         rep_out = full_analysis["reports"][0]
         broken_refs_strs = [b["ref"] for b in rep_out["broken_refs"]]
+        leftover_refs_strs = [b["ref"] for b in rep_out["leftover_refs"]]
         assert "Fact Sales[DeletedPromoCode]" in broken_refs_strs, f"Missing visual broken ref in {broken_refs_strs}"
         assert "Dim Calendar[Year]" in broken_refs_strs, f"Deleted physical 'Year' column must NOT be hidden by auto-date skip: {broken_refs_strs}"
-        assert "Fact Sales[DeletedFilterFlag]" in broken_refs_strs, f"Missing page filter broken ref in {broken_refs_strs}"
+        assert "Fact Sales[DeletedFilterFlag]" in leftover_refs_strs, f"Unconfigured page filter on missing col must be Advice leftover: {leftover_refs_strs}"
+        assert "Fact Sales[DeletedFilterFlag]" not in broken_refs_strs, "Unconfigured page filter must NOT inflate broken visual refs!"
         assert "[Adjusted Margin] -> Fact Sales[DeletedMarginAdj]" in broken_refs_strs, f"Missing thin-report local DAX broken ref in {broken_refs_strs}"
 
         # Verify Portal HTML generation, Unused filter pills, progressive-disclosure scope note, Report X-Ray broken badge, and MCP tool output
@@ -3204,14 +3206,26 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
         cnt_fld = next(f for f in vis_fields if f["property"] == "Customer Count")
         assert cnt_fld["anchor_href"] == "#m-d-customer-customer-count", f"Bad measure anchor: {cnt_fld['anchor_href']}"
 
-        # 3. Real broken binding on bracketed table is still caught with the full table name
+        # 3. Real broken bindings on bracketed table are caught cleanly (data-role -> broken visual, active filter -> warning)
         broken_layout = copy.deepcopy(layout)
-        broken_layout["pages"][0]["visuals"][0]["filter_fields"].append(
+        broken_layout["pages"][0]["visuals"][0]["fields"].append(
             {
                 "entity": "[D] Customer",
                 "property": "Deleted Col",
                 "kind": "column",
+                "role": "Values",
+                "binding_kind": "data",
                 "ref": "[D] Customer[Deleted Col]",
+            }
+        )
+        broken_layout["pages"][0]["visuals"][0]["filter_fields"].append(
+            {
+                "entity": "[D] Customer",
+                "property": "Deleted Filter Col",
+                "kind": "column",
+                "has_condition": True,
+                "condition": "[D] Customer[Deleted Filter Col] = 'X'",
+                "ref": "[D] Customer[Deleted Filter Col]",
             }
         )
         broken_analysis = analyze_model(
@@ -3219,8 +3233,11 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
             tmdl_bundle,
             reports=[{"id": "rep-broken", "name": "BrokenReport", "workspace": "Local", "layout": broken_layout}],
         )
+        assert broken_analysis["stats"]["broken_visuals"] == 1
         assert broken_analysis["stats"]["broken_report_refs"] == 1
         assert broken_analysis["reports"][0]["broken_refs"][0]["ref"] == "[D] Customer[Deleted Col]"
+        assert broken_analysis["stats"]["broken_active_filters"] == 1
+        assert broken_analysis["reports"][0]["broken_active_filters"][0]["ref"] == "[D] Customer[Deleted Filter Col]"
 
         # 4. Legacy raw-strings-only layout (no filter_fields) also avoids false positives
         legacy_layout = {
@@ -4319,11 +4336,15 @@ def test_v13_backend_contracts():
         }
         a_brk = analyze_model(m_base, _bundle_for_mode("import"), reports=[rep_vis_broken, rep_flt_broken])
         brk_f = next(f for f in a_brk["findings"] if f.get("category") == "broken_refs")
+        flt_f = next(f for f in a_brk["findings"] if f.get("category") == "broken_filters")
         assert "Open the Report Inspector" not in brk_f["detail"]
-        targs = {t["report_id"]: t for t in brk_f["report_targets"]}
-        assert targs["rep-vis"]["broken_visuals"] >= 1 and targs["rep-vis"]["broken_other"] == 0
-        assert targs["rep-flt"]["broken_visuals"] == 0 and targs["rep-flt"]["broken_other"] >= 1
-        print("  [v1.3] report_targets (broken visual vs filter-only broken ref): OK")
+        assert brk_f["severity"] == "bad" and brk_f["title"] == "1 broken visual in 1 report"
+        assert flt_f["severity"] == "warn"
+        vis_targs = {t["report_id"]: t for t in brk_f["report_targets"]}
+        flt_targs = {t["report_id"]: t for t in flt_f["report_targets"]}
+        assert "rep-vis" in vis_targs and vis_targs["rep-vis"]["broken_visuals"] == 1 and "rep-flt" not in vis_targs
+        assert "rep-flt" in flt_targs and flt_targs["rep-flt"]["broken_visuals"] == 0 and flt_targs["rep-flt"]["broken_active_filters"] >= 1
+        print("  [v1.3] report_targets (broken visual vs active broken filter separation): OK")
 
         # -----------------------------------------------------------------
         # 6. MCP: envelope, legacy alias bare list, severity="info" filter, mtime cache invalidation
@@ -5823,6 +5844,764 @@ def test_v13_step_d_help_guide_anchors_labels_and_budget():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_v13_broken_visual_classification_pbir_and_legacy() -> None:
+    """Suite 29: Verify central broken-visual / active-filter / report-DAX / leftover / bookmark
+    classification in BOTH PBIR and PBIR-Legacy formats, used-field preservation for sort/formatting/filters,
+    and exact count parity across Portal, CSV rows, MCP, X-Ray, and Diff/CI.
+    """
+    import re
+
+    from pbi_catalog.analyzer import analyze_model, summarize_report_broken_state
+    from pbi_catalog.mcp_server import CatalogMcpEngine
+    from pbi_catalog.mcp_tools import collect_unused_fields, diff_semantic_models, generate_cleanup_csx
+    from pbi_catalog.portal import generate_portal
+    from pbi_catalog.report_parser import parse_legacy_report_json, parse_pbir_files_map
+    from pbi_catalog.store import CatalogStore
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_brk_cls_"))
+    try:
+        tmdl_bundle = """// ===== definition/tables/FactOrders.tmdl
+table FactOrders
+\tcolumn OrderId
+\t\tdataType: int64
+\tcolumn OrderAmount
+\t\tdataType: decimal
+\tcolumn ValidSortCol
+\t\tdataType: int64
+\tcolumn ValidFmtCol
+\t\tdataType: string
+\tcolumn ValidEmptyFilterCol
+\t\tdataType: string
+\tcolumn ValidActiveFilterCol
+\t\tdataType: string
+\tcolumn ValidBookmarkCol
+\t\tdataType: string
+\tcolumn TrulyUnusedCol
+\t\tdataType: string
+\tmeasure 'Total Revenue' = SUM(FactOrders[OrderAmount])
+\t\tformatString: #,0
+\tpartition FactOrders = m
+\t\tmode: import
+\t\tsource =
+\t\t\tlet Source = Sql.Database("srv.demo.local", "SalesDb") in Source
+"""
+        clean_small_tmdl = """// ===== definition/tables/FactOrders.tmdl
+table FactOrders
+\tcolumn OrderId
+\t\tdataType: int64
+\tcolumn OrderAmount
+\t\tdataType: decimal
+\tcolumn ValidSortCol
+\t\tdataType: int64
+\tcolumn ValidFmtCol
+\t\tdataType: string
+\tcolumn ValidEmptyFilterCol
+\t\tdataType: string
+\tmeasure 'Total Revenue' = SUM(FactOrders[OrderAmount])
+\t\tformatString: #,0
+\tpartition FactOrders = m
+\t\tmode: import
+\t\tsource =
+\t\t\tlet Source = Sql.Database("srv.demo.local", "SalesDb") in Source
+"""
+        m_meta = {
+            "id": "ds-cls-1",
+            "name": "Contoso Orders Model",
+            "workspace_id": "ws-cls-1",
+            "workspace": "Contoso Analytics",
+            "configured_by": "owner@contoso.example",
+            "definition_status": "ok",
+        }
+
+        def _make_col_expr(col_name: str, src: str | None = None) -> dict:
+            if src:
+                return {"Column": {"Expression": {"SourceRef": {"Source": src}}, "Property": col_name}}
+            return {"Column": {"Expression": {"SourceRef": {"Entity": "FactOrders"}}, "Property": col_name}}
+
+        def _make_meas_expr(meas_name: str, src: str | None = None) -> dict:
+            if src:
+                return {"Measure": {"Expression": {"SourceRef": {"Source": src}}, "Property": meas_name}}
+            return {"Measure": {"Expression": {"SourceRef": {"Entity": "FactOrders"}}, "Property": meas_name}}
+
+        def _make_active_filter(col_name: str, val: str, name: str) -> dict:
+            return {
+                "name": name,
+                "field": _make_col_expr(col_name),
+                "type": "Categorical",
+                "filter": {
+                    "Version": 2,
+                    "From": [{"Name": "f", "Entity": "FactOrders"}],
+                    "Where": [
+                        {
+                            "Condition": {
+                                "In": {
+                                    "Expressions": [_make_col_expr(col_name, "f")],
+                                    "Values": [[{"Literal": {"Value": f"'{val}'"}}]],
+                                }
+                            }
+                        }
+                    ],
+                },
+            }
+
+        def _make_empty_filter(col_name: str, name: str) -> dict:
+            return {
+                "name": name,
+                "field": _make_col_expr(col_name),
+                "type": "Categorical",
+            }
+
+        # ------------------------------------------------------------------
+        # Build IDENTICAL test scenarios in BOTH PBIR and PBIR-Legacy!
+        # Scenarios across separate focused reports so every verdict / count is tested cleanly:
+        #   R1 (DataRole + DataRole&Sort + BrokenDataReportDax): 3 broken visuals (v_data, v_both, v_dax)
+        #   R2 (SortOnly + FmtOnly + EmptyFiltersOnly): 0 broken visuals, 0 warnings, Advice leftovers ONLY + existing sort/fmt/empty-filter used!
+        #   R3 (ActiveFiltersOnly: visual + page + report): 0 broken visuals, 3 active filter Warnings!
+        #   R4 (BookmarkMissingOnly + UnprojectedReportDax): 0 broken visuals, 1 bookmark Warning (no double count!), 1 unprojected report DAX Warning!
+        # ------------------------------------------------------------------
+
+        # --- PBIR builders ---
+        pbir_r1 = parse_pbir_files_map(
+            {
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps({"name": "P1", "displayName": "Sales Overview"}),
+                "definition/reportExtensions.json": json.dumps(
+                    {
+                        "entities": [
+                            {
+                                "name": "FactOrders",
+                                "measures": [
+                                    {"name": "Broken Data Role Measure", "expression": "SUM(FactOrders[MissingInDataDax])"}
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                # Visual 1: missing field in data role (2 missing fields in 1 visual -> still counts as 1 broken visual!)
+                "definition/pages/P1/visuals/v1/visual.json": json.dumps(
+                    {
+                        "name": "v1",
+                        "visual": {
+                            "visualType": "clusteredColumnChart",
+                            "query": {
+                                "queryState": {
+                                    "Category": {"projections": [{"field": _make_col_expr("DeletedDataColA")}]},
+                                    "Y": {"projections": [{"field": _make_col_expr("DeletedDataColB")}]},
+                                }
+                            },
+                        },
+                    }
+                ),
+                # Visual 2: missing field in data role AND missing field in Sort By together -> 1 broken visual + 1 leftover
+                "definition/pages/P1/visuals/v2/visual.json": json.dumps(
+                    {
+                        "name": "v2",
+                        "visual": {
+                            "visualType": "tableEx",
+                            "query": {
+                                "queryState": {
+                                    "Values": {"projections": [{"field": _make_col_expr("DeletedDataAndSortMain")}]},
+                                },
+                                "sortDefinition": {
+                                    "sort": [{"field": _make_col_expr("DeletedSortAlongsideData"), "direction": "Ascending"}]
+                                },
+                            },
+                        },
+                    }
+                ),
+                # Visual 3: report measure in a data role that references a missing field -> 1 broken visual
+                "definition/pages/P1/visuals/v3/visual.json": json.dumps(
+                    {
+                        "name": "v3",
+                        "visual": {
+                            "visualType": "card",
+                            "query": {
+                                "queryState": {
+                                    "Values": {"projections": [{"field": _make_meas_expr("Broken Data Role Measure")}]},
+                                }
+                            },
+                        },
+                    }
+                ),
+            }
+        )
+
+        pbir_r2_leftover_and_used = parse_pbir_files_map(
+            {
+                "definition/report.json": json.dumps(
+                    {
+                        "filterConfig": {
+                            "filters": [
+                                _make_empty_filter("DeletedRepEmptyFlt", "rf1"),
+                                _make_empty_filter("ValidEmptyFilterCol", "rf2"),
+                            ]
+                        }
+                    }
+                ),
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps(
+                    {
+                        "name": "P1",
+                        "displayName": "Leftover Page",
+                        "filterConfig": {"filters": [_make_empty_filter("DeletedPageEmptyFlt", "pf1")]},
+                    }
+                ),
+                # Visual with valid data role + missing Sort By ONLY + existing ValidSortCol
+                "definition/pages/P1/visuals/v_sort/visual.json": json.dumps(
+                    {
+                        "name": "v_sort",
+                        "visual": {
+                            "visualType": "barChart",
+                            "query": {
+                                "queryState": {"Y": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}},
+                                "sortDefinition": {
+                                    "sort": [
+                                        {"field": _make_col_expr("DeletedSortOnlyCol"), "direction": "Descending"},
+                                        {"field": _make_col_expr("ValidSortCol"), "direction": "Ascending"},
+                                    ]
+                                },
+                            },
+                        },
+                    }
+                ),
+                # Visual with valid data role + missing Conditional Formatting ONLY + existing ValidFmtCol
+                "definition/pages/P1/visuals/v_fmt/visual.json": json.dumps(
+                    {
+                        "name": "v_fmt",
+                        "visual": {
+                            "visualType": "card",
+                            "query": {"queryState": {"Values": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}}},
+                            "objects": {
+                                "labels": [
+                                    {"properties": {"color": {"solid": {"color": {"expr": _make_col_expr("DeletedFmtOnlyCol")}}}}},
+                                    {"properties": {"bg": {"solid": {"color": {"expr": _make_col_expr("ValidFmtCol")}}}}},
+                                ]
+                            },
+                        },
+                    }
+                ),
+                # Visual with valid data role + visual filter WITHOUT condition on missing field
+                "definition/pages/P1/visuals/v_emptyflt/visual.json": json.dumps(
+                    {
+                        "name": "v_emptyflt",
+                        "visual": {
+                            "visualType": "tableEx",
+                            "query": {"queryState": {"Values": {"projections": [{"field": _make_col_expr("OrderId")}]}}},
+                        },
+                        "filterConfig": {"filters": [_make_empty_filter("DeletedVisEmptyFlt", "vf1")]},
+                    }
+                ),
+            }
+        )
+
+        pbir_r3_active_filters = parse_pbir_files_map(
+            {
+                "definition/report.json": json.dumps(
+                    {
+                        "filterConfig": {
+                            "filters": [
+                                _make_active_filter("DeletedRepActiveFlt", "EU", "raf1"),
+                                _make_active_filter("ValidActiveFilterCol", "US", "raf2"),
+                            ]
+                        }
+                    }
+                ),
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps(
+                    {
+                        "name": "P1",
+                        "displayName": "Filtered Page",
+                        "filterConfig": {"filters": [_make_active_filter("DeletedPageActiveFlt", "Direct", "paf1")]},
+                    }
+                ),
+                "definition/pages/P1/visuals/v_af/visual.json": json.dumps(
+                    {
+                        "name": "v_af",
+                        "visual": {
+                            "visualType": "barChart",
+                            "query": {"queryState": {"Y": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}}},
+                        },
+                        "filterConfig": {"filters": [_make_active_filter("DeletedVisActiveFlt", "Active", "vaf1")]},
+                    }
+                ),
+            }
+        )
+
+        pbir_r4_bm_and_unproj_dax = parse_pbir_files_map(
+            {
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps({"name": "P1", "displayName": "Bookmarks Page"}),
+                "definition/pages/P1/visuals/v_ok/visual.json": json.dumps(
+                    {
+                        "name": "v_ok",
+                        "visual": {
+                            "visualType": "card",
+                            "query": {"queryState": {"Values": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}}},
+                        },
+                    }
+                ),
+                "definition/bookmarks/bm1.bookmark.json": json.dumps(
+                    {
+                        "name": "bm1",
+                        "displayName": "Legacy View",
+                        "explorationState": {
+                            "activeSection": "P1",
+                            "filters": {
+                                "byExpr": [
+                                    _make_col_expr("DeletedBookmarkOnlyCol"),
+                                    _make_col_expr("ValidBookmarkCol"),
+                                ]
+                            },
+                        },
+                    }
+                ),
+                "definition/reportExtensions.json": json.dumps(
+                    {
+                        "entities": [
+                            {
+                                "name": "FactOrders",
+                                "measures": [
+                                    {"name": "Unused Broken Report DAX", "expression": "SUM(FactOrders[DeletedUnprojDaxCol])"}
+                                ],
+                            }
+                        ]
+                    }
+                ),
+            }
+        )
+
+        # --- PBIR-Legacy builders (mirroring ALL same scenarios, including Select entries not in projections!) ---
+        legacy_r1 = parse_legacy_report_json(
+            {
+                "config": json.dumps(
+                    {
+                        "modelExtensions": [
+                            {
+                                "entities": [
+                                    {
+                                        "name": "FactOrders",
+                                        "measures": [
+                                            {"name": "Broken Data Role Measure", "expression": "SUM(FactOrders[MissingInDataDax])"}
+                                        ],
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Sales Overview",
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv1",
+                                        "singleVisual": {
+                                            "visualType": "clusteredColumnChart",
+                                            "projections": {"Category": [{"queryRef": "FactOrders.DeletedDataColA"}], "Y": [{"queryRef": "FactOrders.DeletedDataColB"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.DeletedDataColA", **_make_col_expr("DeletedDataColA", "f")},
+                                                    {"Name": "FactOrders.DeletedDataColB", **_make_col_expr("DeletedDataColB", "f")},
+                                                ],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv2",
+                                        "singleVisual": {
+                                            "visualType": "tableEx",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.DeletedDataAndSortMain"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.DeletedDataAndSortMain", **_make_col_expr("DeletedDataAndSortMain", "f")},
+                                                    {"Name": "FactOrders.DeletedSortAlongsideData", **_make_col_expr("DeletedSortAlongsideData", "f")},
+                                                ],
+                                                "OrderBy": [{"Direction": 1, "Expression": _make_col_expr("DeletedSortAlongsideData", "f")}],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv3",
+                                        "singleVisual": {
+                                            "visualType": "card",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.Broken Data Role Measure"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.Broken Data Role Measure", **_make_meas_expr("Broken Data Role Measure", "f")}],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                        ],
+                    }
+                ],
+            }
+        )
+
+        legacy_r2_leftover_and_used = parse_legacy_report_json(
+            {
+                "filters": json.dumps([_make_empty_filter("DeletedRepEmptyFlt", "lrf1"), _make_empty_filter("ValidEmptyFilterCol", "lrf2")]),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Leftover Page",
+                        "filters": json.dumps([_make_empty_filter("DeletedPageEmptyFlt", "lpf1")]),
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_sort",
+                                        "singleVisual": {
+                                            "visualType": "barChart",
+                                            "projections": {"Y": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")},
+                                                    {"Name": "FactOrders.DeletedSortOnlyCol", **_make_col_expr("DeletedSortOnlyCol", "f")},
+                                                    {"Name": "FactOrders.ValidSortCol", **_make_col_expr("ValidSortCol", "f")},
+                                                ],
+                                                "OrderBy": [
+                                                    {"Direction": 2, "Expression": _make_col_expr("DeletedSortOnlyCol", "f")},
+                                                    {"Direction": 1, "Expression": _make_col_expr("ValidSortCol", "f")},
+                                                ],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_fmt",
+                                        "singleVisual": {
+                                            "visualType": "card",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")},
+                                                    {"Name": "FactOrders.DeletedFmtOnlyCol", **_make_col_expr("DeletedFmtOnlyCol", "f")},
+                                                    {"Name": "FactOrders.ValidFmtCol", **_make_col_expr("ValidFmtCol", "f")},
+                                                ],
+                                            },
+                                            "objects": {
+                                                "labels": [
+                                                    {"properties": {"color": {"solid": {"color": {"expr": _make_col_expr("DeletedFmtOnlyCol", "f")}}}}},
+                                                    {"properties": {"bg": {"solid": {"color": {"expr": _make_col_expr("ValidFmtCol", "f")}}}}},
+                                                ]
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_emptyflt",
+                                        "singleVisual": {
+                                            "visualType": "tableEx",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.OrderId"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.OrderId", **_make_col_expr("OrderId", "f")}],
+                                            },
+                                        },
+                                    }
+                                ),
+                                "filters": json.dumps([_make_empty_filter("DeletedVisEmptyFlt", "lvf1")]),
+                            },
+                        ],
+                    }
+                ],
+            }
+        )
+
+        legacy_r3_active_filters = parse_legacy_report_json(
+            {
+                "filters": json.dumps([_make_active_filter("DeletedRepActiveFlt", "EU", "lraf1"), _make_active_filter("ValidActiveFilterCol", "US", "lraf2")]),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Filtered Page",
+                        "filters": json.dumps([_make_active_filter("DeletedPageActiveFlt", "Direct", "lpaf1")]),
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_af",
+                                        "singleVisual": {
+                                            "visualType": "barChart",
+                                            "projections": {"Y": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")}],
+                                            },
+                                        },
+                                    }
+                                ),
+                                "filters": json.dumps([_make_active_filter("DeletedVisActiveFlt", "Active", "lvaf1")]),
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+        legacy_r4_bm_and_unproj_dax = parse_legacy_report_json(
+            {
+                "config": json.dumps(
+                    {
+                        "bookmarks": [
+                            {
+                                "name": "lbm1",
+                                "displayName": "Legacy View",
+                                "explorationState": {
+                                    "activeSection": "S1",
+                                    "filters": {
+                                        "byExpr": [
+                                            _make_col_expr("DeletedBookmarkOnlyCol"),
+                                            _make_col_expr("ValidBookmarkCol"),
+                                        ]
+                                    },
+                                },
+                            }
+                        ],
+                        "modelExtensions": [
+                            {
+                                "entities": [
+                                    {
+                                        "name": "FactOrders",
+                                        "measures": [
+                                            {"name": "Unused Broken Report DAX", "expression": "SUM(FactOrders[DeletedUnprojDaxCol])"}
+                                        ],
+                                    }
+                                ]
+                            }
+                        ],
+                    }
+                ),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Bookmarks Page",
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_ok",
+                                        "singleVisual": {
+                                            "visualType": "card",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")}],
+                                            },
+                                        },
+                                    }
+                                )
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+        for fmt_name, lay_r1, lay_r2, lay_r3, lay_r4 in (
+            ("PBIR", pbir_r1, pbir_r2_leftover_and_used, pbir_r3_active_filters, pbir_r4_bm_and_unproj_dax),
+            ("PBIR-Legacy", legacy_r1, legacy_r2_leftover_and_used, legacy_r3_active_filters, legacy_r4_bm_and_unproj_dax),
+        ):
+            # A. Leftover-only report: verdict MUST stay Healthy on a clean model, 0 broken visuals, 0 actionable findings!
+            a_lo_clean = analyze_model(
+                m_meta,
+                clean_small_tmdl,
+                reports=[{"id": "rep-lo", "name": "Leftover Only Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r2}],
+            )
+            assert a_lo_clean["bpa"]["verdict"] == "Healthy", f"[{fmt_name}] Leftover Advice changed verdict to {a_lo_clean['bpa']['verdict']}: {a_lo_clean['findings']}"
+            assert sum(1 for f in a_lo_clean["findings"] if f.get("severity") in ("bad", "warn")) == 0
+
+            a_leftover_only = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[{"id": "rep-lo", "name": "Leftover Only Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r2}],
+            )
+            assert a_leftover_only["stats"]["broken_visuals"] == 0, f"[{fmt_name}] Leftover-only inflated broken_visuals!"
+            assert a_leftover_only["stats"]["broken_reports"] == 0, f"[{fmt_name}] Leftover-only inflated broken_reports!"
+            assert a_leftover_only["stats"]["broken_active_filters"] == 0
+            assert a_leftover_only["stats"]["leftover_report_refs"] == 5, f"[{fmt_name}] Expected 5 leftovers (sort, fmt, vis/page/rep empty flt), got {a_leftover_only['stats']['leftover_report_refs']}"
+            lo_f = next(f for f in a_leftover_only["findings"] if f.get("category") == "leftover_refs")
+            assert lo_f["severity"] == "info"
+            assert not any(f.get("category") in ("broken_refs", "broken_filters") for f in a_leftover_only["findings"])
+            # Existing sort/formatting/empty-filter columns MUST stay "used"!
+            col_u = {c["name"]: c["usage"] for c in a_leftover_only["parsed"]["tables"][0]["columns"]}
+            for kept_col in ("ValidSortCol", "ValidFmtCol", "ValidEmptyFilterCol"):
+                assert col_u[kept_col]["status"] == "used" and col_u[kept_col]["is_referenced"] is True, f"[{fmt_name}] {kept_col} falsely marked unused!"
+            assert col_u["TrulyUnusedCol"]["status"] == "unused"
+            unused_res = collect_unused_fields(a_leftover_only)
+            unused_col_names = {c["name"] for c in unused_res["unused_columns"]}
+            assert "ValidSortCol" not in unused_col_names and "ValidFmtCol" not in unused_col_names and "ValidEmptyFilterCol" not in unused_col_names
+            assert "TrulyUnusedCol" in unused_col_names
+            csx_res = generate_cleanup_csx(a_leftover_only, action="hide")
+            assert "ValidSortCol" not in csx_res["script_csx"] and "ValidFmtCol" not in csx_res["script_csx"]
+
+            # B. Active filters only: Warning (Needs attention), 0 broken visuals, 3 active filters!
+            a_flt_only = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[{"id": "rep-af", "name": "Active Filter Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r3}],
+            )
+            assert a_flt_only["stats"]["broken_visuals"] == 0, f"[{fmt_name}] Active filter must not count as broken visual"
+            assert a_flt_only["stats"]["broken_reports"] == 0
+            assert a_flt_only["stats"]["broken_active_filters"] == 3
+            assert a_flt_only["bpa"]["verdict"] == "Needs attention"
+            af_f = next(f for f in a_flt_only["findings"] if f.get("category") == "broken_filters")
+            assert af_f["severity"] == "warn" and "3 active filters" in af_f["title"]
+            assert not any(f.get("category") == "broken_refs" for f in a_flt_only["findings"])
+
+            # C. Bookmark + unprojected report DAX: NO double counting of bookmark, Warning for unprojected DAX, 0 broken visuals!
+            a_bm_dax = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[{"id": "rep-bm", "name": "Bookmark & DAX Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r4}],
+            )
+            assert a_bm_dax["stats"]["broken_visuals"] == 0
+            assert a_bm_dax["stats"]["broken_active_filters"] == 0
+            assert a_bm_dax["stats"]["leftover_report_refs"] == 0, f"[{fmt_name}] Bookmark missing col must not leak into leftover_refs!"
+            assert a_bm_dax["stats"]["broken_report_dax"] == 1
+            assert a_bm_dax["stats"]["stale_bookmarks"] == 1
+            assert not any(f.get("category") == "broken_refs" for f in a_bm_dax["findings"])
+            dax_f = next(f for f in a_bm_dax["findings"] if f.get("category") == "broken_report_dax")
+            assert dax_f["severity"] == "warn"
+            bm_f = next(f for f in a_bm_dax["findings"] if f.get("category") == "hidden_filters" and "bookmark" in f["title"].lower())
+            assert bm_f["severity"] == "warn"
+            # Existing bookmark column MUST stay used!
+            col_u_bm = {c["name"]: c["usage"] for c in a_bm_dax["parsed"]["tables"][0]["columns"]}
+            assert col_u_bm["ValidBookmarkCol"]["status"] == "used"
+
+            # D. Combined 4-report catalog: verify exact titles, counts, and Portal == CSV == MCP == Diff parity!
+            cat_dir = tmp / f"cat_{fmt_name.lower().replace('-', '_')}"
+            store = CatalogStore(cat_dir)
+            st = store.load()
+            st["workspaces"]["ws-cls-1"] = {"id": "ws-cls-1", "name": "Contoso Analytics"}
+            tmdl_p = store.write_tmdl_bundle("Contoso Orders Model", "ds-cls-1", {"definition/tables/FactOrders.tmdl": tmdl_bundle})
+            st["models"]["ds-cls-1"] = {**m_meta, "definition_file": str(tmdl_p)}
+            for rid, rname, rlay in (
+                ("rep-1", "Sales Broken Visuals", lay_r1),
+                ("rep-2", "Leftover Only Report", lay_r2),
+                ("rep-3", "Active Filter Report", lay_r3),
+                ("rep-4", "Bookmark & DAX Report", lay_r4),
+            ):
+                store.write_report_layout(rid, rlay)
+                st["reports"][rid] = {
+                    "id": rid,
+                    "name": rname,
+                    "workspace_id": "ws-cls-1",
+                    "workspace": "Contoso Analytics",
+                    "dataset_id": "ds-cls-1",
+                    "layout_status": "ok",
+                }
+            store.save(st)
+
+            # Generate portal & inspect HTML + Governance rows (exact source of CSV export) + X-Ray JSON
+            idx_path = generate_portal(store)
+            idx_html = idx_path.read_text(encoding="utf-8")
+            mdl_html = next((cat_dir / "portal" / "models").glob("*.html")).read_text(encoding="utf-8")
+
+            # MCP server queries on the exact same catalog
+            mcp = CatalogMcpEngine(store)
+            mcp_models = mcp.call_tool("pbi_list_models", {})
+            mcp_health = mcp.call_tool("pbi_audit_catalog_health", {})
+            mcp_reps = mcp.call_tool("pbi_inspect_report_layout", {"include_visuals": True})
+
+            assert len(mcp_models) == 1
+            m_row = mcp_models[0]
+            assert m_row["broken_visuals"] == 3, f"[{fmt_name}] Expected 3 broken visuals (not refs!), got {m_row['broken_visuals']}"
+            assert m_row["broken_reports"] == 1, f"[{fmt_name}] Expected 1 broken report, got {m_row['broken_reports']}"
+            assert m_row["broken_active_filters"] == 3
+            assert m_row["broken_report_dax"] == 1
+            assert m_row["leftover_report_refs"] == 6  # 5 in rep-2 + 1 sort alongside data in rep-1
+
+            # Check Critical title counts visuals (3) and reports (1), NOT references (4)!
+            crit_f_mcp = next(f for f in mcp_health["findings"] if f.get("category") == "broken_refs")
+            assert crit_f_mcp["severity"] == "bad"
+            assert crit_f_mcp["title"] == "3 broken visuals in 1 report", f"[{fmt_name}] Wrong title: {crit_f_mcp['title']}"
+            assert "DeletedDataColA" in crit_f_mcp["detail"] and "DeletedDataColB" in crit_f_mcp["detail"]
+
+            # Portal Scope bar & model card & Workspaces tab MUST match MCP broken_reports == 1!
+            assert ">1 broken report</button>" in idx_html, f"[{fmt_name}] Scope bar broken report count mismatch"
+            assert "3 broken visuals in 1 report" in idx_html and "3 broken visuals in 1 report" in mdl_html
+            assert "Inspect broken visual (3)" in idx_html and "Inspect broken visual (3)" in mdl_html
+            assert "Inspect broken reference (3)" in idx_html and "Inspect broken reference (3)" in mdl_html
+
+            # Portal Governance rows (exact source of CSV export) MUST match MCP finding counts per severity!
+            portal_bad_rows = len(re.findall(r'data-health-sev="bad"', idx_html))
+            portal_warn_rows = len(re.findall(r'data-health-sev="warn"', idx_html))
+            portal_info_rows = len(re.findall(r'data-health-sev="info"', idx_html))
+            assert portal_bad_rows == mcp_health["counts_by_severity"].get("bad", 0)
+            assert portal_warn_rows == mcp_health["counts_by_severity"].get("warn", 0)
+            assert portal_info_rows == mcp_health["counts_by_severity"].get("info", 0)
+
+            # MCP report layout entries MUST match central counts!
+            reps_by_id = {r["id"]: r for r in mcp_reps["reports"]}
+            assert reps_by_id["rep-1"]["broken_visuals_count"] == 3 and len(reps_by_id["rep-1"]["leftover_refs"]) == 1
+            assert reps_by_id["rep-2"]["broken_visuals_count"] == 0 and len(reps_by_id["rep-2"]["leftover_refs"]) == 5
+            assert reps_by_id["rep-3"]["broken_visuals_count"] == 0 and len(reps_by_id["rep-3"]["broken_active_filters"]) == 3
+            assert reps_by_id["rep-4"]["broken_visuals_count"] == 0 and len(reps_by_id["rep-4"]["broken_report_dax"]) == 1
+
+            # X-Ray JSON embedded in portal MUST have zero broken_refs on rep-2 (leftover-only) and 3 broken_visuals_count on rep-1!
+            m_xr = re.search(r'<script type="application/json" id="xrayRegistryData">(.*?)</script>', idx_html, re.S)
+            assert m_xr is not None
+            xr_items = json.loads(m_xr.group(1))["items"]
+            assert xr_items["rep:rep-1"]["broken_visuals_count"] == 3
+            assert xr_items["rep:rep-2"]["broken_visuals_count"] == 0
+            assert xr_items["rep:rep-2"]["broken_refs"] == []
+            assert len(xr_items["rep:rep-2"]["leftover_refs"]) == 5
+            assert xr_items["rep:rep-3"]["broken_visuals_count"] == 0
+            assert len(xr_items["rep:rep-3"]["broken_active_filters"]) == 3
+
+            # Diff/CI: removing ValidSortCol vs OrderId classifies impact_kind cleanly (leftover vs broken_visual)!
+            tmdl_target = tmdl_bundle.replace("\tcolumn ValidSortCol\n\t\tdataType: int64\n", "").replace(
+                "\tcolumn ValidActiveFilterCol\n\t\tdataType: string\n", ""
+            ).replace("\tcolumn OrderId\n\t\tdataType: int64\n", "")
+            a_base = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[
+                    {"id": "rep-2", "name": "Leftover Only Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r2},
+                    {"id": "rep-3", "name": "Active Filter Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r3},
+                ],
+            )
+            a_tgt = analyze_model(m_meta, tmdl_target, reports=[])
+            diff_res = diff_semantic_models(a_base, a_tgt)
+            imp_by_fld = {imp["broken_field"]: imp for imp in diff_res["impacted_base_reports"]}
+            assert imp_by_fld["FactOrders[OrderId]"]["impact_kind"] == "broken_visual"
+            assert imp_by_fld["FactOrders[ValidSortCol]"]["impact_kind"] == "leftover"
+            assert imp_by_fld["FactOrders[ValidActiveFilterCol]"]["impact_kind"] == "active_filter"
+            assert diff_res["summary"]["impacted_broken_visuals"] == 1
+
+            # Verify summarize_report_broken_state matches everywhere
+            for r_obj in a_base["reports"]:
+                assert summarize_report_broken_state(r_obj)["is_broken_report"] is False
+
+        print("  [v1.3] broken-visual central classification (PBIR + PBIR-Legacy, all 7 scenarios, used-col guard, Portal/CSV/MCP/X-Ray/Diff parity): OK")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -5852,4 +6631,5 @@ if __name__ == "__main__":
     test_v13_step_b_arrow_service_size_and_ui_contracts()
     test_v13_step_c_cleanup_dialog_and_special_names()
     test_v13_step_d_help_guide_anchors_labels_and_budget()
-    print("ALL 28 V1.3 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v13_broken_visual_classification_pbir_and_legacy()
+    print("ALL 29 V1.3 TEST SUITES PASSED SUCCESSFULLY!")
