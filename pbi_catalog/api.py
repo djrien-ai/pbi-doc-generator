@@ -12,8 +12,10 @@ Features:
 from __future__ import annotations
 
 import base64
+import email.utils
 import http.client
 import json
+import re
 import shutil
 import ssl
 import subprocess
@@ -24,13 +26,73 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .auth import TokenProvider
 
 PBI_BASE = "https://api.powerbi.com/v1.0/myorg/"
 FABRIC_BASE = "https://api.fabric.microsoft.com/v1/"
+
+_ALLOWED_EXACT_HOSTS = frozenset({"api.powerbi.com", "api.fabric.microsoft.com"})
+_ALLOWED_HOST_SUFFIXES = (
+    ".api.fabric.microsoft.com",
+    ".api.powerbi.com",
+    ".analysis.windows.net",
+    ".pbidedicated.windows.net",
+)
+
+
+_ALLOWED_DAX_INFO_QUERIES: dict[str, str] = {
+    "columns": "EVALUATE INFO.STORAGETABLECOLUMNS()",
+    "segments": "EVALUATE INFO.STORAGETABLECOLUMNSEGMENTS()",
+}
+_ALLOWED_DAX_INFO_QUERY_SET = frozenset(_ALLOWED_DAX_INFO_QUERIES.values())
+_EXECUTE_DAX_PATH_RE = re.compile(r"^/v1\.0/myorg/groups/[^/]+/datasets/[^/]+/executedaxqueries$", re.I)
+
+
+def _is_allowed_dax_info_body(body: bytes | str | dict | None) -> bool:
+    if body is None:
+        return False
+    parsed_obj: Any
+    if isinstance(body, dict):
+        parsed_obj = body
+    else:
+        try:
+            raw_s = body.decode("utf-8") if isinstance(body, (bytes, bytearray)) else str(body)
+            parsed_obj = json.loads(raw_s)
+        except Exception:
+            return False
+    if not isinstance(parsed_obj, dict) or set(parsed_obj.keys()) != {"query"}:
+        return False
+    return parsed_obj.get("query") in _ALLOWED_DAX_INFO_QUERY_SET
+
+
+def _parse_retry_after(
+    header_value: str | None,
+    *,
+    default: float = 30.0,
+    minimum: float = 5.0,
+    maximum: float = 120.0,
+) -> float:
+    """Parse an HTTP Retry-After header (delay-seconds or RFC 7231 HTTP-date) with safe clamping."""
+    raw = str(header_value or "").strip()
+    if not raw:
+        return max(minimum, min(default, maximum))
+    try:
+        secs = float(raw)
+        return max(minimum, min(secs, maximum))
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(minimum, min(delta, maximum))
+    except (TypeError, ValueError, OverflowError):
+        return max(minimum, min(default, maximum))
 
 
 @dataclass
@@ -41,6 +103,10 @@ class HttpResponse:
 
     def json(self) -> dict:
         return json.loads(self.body) if self.body.strip() else {}
+
+
+class CapacityLimitExceededError(RuntimeError):
+    """Raised when Fabric/Power BI returns 429 CapacityLimitExceeded so a scan phase can back off and stop cleanly."""
 
 
 class PowerBiReadOnlyClient:
@@ -54,13 +120,81 @@ class PowerBiReadOnlyClient:
         self._ssl_ctx = ssl.create_default_context()
         self._proxies = urllib.request.getproxies()
         self._tls = threading.local()
+        self._pause_lock = threading.Lock()
+        self._pause_until: dict[tuple[str, str], float] = {}
+        self._count_lock = threading.Lock()
+        self.request_count = 0
 
-    def _assert_readonly(self, method: str, url: str) -> None:
+    @staticmethod
+    def _api_family_key(url: str) -> tuple[str, str]:
+        """Group requests by `(hostname, api_family)` so 429 pauses scope to the throttled host & family only."""
+        parsed = urllib.parse.urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        path = (parsed.path or "").lower()
+        if "/getdefinition" in path:
+            family = "getDefinition"
+        elif "/refreshes" in path or "/refreshschedule" in path:
+            family = "refreshes"
+        elif "/dataflows" in path:
+            family = "dataflows"
+        elif "/items" in path or "/tables" in path:
+            family = "fabric_list"
+        else:
+            family = "pbi_core"
+        return (host, family)
+
+    def _wait_if_paused(self, url: str) -> None:
+        key = self._api_family_key(url)
+        with self._pause_lock:
+            until = self._pause_until.get(key, 0.0)
+        rem = until - time.time()
+        if rem > 0:
+            time.sleep(min(rem, 120.0))
+
+    def _set_family_pause(self, url: str, wait_sec: float) -> None:
+        key = self._api_family_key(url)
+        until = time.time() + wait_sec
+        with self._pause_lock:
+            if until > self._pause_until.get(key, 0.0):
+                self._pause_until[key] = until
+
+    def _inc_request_count(self) -> None:
+        with self._count_lock:
+            self.request_count += 1
+
+    def reset_request_count(self) -> None:
+        with self._count_lock:
+            self.request_count = 0
+
+    def _assert_allowed_host(self, url: str) -> None:
+        parsed = urllib.parse.urlsplit(url)
+        scheme = (parsed.scheme or "").lower()
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if not host:
+            raise PermissionError(f"Blocked request with empty host: {url}")
+        if scheme == "https" and (host in _ALLOWED_EXACT_HOSTS or host.endswith(_ALLOWED_HOST_SUFFIXES)):
+            return
+        # Allow local mock test servers only when module-level PBI_BASE or FABRIC_BASE is explicitly patched to localhost
+        for base in (PBI_BASE, FABRIC_BASE):
+            bp = urllib.parse.urlsplit(base)
+            bhost = (bp.hostname or "").lower()
+            if bhost in ("127.0.0.1", "localhost") and scheme == (bp.scheme or "").lower() and host == bhost and parsed.port == bp.port:
+                return
+        raise PermissionError(f"Blocked bearer-token request to disallowed host or scheme: {url}")
+
+    def _assert_readonly(self, method: str, url: str, body: bytes | str | dict | None = None) -> None:
+        self._assert_allowed_host(url)
         m = method.upper()
         if m == "GET":
             return
-        if m == "POST" and "/getdefinition" in url.lower():
+        parsed = urllib.parse.urlsplit(url)
+        path_low = (parsed.path or "").rstrip("/").lower()
+        if m == "POST" and path_low.endswith("/getdefinition"):
             return
+        if m == "POST" and _EXECUTE_DAX_PATH_RE.match(path_low):
+            if _is_allowed_dax_info_body(body):
+                return
+            raise PermissionError(f"Blocked disallowed DAX query on executeDaxQueries (only fixed INFO.STORAGETABLE* queries allowed): {url}")
         raise PermissionError(f"Blocked non-read-only HTTP call: {method} {url}")
 
     def _get_persistent_conn(self, scheme: str, host: str, port: int) -> http.client.HTTPConnection:
@@ -183,10 +317,16 @@ class PowerBiReadOnlyClient:
         finally:
             hdr_path.unlink(missing_ok=True)
 
-    def request(self, method: str, url: str, max_retries: int = 6) -> HttpResponse:
+    def request(self, method: str, url: str, max_retries: int = 6, *, fail_fast_capacity: bool = False) -> HttpResponse:
         self._assert_readonly(method, url)
+        just_slept_429 = False
         for attempt in range(1, max_retries + 1):
+            if just_slept_429:
+                just_slept_429 = False
+            else:
+                self._wait_if_paused(url)
             token = self.token_provider.get_token()
+            self._inc_request_count()
             try:
                 if self.prefer_curl:
                     resp = self._request_curl(method, url, token)
@@ -215,16 +355,30 @@ class PowerBiReadOnlyClient:
                 except Exception:
                     pass
 
-            if resp.status == 429 and attempt < max_retries:
-                wait_sec = max(5, int(resp.headers.get("retry-after") or 30))
-                if self.log_fn:
-                    self.log_fn(f"API rate-limited (429), waiting {wait_sec}s...")
-                time.sleep(wait_sec)
-                continue
+            if resp.status == 429:
+                body_low = (resp.body or "").lower()
+                is_cap = "capacitylimitexceeded" in body_low
+                wait_sec = _parse_retry_after(resp.headers.get("retry-after"), default=30.0, minimum=5.0, maximum=120.0)
+                self._set_family_pause(url, wait_sec)
+                if is_cap and (fail_fast_capacity or attempt >= max_retries):
+                    if self.log_fn:
+                        self.log_fn(
+                            f"Fabric/Power BI CapacityLimitExceeded (429) on {self._api_family_key(url)[1]} - stopping this phase to protect capacity."
+                        )
+                    raise CapacityLimitExceededError(f"HTTP 429 CapacityLimitExceeded on {url}")
+                if attempt < max_retries:
+                    if self.log_fn:
+                        lbl = "429 CapacityLimitExceeded" if is_cap else "429 RequestBlocked"
+                        self.log_fn(f"API rate-limited ({lbl}), pausing {self._api_family_key(url)[1]} for {wait_sec:.0f}s...")
+                    time.sleep(wait_sec)
+                    just_slept_429 = True
+                    continue
             return resp
         raise RuntimeError(f"Exhausted retries for {url}")
 
-    def _request_urllib_bytes(self, method: str, url: str, token: str) -> tuple[int, dict[str, str], bytes]:
+    def _request_urllib_bytes(
+        self, method: str, url: str, token: str, *, json_body: bytes | None = None
+    ) -> tuple[int, dict[str, str], bytes]:
         headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "*/*",
@@ -233,8 +387,8 @@ class PowerBiReadOnlyClient:
         body_bytes: bytes | None = None
         if method.upper() == "POST":
             headers["Content-Type"] = "application/json"
-            headers["Content-Length"] = "0"
-            body_bytes = b""
+            body_bytes = json_body if json_body is not None else b""
+            headers["Content-Length"] = str(len(body_bytes))
 
         if not self._proxies:
             parsed = urllib.parse.urlsplit(url)
@@ -268,7 +422,9 @@ class PowerBiReadOnlyClient:
             raw = err.read() if err.fp else b""
             return err.code, hdrs, raw
 
-    def _request_curl_bytes(self, method: str, url: str, token: str) -> tuple[int, dict[str, str], bytes]:
+    def _request_curl_bytes(
+        self, method: str, url: str, token: str, *, json_body: bytes | None = None
+    ) -> tuple[int, dict[str, str], bytes]:
         if not self._curl_bin:
             raise RuntimeError("curl is not available for proxy fallback.")
         with tempfile.NamedTemporaryFile(delete=False, mode="w+", encoding="utf-8") as hdr_tmp:
@@ -292,7 +448,8 @@ class PowerBiReadOnlyClient:
                 "%{http_code}",
             ]
             if method.upper() == "POST":
-                args += ["-X", "POST", "-H", "Content-Type: application/json", "--data", ""]
+                data_str = json_body.decode("utf-8") if json_body else ""
+                args += ["-X", "POST", "-H", "Content-Type: application/json", "--data-raw", data_str]
             args.append(url)
             res = subprocess.run(
                 args,
@@ -319,24 +476,38 @@ class PowerBiReadOnlyClient:
             hdr_path.unlink(missing_ok=True)
             out_path.unlink(missing_ok=True)
 
-    def request_bytes(self, method: str, url: str, max_retries: int = 4) -> tuple[int, dict[str, str], bytes]:
+    def request_bytes(
+        self,
+        method: str,
+        url: str,
+        max_retries: int = 4,
+        *,
+        json_body: bytes | None = None,
+        fail_fast_capacity: bool = False,
+    ) -> tuple[int, dict[str, str], bytes]:
         """Binary-safe read-only HTTP request supporting corporate proxies, 401 refresh, and 429 retry."""
-        self._assert_readonly(method, url)
+        self._assert_readonly(method, url, body=json_body)
+        just_slept_429 = False
         for attempt in range(1, max_retries + 1):
+            if just_slept_429:
+                just_slept_429 = False
+            else:
+                self._wait_if_paused(url)
             token = self.token_provider.get_token()
+            self._inc_request_count()
             try:
                 if self.prefer_curl:
-                    status, hdrs, raw = self._request_curl_bytes(method, url, token)
+                    status, hdrs, raw = self._request_curl_bytes(method, url, token, json_body=json_body)
                 else:
                     try:
-                        status, hdrs, raw = self._request_urllib_bytes(method, url, token)
+                        status, hdrs, raw = self._request_urllib_bytes(method, url, token, json_body=json_body)
                     except urllib.error.URLError:
                         if not self._curl_bin:
                             raise
                         self.prefer_curl = True
                         if self.log_fn:
                             self.log_fn("Switched HTTP transport to system curl for corporate proxy compatibility.")
-                        status, hdrs, raw = self._request_curl_bytes(method, url, token)
+                        status, hdrs, raw = self._request_curl_bytes(method, url, token, json_body=json_body)
             except Exception:
                 if attempt == max_retries:
                     raise
@@ -352,14 +523,95 @@ class PowerBiReadOnlyClient:
                 except Exception:
                     pass
 
-            if status == 429 and attempt < max_retries:
-                wait_sec = max(5, int(hdrs.get("retry-after") or 30))
-                if self.log_fn:
-                    self.log_fn(f"API rate-limited (429), waiting {wait_sec}s...")
-                time.sleep(wait_sec)
-                continue
+            if status == 429:
+                raw_low = raw[:2048].decode("utf-8", errors="ignore").lower()
+                is_cap = "capacitylimitexceeded" in raw_low
+                wait_sec = _parse_retry_after(hdrs.get("retry-after"), default=30.0, minimum=5.0, maximum=120.0)
+                self._set_family_pause(url, wait_sec)
+                if is_cap and (fail_fast_capacity or attempt >= max_retries):
+                    raise CapacityLimitExceededError(f"HTTP 429 CapacityLimitExceeded on {url}")
+                if attempt < max_retries:
+                    if self.log_fn:
+                        self.log_fn(f"API rate-limited (429), waiting {wait_sec:.0f}s...")
+                    time.sleep(wait_sec)
+                    just_slept_429 = True
+                    continue
             return status, hdrs, raw
         raise RuntimeError(f"Exhausted retries for {url}")
+
+    def execute_dax_info_query(
+        self, workspace_id: str, dataset_id: str, query_kind: str
+    ) -> tuple[int, list[dict[str, Any]], str]:
+        """Run one of the 2 allowlisted read-only INFO.STORAGETABLE* metadata queries against executeDaxQueries.
+
+        Returns `(http_status, rows, error_message)`. Checks Arrow schema `IsError` metadata even on HTTP 200.
+        """
+        from .arrow_ipc import ArrowIpcError, read_arrow_ipc_stream
+
+        q_text = _ALLOWED_DAX_INFO_QUERIES.get(query_kind)
+        if not q_text:
+            raise PermissionError(f"Disallowed DAX info query kind: {query_kind!r}")
+        payload_bytes = json.dumps({"query": q_text}, separators=(",", ":")).encode("utf-8")
+        url = f"{PBI_BASE}groups/{workspace_id}/datasets/{dataset_id}/executeDaxQueries"
+        status, hdrs, raw = self.request_bytes(
+            "POST",
+            url,
+            max_retries=2,
+            json_body=payload_bytes,
+            fail_fast_capacity=True,
+        )
+        if status != 200:
+            snippet = raw[:280].decode("utf-8", errors="replace").replace("\n", " ").strip()
+            if status in (401, 403):
+                err_code = ""
+                try:
+                    jerr = json.loads(raw.decode("utf-8", errors="replace")) if raw.lstrip()[:1] == b"{" else None
+                    if isinstance(jerr, dict):
+                        en = jerr.get("error") if isinstance(jerr.get("error"), dict) else jerr
+                        err_code = str(en.get("code") or (en.get("pbi.error") or {}).get("code") or "").strip()
+                except Exception:
+                    err_code = ""
+                if not err_code:
+                    for hk, hv in (hdrs or {}).items():
+                        if str(hk).lower() == "x-powerbi-error-info" and str(hv).strip():
+                            err_code = str(hv).strip()
+                            break
+                base_msg = (
+                    "Insufficient permissions on model (requires Build/Contributor access) "
+                    "or tenant setting 'Dataset Execute Queries REST API' is disabled"
+                )
+                if err_code:
+                    return status, [], f"{base_msg} (code: {err_code})"
+                return status, [], base_msg
+            if status == 400 and "directquery" in snippet.lower():
+                return status, [], "Not supported for this dataset mode"
+            return status, [], f"HTTP {status}: {snippet}" if snippet else f"HTTP {status}"
+
+        ct = (hdrs.get("content-type") or "").lower()
+        if "json" in ct or (raw.lstrip()[:1] in (b"{", b"[")):
+            try:
+                jobj = json.loads(raw.decode("utf-8", errors="replace"))
+                err_node = jobj.get("error") if isinstance(jobj, dict) else None
+                if err_node:
+                    msg = err_node.get("message") if isinstance(err_node, dict) else str(err_node)
+                    return 200, [], str(msg or "Service returned JSON error")[:260]
+            except ValueError:
+                pass
+
+        try:
+            tables = read_arrow_ipc_stream(raw)
+        except ArrowIpcError as exc:
+            return 200, [], f"Arrow IPC decode error: {exc}"
+
+        if not tables:
+            return 200, [], "Empty Arrow response from executeDaxQueries"
+        for tbl in tables:
+            if tbl.is_error:
+                return 200, [], tbl.error_message
+        all_rows: list[dict[str, Any]] = []
+        for tbl in tables:
+            all_rows.extend(tbl.rows)
+        return 200, all_rows, ""
 
     def export_report_pbix(self, workspace_id: str, report_id: str, dest_path: str | Path) -> Path:
         """Opt-in read-only `.pbix` export (IncludeModel) for restricted Pro workspaces lacking Fabric getDefinition."""
@@ -403,10 +655,7 @@ class PowerBiReadOnlyClient:
             # Fabric returns a static Retry-After: 20 header on 202 Accepted even when definitions
             # finish in < 1s. Progressive polling (1s -> 2s -> 4s -> 8s -> server hint) cuts LRO latency ~10x
             # with zero extra API calls on fast definitions while backing off politely on huge models.
-            try:
-                server_hint = max(1.0, float(resp.headers.get("retry-after") or 2.0))
-            except ValueError:
-                server_hint = 5.0
+            server_hint = _parse_retry_after(resp.headers.get("retry-after"), default=2.0, minimum=1.0, maximum=30.0)
             poll_schedule = (1.0, 2.0, 4.0, 8.0)
             poll_idx = 0
             deadline = time.time() + 300
@@ -484,48 +733,139 @@ class PowerBiReadOnlyClient:
         """Dataset -> dataflow links for one workspace (`datasetObjectId`, `dataflowObjectId`, `workspaceObjectId`)."""
         return self.pbi_get_list(f"groups/{workspace_id}/datasets/upstreamDataflows")
 
-    def get_fabric_workspace_items(self, workspace_id: str) -> list[dict]:
-        """Fetch Microsoft Fabric items (Lakehouses, Warehouses, Dataflow Gen2, Notebooks) when workspace is on Fabric."""
-        resp = self.request("GET", f"{FABRIC_BASE}workspaces/{workspace_id}/items")
-        if resp.status == 200:
-            return list(resp.json().get("value") or [])
-        return []
-
-    def get_fabric_notebook_definition(self, workspace_id: str, notebook_id: str) -> dict[str, str]:
-        """Fetch Fabric Notebook definition parts (`notebook-content.py` / `.ipynb` / `.platform`) via getDefinition."""
-        url = f"{FABRIC_BASE}workspaces/{workspace_id}/notebooks/{notebook_id}/getDefinition"
-        return self._fetch_fabric_definition_parts(url)
-
-    def get_fabric_lakehouse_tables(self, workspace_id: str, lakehouse_id: str) -> list[dict]:
-        """List Delta tables inside a Fabric Lakehouse (handles continuationToken / continuationUri up to 20 pages)."""
-        base_url = f"{FABRIC_BASE}workspaces/{workspace_id}/lakehouses/{lakehouse_id}/tables"
+    def _fabric_get_paginated(self, base_url: str, max_pages: int = 20) -> list[dict]:
+        """Fetch paginated Microsoft Fabric list endpoints (handles continuationToken / continuationUri)."""
         url = base_url
-        tables: list[dict] = []
+        items: list[dict] = []
         seen_urls: set[str] = set()
-        for _ in range(20):
+        for _ in range(max_pages):
             if not url or url in seen_urls:
                 break
             seen_urls.add(url)
             try:
                 resp = self.request("GET", url)
-            except Exception:
-                return tables
+            except Exception as exc:
+                if self.log_fn:
+                    self.log_fn(f"Fabric list request failed ({url}): {str(exc)[:160]}")
+                return items
             if resp.status != 200:
-                return tables
+                if self.log_fn:
+                    snippet = (resp.body or "").replace("\n", " ")[:180]
+                    self.log_fn(f"Fabric list returned HTTP {resp.status} for {url}: {snippet}")
+                return items
             try:
                 payload = resp.json()
             except ValueError:
-                return tables
+                return items
             page_items = payload.get("data") or payload.get("value") or []
             if isinstance(page_items, list):
-                tables.extend(item for item in page_items if isinstance(item, dict))
+                items.extend(item for item in page_items if isinstance(item, dict))
             next_uri = str(payload.get("continuationUri") or "").strip()
             next_tok = str(payload.get("continuationToken") or "").strip()
             if next_uri and next_uri.lower().startswith(("https://", "http://")):
+                self._assert_allowed_host(next_uri)
                 url = next_uri
             elif next_tok:
                 sep = "&" if "?" in base_url else "?"
                 url = f"{base_url}{sep}continuationToken={urllib.parse.quote(next_tok, safe='')}"
             else:
                 break
-        return tables
+        return items
+
+    def get_fabric_workspace_items(self, workspace_id: str) -> list[dict]:
+        """Fetch Microsoft Fabric items (Lakehouses, Warehouses, Dataflow Gen2, Notebooks) with full pagination."""
+        return self._fabric_get_paginated(f"{FABRIC_BASE}workspaces/{workspace_id}/items")
+
+    def get_fabric_notebook_definition(self, workspace_id: str, notebook_id: str) -> dict[str, str]:
+        """Fetch Fabric Notebook definition parts (`notebook-content.py` / `.ipynb` / `.platform`) via getDefinition."""
+        url = f"{FABRIC_BASE}workspaces/{workspace_id}/notebooks/{notebook_id}/getDefinition"
+        return self._fetch_fabric_definition_parts(url)
+
+    def get_dataset_refreshes(self, workspace_id: str, dataset_id: str, top: int = 20) -> tuple[int, list[dict]]:
+        """Fetch up to `top` dataset refresh history runs, returning `(http_status, runs)` so 403 is distinguishable."""
+        resp = self.request(
+            "GET",
+            f"{PBI_BASE}groups/{workspace_id}/datasets/{dataset_id}/refreshes?$top={max(1, min(top, 50))}",
+            fail_fast_capacity=True,
+        )
+        if resp.status != 200:
+            return resp.status, []
+        try:
+            return 200, list(resp.json().get("value") or [])
+        except ValueError:
+            return 200, []
+
+    def get_dataset_refresh_schedule(self, workspace_id: str, dataset_id: str) -> tuple[int, dict]:
+        """Fetch dataset refreshSchedule, returning `(http_status, schedule_dict)`."""
+        resp = self.request(
+            "GET",
+            f"{PBI_BASE}groups/{workspace_id}/datasets/{dataset_id}/refreshSchedule",
+            fail_fast_capacity=True,
+        )
+        if resp.status != 200:
+            return resp.status, {}
+        try:
+            return 200, resp.json()
+        except ValueError:
+            return 200, {}
+
+    def get_dataset_parameters(self, workspace_id: str, dataset_id: str) -> list[dict]:
+        """Opt-in deep scan: fetch live Service Power Query parameter values (returns [] on 400/403/404)."""
+        resp = self.request(
+            "GET",
+            f"{PBI_BASE}groups/{workspace_id}/datasets/{dataset_id}/parameters",
+            fail_fast_capacity=True,
+        )
+        if resp.status != 200:
+            return []
+        try:
+            return list(resp.json().get("value") or [])
+        except ValueError:
+            return []
+
+    def get_dataset_gateways(self, workspace_id: str, dataset_id: str) -> list[dict]:
+        """Opt-in deep scan: discover gateways bound to an on-premises dataset."""
+        resp = self.request(
+            "GET",
+            f"{PBI_BASE}groups/{workspace_id}/datasets/{dataset_id}/Default.DiscoverGateways",
+            fail_fast_capacity=True,
+        )
+        if resp.status != 200:
+            return []
+        try:
+            return list(resp.json().get("value") or [])
+        except ValueError:
+            return []
+
+    def get_report_datasources(self, workspace_id: str, report_id: str) -> list[dict]:
+        """Opt-in deep scan: fetch datasources for a Paginated Report (.rdl)."""
+        resp = self.request(
+            "GET",
+            f"{PBI_BASE}groups/{workspace_id}/reports/{report_id}/datasources",
+            fail_fast_capacity=True,
+        )
+        if resp.status != 200:
+            return []
+        try:
+            return list(resp.json().get("value") or [])
+        except ValueError:
+            return []
+
+    def get_dataflow_transactions(self, workspace_id: str, dataflow_id: str, top: int = 10) -> list[dict]:
+        """Fetch recent Dataflow Gen1 refresh transactions for schedule-clash checks."""
+        resp = self.request(
+            "GET",
+            f"{PBI_BASE}groups/{workspace_id}/dataflows/{dataflow_id}/transactions",
+            fail_fast_capacity=True,
+        )
+        if resp.status != 200:
+            return []
+        try:
+            vals = list(resp.json().get("value") or [])
+            return vals[: max(1, top)]
+        except ValueError:
+            return []
+
+    def get_fabric_lakehouse_tables(self, workspace_id: str, lakehouse_id: str) -> list[dict]:
+        """List Delta tables inside a Fabric Lakehouse (handles continuationToken / continuationUri up to 20 pages)."""
+        return self._fabric_get_paginated(f"{FABRIC_BASE}workspaces/{workspace_id}/lakehouses/{lakehouse_id}/tables")

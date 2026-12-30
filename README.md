@@ -1,21 +1,31 @@
-# Power BI & Fabric Architecture Portal, Report X-Ray & Local AI (MCP) Studio
+# Power BI & Fabric Model Memory, Broken Visuals, Lineage & Offline Docs
 
 [![PyPI version](https://img.shields.io/pypi/v/pbi-doc-generator?color=025DA4&label=PyPI)](https://pypi.org/project/pbi-doc-generator/)
 [![CI](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/djrien-ai/pbi-doc-generator?label=Release&color=0284c7)](https://github.com/djrien-ai/pbi-doc-generator/releases/latest)
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.2-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.3-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/djrien-ai/pbi-doc-generator/blob/main/LICENSE)
 [![djrien-ai/pbi-doc-generator MCP server](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator/badges/score.svg)](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator)
 
 [**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Compare**](#how-it-compares) &bull; [**FAQ**](#frequently-asked-questions) &bull; [**Security**](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SECURITY.md) &bull; [**Roadmap**](https://github.com/djrien-ai/pbi-doc-generator/blob/main/ROADMAP.md)
 
-**100% local, read-only Power BI & Microsoft Fabric auditing, lineage, and 16:9 Report X-Ray.** Catch workspace Contributors silently bypassing RLS, surface hidden hardcoded report filters and unused columns with 1-click Tabular Editor `.csx` cleanup, trace end-to-end lineage from SQL/Dataflows/Fabric Notebooks to exact visuals, diff `DEV` vs. `PROD`, or query your estate locally through the built-in **14-tool MCP server** (`Copilot`, `Claude`, `Cursor`).
+**Audit entire Power BI & Microsoft Fabric workspaces locally in minutes.** See which tables and columns use the most memory without opening another tool, pinpoint broken report visuals and active broken filters, clean up unused fields safely with Tabular Editor `.csx`, track refresh reliability, trace SQL/Dataflow/Fabric Notebook lineage to exact visuals, diff `DEV` vs. `PROD` in CI, and query your estate through a **14-tool local MCP server** (`Copilot`, `Claude`, `Cursor`). Zero Tenant Admin, zero cloud upload, MIT open source.
 
-![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_2_showcase_walkthrough.gif)
+<p align="center">
+  <a href="https://djrien-ai.github.io/pbi-doc-generator/">
+    <img src="https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_walkthrough.gif" width="420" alt="pbi-doc-generator v1.3 walkthrough showing model memory size, broken visuals in Report X-Ray, safe cleanup dialog, and workspace scope bar - click to open the live demo">
+  </a>
+</p>
+
+| Model Memory Size & Unused Import RAM | Multi-Workspace Overview & Scope Bar |
+| :---: | :---: |
+| ![Model memory size and unused Import column RAM savings in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_model_size.png) | ![Multi-workspace portal overview, workspace scope bar and health verdicts in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_portal_overview.png) |
+| **Safe Unused-Field Cleanup Dialog (`.csx`)** | **16:9 Report X-Ray: Broken Visuals & Active Filters** |
+| ![Unified safe cleanup dialog with live Import RAM savings in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_cleanup_dialog.png) | ![16:9 Report X-Ray separating broken visuals from active filter warnings in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_report_xray.png) |
 
 > [!TIP]
-> **Try `v1.2.2` in 30 Seconds**
-> - **Interactive Browser Demo (Zero Install):** [**Explore the Live `v1.2` Architecture Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
+> **Try `v1.3.0` in 30 Seconds**
+> - **Interactive Browser Demo (Zero Install):** [**Explore the Live `v1.3` Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
 > - **Via PyPI (Windows / macOS / Linux):** `pip install pbi-doc-generator` -> run `pbi-doc-generator` *(package on [PyPI](https://pypi.org/project/pbi-doc-generator/))*
 > - **Windows Portable (No Python required):** [**Download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Extract All -> run `PBI_Doc_Generator.exe`
 
@@ -23,17 +33,17 @@
 
 ## Built for Both Worlds
 
-Most Power BI tools stop at a single `.pbix` file, while Power BI's native Lineage View stops at the container boundary (`Dataflow -> Semantic Model -> Report`) without showing which SQL query, Fabric Notebook, column, or DAX measure drives which visual. `pbi-doc-generator v1.2` serves both classic Power BI estates and modern Microsoft Fabric lakehouses inside one calm **4-tab offline portal**:
+Most Power BI tools stop at a single `.pbix` file, while Power BI's native Lineage View stops at the container boundary (`Dataflow -> Semantic Model -> Report`) without showing which tables consume memory, which SQL query or Fabric Notebook drives a measure, or which visual breaks when a column is dropped. `pbi-doc-generator v1.3` serves both classic Power BI estates and modern Microsoft Fabric lakehouses inside one calm **4-tab offline portal** with built-in contextual Help and an offline User Guide:
 
 ### For Power BI Pro & Premium Developers
-- **16:9 Report X-Ray & PBIR `visual.json` Field-Binding Extractor:** Click any report (`PBIR` or legacy `report.json`, locally or from Service without Fabric capacity) to open a slide-over wireframe inspector showing exact visual field bindings, thin-report local DAX (`reportExtensions.json`), and a 1-click stepper highlighting visuals pointing to deleted or renamed fields.
-- **RLS-Bypass Security Radar:** Cross-checks every RLS-protected semantic model against workspace `Admin`, `Member`, and `Contributor` roles that silently bypass Row-Level Security, flagging critical findings (with automatic principal redaction in `--anonymous` mode).
-- **Hidden/Locked Hardcoded Filter & Stale Bookmark Detector:** Surfaces `isHiddenInViewMode` / `isLockedInViewMode` hardcoded filters at report, page, and visual scope alongside filter-restoring or stale bookmarks that silently override viewer numbers.
-- **Implicit Measures, Visual Overload (`>15`) & Custom Visuals Inventory:** Detects raw-column implicit aggregations (`Sum`, `Count`, etc.), flags overloaded pages with `>15` non-decorative visuals, and maintains a clean inventory of third-party AppSource/custom visuals across the estate.
-- **Unused Field Auditing + 1-Click Tabular Editor `.csx` Cleanup:** Audits columns and DAX measures across intra-model references and scanned bound thin reports (solving Tabular Editor's report-blindness), then exports a safe, leaf-first Tabular Editor 2/3 `.csx` cleanup script (defaulting to non-destructive `hide` with deprecation tags).
-- **`DEV` vs. `PROD` Breaking-Change Diff (`pbi-doc-generator diff`):** Goes beyond raw Git TMDL diffs by comparing tables, columns, DAX measures, relationships, partitions, and RLS roles across environments and listing every `PROD` report visual that would break on deployment.
-- **Opt-In `--pro-export-fallback` for Restricted Pro Workspaces:** When tenant switches or legacy Pro metadata block `getDefinition`, opt into the read-only `Export?downloadType=IncludeModel` bridge (temporary `.pbix` is parsed in-memory/temp dir and deleted immediately).
-- **Zero-Python Windows Portable `.zip` or `pip install pbi-doc-generator`:** Run on locked-down corporate laptops with zero Azure Admin setup.
+- **Model Memory Size (`--model-size` / Studio opt-in):** See which tables and columns use the most memory, without opening another tool. Runs 2 read-only metadata queries (`INFO.STORAGETABLECOLUMNS()` / `INFO.STORAGETABLECOLUMNSEGMENTS()`) per Power BI Service model in parallel to show table share, column memory, and potential RAM savings (`up to X MB`) for unused Import/Dual columns (never claiming RAM savings for Direct Lake or DirectQuery; local `.pbix` files show `"Estimated from .pbix storage"`). Tested on dedicated capacity; not yet verified on Pro or PPU workspaces. For deeper byte-level encoding and segment diagnostics on a single model, DAX Studio / VertiPaq Analyzer remains the dedicated deep profiler.
+- **Refresh Reliability & Schedule Telemetry:** Tracks up to 20 recent refresh runs per model with Failure Rate, Median duration, p95 duration (once >= 10 completed runs exist), scheduled slots, upstream Dataflow timing-clash alerts, and clean HTTP 403 (`Not available with your role`) handling.
+- **16:9 Report X-Ray & Accurate Broken Visual Classification:** Click any report (`PBIR` or legacy `report.json`, locally or from Service without Fabric capacity) to inspect page wireframes, visual field bindings, and thin-report local DAX (`reportExtensions.json`). Strictly separates **Critical** broken visuals (missing field in a data role) from **Warning** active filters on missing fields and **Advice** leftover sort/formatting/empty-filter references.
+- **14 Built-In Best Practice Rules & Clear Health Verdicts:** Evaluates models across DAX, Data Model, Formatting, and Performance with categorical verdicts (`Healthy`, `Needs attention`, `Action required`), keeping optional `Advice` collapsed by default and out of finding totals.
+- **Unified Safe Unused-Field Cleanup Dialog (`.csx`):** Audits columns and DAX measures across intra-model references (relationships, DAX, UDFs, SortBy, hierarchies, Field Parameters, RLS) and scanned bound reports, then opens one guided Tabular Editor 2/3 `.csx` dialog (defaulting to non-destructive `Hide`, blocking unsafe `Delete` when dependent fields are excluded, and supporting both `Download script` and `Copy script`).
+- **RLS-Bypass Radar, Hidden Filters, Bookmarks & Custom Visuals:** Catches workspace `Admin`/`Member`/`Contributor` roles silently bypassing RLS, hidden/locked hardcoded filters, stale bookmarks, implicit measures, and pages with `>15` data visuals.
+- **`DEV` vs. `PROD` Breaking-Change Diff & CI Gate (`--fail-on-breaking`):** Compares tables, columns, DAX measures, relationships, partitions, and RLS across environments, lists impacted `PROD` report visuals, and returns exit code `3` on breaking changes for CI/CD pipelines.
+- **Zero-Python Windows Portable `.zip` or `pip install pbi-doc-generator`:** Run on locked-down corporate laptops with zero Azure Admin setup, plus opt-in `--pro-export-fallback` for restricted Pro workspaces.
 
 ### For Microsoft Fabric Engineers
 - **End-to-End Bronze -> Silver -> Gold Medallion Lineage:** Automatically parses **Fabric PySpark & Spark SQL Notebooks** (`notebook-content.py` / `.ipynb` - *Preview* for live Fabric API, 100% locally testable via Fabric Git folders) using a pure-Python AST and CTE-aware SQL parser (`spark.read.table`, `saveAsTable`, `DeltaTable.forName().merge()`, `MERGE INTO`, `# META default_lakehouse`).
@@ -196,7 +206,7 @@ pbi-doc-generator mcp
 
 - **100% Local Execution:** Metadata, TMDL/PBIR/Notebook definitions, and generated HTML stay on your machine (`127.0.0.1`). Zero telemetry or external CDN calls.
 - **Hardcoded Read-Only Power BI API Guard:** `PowerBiReadOnlyClient` blocks `DELETE`, `PATCH`, `PUT`, and mutating `POST` calls at the transport layer (including binary export requests), allowing only `GET` metadata/export endpoints and read-only `getDefinition` calls.
-- **In-Memory Tokens Only:** OAuth access tokens live strictly in Python RAM for the active session and are never written to disk.
+- **In-Memory OAuth Tokens:** Standard OAuth (`Sign in with Microsoft`) keeps access tokens in Python RAM for the active session and does not write them to disk. If you choose the alternative `Power BI Web Window` sign-in, it keeps a local browser profile in `%LOCALAPPDATA%\PbiDocGenerator\browser_profile` so your Microsoft session can remain on that computer.
 - **Automatic Secret & Storage Redaction:** Connection passwords, SAS signatures, API keys, bearer tokens, and internal Dataflow storage URLs are automatically masked or stripped. See [SECURITY.md](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SECURITY.md) for details.
 
 ---

@@ -1,19 +1,23 @@
 > [!TIP]
-> **Direct Windows Download (No Python Required):** [**Click here to download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Right-click **Extract All...** -> double-click **`PBI_Doc_Generator.exe`**. *(Prefer a zero-install preview first? [**Open the Live Interactive `v1.2` Browser Demo**](https://djrien-ai.github.io/pbi-doc-generator/).)*
+> **Direct Windows Download (No Python Required):** [**Click here to download `PBI_Doc_Generator_Windows_Portable.zip`**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) -> Right-click **Extract All...** -> double-click **`PBI_Doc_Generator.exe`**. *(Prefer a zero-install preview first? [**Open the Live Interactive `v1.3` Browser Demo**](https://djrien-ai.github.io/pbi-doc-generator/).)*
 
-![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_2_showcase_walkthrough.gif)
+| Model Memory Size & Unused Import RAM | Multi-Workspace Overview & Scope Bar |
+| :---: | :---: |
+| ![Model memory size and unused Import column RAM savings in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_model_size.png) | ![Multi-workspace portal overview, workspace scope bar and health verdicts in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_portal_overview.png) |
+| **Safe Unused-Field Cleanup Dialog (`.csx`)** | **16:9 Report X-Ray: Broken Visuals & Active Filters** |
+| ![Unified safe cleanup dialog with live Import RAM savings in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_cleanup_dialog.png) | ![16:9 Report X-Ray separating broken visuals from active filter warnings in pbi-doc-generator v1.3](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_3_report_xray.png) |
 
-> [!IMPORTANT]
-> **Now Also Live on PyPI (`pip install --upgrade pbi-doc-generator`):** `v1.2.1` fixes false broken field bindings on bracketed/parenthesized table names (e.g. `[D] Customer`, `(F) Sales`, #30) and moves model-page Health Checks to a dedicated **Section 7** at the bottom so Section 1 stays a clean executive overview.
+## What's New in `v1.3.0` (At a Glance)
 
-## What's New in `v1.2.x` (At a Glance)
+- **Model Memory Size (`--model-size` & Studio opt-in):** See which tables and columns use the most memory, without opening another tool. Runs 2 read-only metadata queries per Power BI Service model across 4 parallel workers (zero extra dependencies) and shows table share, column memory, and potential Import/Dual RAM savings (`up to X MB`) for unused columns. Tested on dedicated capacity; not yet verified on Pro or PPU workspaces. Local `.pbix` files show `"Estimated from .pbix storage"`, Direct Lake / DirectQuery models never claim RAM savings, and DAX Studio / VertiPaq Analyzer remains the dedicated tool when you need deeper single-model encoding detail.
+- **Refresh Reliability & Schedule Telemetry (`#sec-refresh`):** Tracks up to 20 recent refresh runs per model with Failure Rate, Median duration, p95 duration (once >= 10 completed runs exist), scheduled slots, upstream Dataflow timing-clash alerts, and clean HTTP 403 (`Not available with your role`) handling.
+- **Accurate Broken Visual vs. Active Filter vs. Leftover Classification:** Counts distinct broken visuals (missing data-role fields or broken report measures in a data role) as **Critical**, active filters with conditions and unprojected broken report DAX as **Warning**, and leftover `Sort By`, `Conditional Formatting`, or unconfigured filter references as optional **Advice** (neutral in Report X-Ray, never red, excluded from verdict). Existing columns used only in sorting, formatting, filters, or bookmarks remain `"used"`.
+- **14 Built-In Best Practice Rules & Categorical Verdicts:** Evaluates models with clear `Healthy`, `Needs attention`, and `Action required` verdicts, keeping optional `Advice` collapsed by default and excluded from finding totals.
+- **Unified Safe Cleanup Dialog (`Clean up unused fields...`):** One guided Tabular Editor `.csx` dialog across tables, measures, and Cleanup & Maintenance, defaulting to `Hide`, blocking unsafe `Delete` when dependent unused fields are excluded, and supporting both `Download script` and `Copy script`.
+- **Workspace Scope Bar, 5-Chapter Model Navigation, Built-In Help & Offline `guide.html`:** Persistent URL-hash workspace scope across tabs and SharePoint single-file exports, 5 sidebar chapters with scrollspy, contextual Help drawer, 4 info popovers, inline legends, and a task-ordered offline User Guide.
+- **Local `*.Dataflow` Import & CI Diff Gate (`--fail-on-breaking`):** Completes nested Fabric Git `*.Dataflow` discovery and adds `--fail-on-breaking` / `--fail-level` (`high`, `medium`, `low`, exit code `3`) for CI/CD pipelines.
 
-- **RLS-Bypass Security Radar & Report Governance (`#17`):** Automatically detects workspace `Admin` / `Member` / `Contributor` principals silently bypassing Row-Level Security, flags hidden or locked hardcoded filters and stale/filter-restoring bookmarks, spots implicit column aggregations and overloaded report pages (`>15` data visuals), and builds a tenant-wide **Custom Visuals Inventory**.
-- **1-Click Tabular Editor `.csx` Unused Field Cleanup (`#15`):** Export reviewable C# (`.csx`) cleanup scripts directly from the Model Detail page or via MCP (`pbi_generate_cleanup_script`), defaulting to non-destructive soft-deprecation (`IsHidden = true`) while protecting keys, `SortByColumn`, hierarchies, Field Parameters, and RLS.
-- **`DEV` vs. `PROD` Breaking-Change Diff (`#15`):** Compare any two semantic models in your local catalog via CLI (`pbi-doc-generator diff`) or MCP (`pbi_diff_model`) to pinpoint changed DAX/M/RLS/relationships and flag bound `PROD` report visuals that will break on deploy.
-- **14-Tool Local MCP Server 2.0 + 4 Built-in Slash Prompts + Bundled `SKILL.md` (`#15`):** Uniform `pbi_<verb>_<noun>` toolset (with silent v1.1 aliases), protocol `2025-03-26` tool annotations, built-in prompts (`audit-semantic-model`, `trace-breaking-change`, `find-unused-bloat`, `explain-dax-chain`), and a redesigned Studio Mode 3 with 5 client-specific setup tabs (`VS Code Copilot`, `Claude Desktop`, `Cursor`, `Claude Code CLI`, `Antigravity`).
-- **Fabric Medallion Notebook & Lakehouse/Warehouse Lineage (`#18`, *Preview* for live API):** Static Python `ast` PySpark & CTE-aware Spark SQL parser (`notebook-content.py` / `.ipynb`), standalone Lakehouse/Warehouse Delta tables, and local Fabric Git folder support (`*.Notebook`, `*.Lakehouse`, `*.Warehouse`) tracing **Bronze -> Silver -> Gold -> Direct Lake -> Report Visual**.
-- **Opt-In REST `.pbix` Export Fallback for Restricted Pro Workspaces (`#16`):** Strictly opt-in (`--pro-export-fallback` or Advanced checkbox in Studio) for Pro workspaces where `getDefinition` is disabled.
+Also includes all v1.2.3 fixes, which were not released separately.
 
 ---
 
@@ -25,7 +29,7 @@
    - *First-run Windows SmartScreen note:* Click **More info** -> **Run anyway** if Windows prompts on first launch.
    - *Workspace role note:* Cloud TMDL, Dataflow, and report layout extraction requires **Contributor** (or higher) in the target workspace (or enable opt-in `--pro-export-fallback` on restricted Pro workspaces). Local `.pbix`, `.pbip`, `.xlsx`, and Fabric Git folders work 100% offline.
 
-> **Try in Browser First:** [**Explore the Live Interactive `v1.2` Demo Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
+> **Try in Browser First:** [**Explore the Live Interactive `v1.3` Demo Portal**](https://djrien-ai.github.io/pbi-doc-generator/)
 >
 > **Prefer Python / macOS / Linux?** Run `pip install --upgrade pbi-doc-generator` (from [PyPI](https://pypi.org/project/pbi-doc-generator/)) and start with `pbi-doc-generator`.
 >

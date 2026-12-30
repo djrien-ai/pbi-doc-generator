@@ -45,6 +45,7 @@ KNOWN_SUBCOMMANDS = (
     "measure-doc",
     "diff",
     "import-local",
+    "attach-vpax",
     "file",
     "mcp",
     "-h",
@@ -105,6 +106,9 @@ def _run_cli(argv: list[str] | None = None) -> int:
     p_scan.add_argument("--no-reports", action="store_true", help="Skip report visual layout scanning")
     p_scan.add_argument("--no-dataflows", action="store_true", help="Skip Dataflow Gen1/Gen2 definition scanning")
     p_scan.add_argument("--no-fabric-notebooks", action="store_true", help="Skip Fabric PySpark/SQL Notebook and Lakehouse table lineage extraction")
+    p_scan.add_argument("--no-refresh-telemetry", action="store_true", help="Skip refresh history ($top=20) and schedule scanning")
+    p_scan.add_argument("--model-size", action="store_true", help="Opt-in: query Power BI Service model sizes via read-only INFO.STORAGETABLE* queries (runs queries against capacity)")
+    p_scan.add_argument("--deep-scan", action="store_true", help="Also fetch dataset parameters, gateway bindings, and report datasources")
     p_scan.add_argument("--pro-export-fallback", action="store_true", help="Opt-in read-only .pbix export fallback when Fabric getDefinition is blocked on Pro workspaces")
     p_scan.add_argument("--follow-outside", action="store_true", help="Follow shared models and upstream dataflows outside filtered workspaces")
     p_scan.add_argument("--include-access", action="store_true", help="Fetch workspace and dataset user permissions")
@@ -141,7 +145,20 @@ def _run_cli(argv: list[str] | None = None) -> int:
     p_diff.add_argument("--target-workspace", default="", help="Optional workspace name filter for target_model")
     p_diff.add_argument("--format", default="markdown", choices=["markdown", "json"], help="Output format: 'markdown' (default) or 'json'")
     p_diff.add_argument("--no-report-impact", action="store_true", help="Skip checking base model reports for impacted bindings")
+    p_diff.add_argument("--fail-on-breaking", action="store_true", help="Exit with code 3 when breaking changes meet or exceed --fail-level (for CI/CD gates)")
+    p_diff.add_argument("--fail-level", default="high", choices=["high", "medium", "low"], help="Minimum breaking severity that triggers exit code 3 (default: high)")
     p_diff.add_argument("-o", "--output", default="", help="Optional output file path (prints to stdout if omitted)")
+
+    # attach-vpax
+    p_vpax = sub.add_parser(
+        "attach-vpax",
+        help="Attach a VertiPaq Analyzer (.vpax) snapshot to a semantic model in the catalog",
+    )
+    p_vpax.add_argument("path", help="Path to local .vpax file (obfuscated .ovpax files are not supported)")
+    p_vpax.add_argument("--model", default="", help="Optional target semantic model name or dataset GUID")
+    p_vpax.add_argument("--workspace", default="", help="Optional workspace name filter")
+    p_vpax.add_argument("--catalog", default=str(_default_catalog_dir()), help="Local catalog directory")
+    p_vpax.add_argument("--no-portal", action="store_true", help="Skip regenerating the offline HTML portal after attaching")
 
     # import-local
     p_imp = sub.add_parser(
@@ -219,6 +236,15 @@ def _run_cli(argv: list[str] | None = None) -> int:
                 workspace_filter=ns.workspace,
                 refresh=ns.refresh,
                 limit=ns.limit,
+            )
+        if not ns.no_refresh_telemetry and hasattr(scanner, "scan_refresh_telemetry"):
+            scanner.scan_refresh_telemetry(
+                workspace_filter=ns.workspace,
+                deep_scan=bool(ns.deep_scan),
+            )
+        if ns.model_size and hasattr(scanner, "scan_service_model_sizes"):
+            scanner.scan_service_model_sizes(
+                workspace_filter=ns.workspace,
             )
         idx = generate_portal(store, anonymous=ns.anonymous)
         print(f"Portal generated: {idx}")
@@ -325,6 +351,46 @@ def _run_cli(argv: list[str] | None = None) -> int:
             print(f"Semantic model diff written: {out_f}")
         else:
             sys.stdout.write(rendered)
+
+        if ns.fail_on_breaking:
+            level_rank = {"low": 1, "medium": 2, "high": 3}
+            min_rank = level_rank.get(ns.fail_level, 3)
+            tripped = [
+                bc
+                for bc in (diff_payload.get("breaking_changes") or [])
+                if level_rank.get(str(bc.get("severity") or "").lower(), 0) >= min_rank
+            ]
+            if tripped:
+                print(
+                    f"CI gate failed: {len(tripped)} breaking change(s) at severity >= '{ns.fail_level}'.",
+                    file=sys.stderr,
+                )
+                return 3
+        return 0
+
+    if cmd == "attach-vpax":
+        store = CatalogStore(ns.catalog)
+        res = WorkspaceScanner.register_local_vpax(
+            store,
+            ns.path,
+            model_query=ns.model,
+            workspace_filter=ns.workspace,
+        )
+        if res.get("status") != "matched":
+            print(mask_secrets(str(res.get("error") or "Could not attach .vpax file.")), file=sys.stderr)
+            for cand in (res.get("candidates") or [])[:10]:
+                print(
+                    f"  - {cand['name']} (workspace: {cand['workspace']}, overlap: {cand['overlap_pct']}%, id: {cand['dataset_id']})",
+                    file=sys.stderr,
+                )
+            return 1
+        print(
+            f"Attached '{res['summary']['file_name']}' ({res['summary']['total_size_mb']} MB VertiPaq RAM, "
+            f"{res['overlap_pct']}% column overlap) to '{res['model_name']}' ({res['workspace']})."
+        )
+        if not ns.no_portal:
+            idx = generate_portal(store)
+            print(f"Portal updated: {idx}")
         return 0
 
     if cmd == "import-local":

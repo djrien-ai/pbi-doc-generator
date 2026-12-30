@@ -572,7 +572,7 @@ def test_v11_report_xray_star_schema_dataflow_and_dax() -> None:
         assert "principals-details" in otif_html
 
         legacy_html = (tmp / "portal" / "models" / "supply-chain-procurement-analytics-regional-vendor-spend-tracker.html").read_text(encoding="utf-8")
-        assert "broken visual field reference" in legacy_html
+        assert "broken visual" in legacy_html
 
         for html_file in (tmp / "portal").rglob("*.html"):
             content = html_file.read_text(encoding="utf-8")
@@ -1757,12 +1757,14 @@ def test_v11_column_usage_and_broken_reference_recovery() -> None:
         assert col_map["Dim Customer[UnusedCustomerFax]"]["is_referenced"] is False
         assert col_map["StagingFeed[UnusedStagingCol]"]["is_referenced"] is False
 
-        # Verify Rien's Post-Deletion Broken-Reference Recovery Scenario!
+        # Verify Post-Deletion Broken-Reference Recovery & Central Classification!
         rep_out = full_analysis["reports"][0]
         broken_refs_strs = [b["ref"] for b in rep_out["broken_refs"]]
+        leftover_refs_strs = [b["ref"] for b in rep_out["leftover_refs"]]
         assert "Fact Sales[DeletedPromoCode]" in broken_refs_strs, f"Missing visual broken ref in {broken_refs_strs}"
         assert "Dim Calendar[Year]" in broken_refs_strs, f"Deleted physical 'Year' column must NOT be hidden by auto-date skip: {broken_refs_strs}"
-        assert "Fact Sales[DeletedFilterFlag]" in broken_refs_strs, f"Missing page filter broken ref in {broken_refs_strs}"
+        assert "Fact Sales[DeletedFilterFlag]" in leftover_refs_strs, f"Unconfigured page filter on missing col must be Advice leftover: {leftover_refs_strs}"
+        assert "Fact Sales[DeletedFilterFlag]" not in broken_refs_strs, "Unconfigured page filter must NOT inflate broken visual refs!"
         assert "[Adjusted Margin] -> Fact Sales[DeletedMarginAdj]" in broken_refs_strs, f"Missing thin-report local DAX broken ref in {broken_refs_strs}"
 
         # Verify Portal HTML generation, Unused filter pills, progressive-disclosure scope note, Report X-Ray broken badge, and MCP tool output
@@ -1809,7 +1811,8 @@ def test_start_studio_cmd_batch_launcher() -> None:
 
     # Verify `python -m pbi_catalog --version` works when Scripts folder is not on PATH
     res_mod = subprocess.run([sys.executable, "-m", "pbi_catalog", "--version"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
-    assert res_mod.returncode == 0 and "1.2.2" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
+    from pbi_catalog import __version__ as _pkg_v
+    assert res_mod.returncode == 0 and _pkg_v in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
 
     cmd_file = ROOT / "Start_Studio.cmd"
     assert cmd_file.is_file(), "Missing Start_Studio.cmd in repository root"
@@ -1907,7 +1910,8 @@ def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
             assert r_init is not None and "result" in r_init
             res = r_init["result"]
             assert res["protocolVersion"] == exp_ver, f"Got {res['protocolVersion']} for {req_ver}"
-            assert res["serverInfo"]["version"] == "1.2.2"
+            from pbi_catalog import __version__ as _pkg_v
+            assert res["serverInfo"]["version"] == _pkg_v
             assert "prompts" in res["capabilities"] and "tools" in res["capabilities"]
             instr = res.get("instructions") or ""
             assert "pbi_get_catalog_summary" in instr and "PBI_CATALOG_DIR" in instr
@@ -2881,7 +2885,7 @@ def test_v12_ui_contracts_and_zero_regression() -> None:
         assert 'studio-only-link" style="display:none"' in clean_idx_html or 'studio-only-link" href="/#mcp" style="display:none' in clean_idx_html
         clean_model_html = next((tmp / "clean_pbi" / "portal" / "models").glob("*.html")).read_text(encoding="utf-8")
         assert "data-export-csx" not in clean_model_html
-        assert 'id="csxCleanupData"' not in clean_model_html
+        assert 'id="cleanupDialogData"' not in clean_model_html
 
         # 3. Enriched Demo / Fabric portal contracts
         demo_dir = tmp / "demo_v12"
@@ -2891,15 +2895,19 @@ def test_v12_ui_contracts_and_zero_regression() -> None:
         demo_css = (demo_dir / "portal" / "assets" / "portal.css").read_text(encoding="utf-8")
         demo_lin_js = (demo_dir / "portal" / "assets" / "lineage_widget.js").read_text(encoding="utf-8")
 
-        assert "data-export-csx=" in demo_otif_html and 'id="csxCleanupData"' in demo_otif_html
+        assert "data-export-csx" not in demo_otif_html
+        assert 'data-open-cleanup-dialog="columns"' in demo_otif_html
+        assert 'data-open-cleanup-dialog="measures"' in demo_otif_html
+        assert 'data-open-cleanup-dialog="both"' in demo_otif_html
+        assert 'id="cleanupDialogData"' in demo_otif_html
         assert ".csx-export-btn" in demo_css[demo_css.index("@media print") :]
         assert 'id="customVisualsInventory"' in demo_idx_html
         cv_sec = re.search(r'<details[^>]+id="customVisualsInventory"[\s\S]*?</details>', demo_idx_html)
         assert cv_sec is not None and "data-health-sev" not in cv_sec.group(0), "Custom Visuals rows must NOT carry data-health-sev!"
         assert "activeColCount >= 6" in demo_lin_js and 'is-vertical' in demo_lin_js
         assert 'pbidoc-v12-lin-orient' in demo_lin_js and 'rawSavedOrient || "vertical"' in demo_lin_js
-        # Visual polish contracts: Tab 1 workspace dropdown (no loose workspace pills), Tab 2 compact badges & flex inspector, Tab 3 sequential renumbering, Tab 4 compact chips
-        assert 'id="catalogWsSelect"' in demo_idx_html and "data-ws-chip=" not in demo_idx_html
+        # Visual polish contracts: Workspace scope dropdown (no loose workspace pills), Tab 2 compact badges & flex inspector, Tab 3 sequential renumbering, Tab 4 compact chips
+        assert 'id="scopeWsSelect"' in demo_idx_html and "data-ws-chip=" not in demo_idx_html
         assert 'class="inspector-cell-actions"' in demo_idx_html
         assert ">Same Workspace<" in demo_idx_html and ">Cross-Workspace<" in demo_idx_html
         assert "function cleanLayerBase" in demo_lin_js
@@ -3198,14 +3206,26 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
         cnt_fld = next(f for f in vis_fields if f["property"] == "Customer Count")
         assert cnt_fld["anchor_href"] == "#m-d-customer-customer-count", f"Bad measure anchor: {cnt_fld['anchor_href']}"
 
-        # 3. Real broken binding on bracketed table is still caught with the full table name
+        # 3. Real broken bindings on bracketed table are caught cleanly (data-role -> broken visual, active filter -> warning)
         broken_layout = copy.deepcopy(layout)
-        broken_layout["pages"][0]["visuals"][0]["filter_fields"].append(
+        broken_layout["pages"][0]["visuals"][0]["fields"].append(
             {
                 "entity": "[D] Customer",
                 "property": "Deleted Col",
                 "kind": "column",
+                "role": "Values",
+                "binding_kind": "data",
                 "ref": "[D] Customer[Deleted Col]",
+            }
+        )
+        broken_layout["pages"][0]["visuals"][0]["filter_fields"].append(
+            {
+                "entity": "[D] Customer",
+                "property": "Deleted Filter Col",
+                "kind": "column",
+                "has_condition": True,
+                "condition": "[D] Customer[Deleted Filter Col] = 'X'",
+                "ref": "[D] Customer[Deleted Filter Col]",
             }
         )
         broken_analysis = analyze_model(
@@ -3213,8 +3233,11 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
             tmdl_bundle,
             reports=[{"id": "rep-broken", "name": "BrokenReport", "workspace": "Local", "layout": broken_layout}],
         )
+        assert broken_analysis["stats"]["broken_visuals"] == 1
         assert broken_analysis["stats"]["broken_report_refs"] == 1
         assert broken_analysis["reports"][0]["broken_refs"][0]["ref"] == "[D] Customer[Deleted Col]"
+        assert broken_analysis["stats"]["broken_active_filters"] == 1
+        assert broken_analysis["reports"][0]["broken_active_filters"][0]["ref"] == "[D] Customer[Deleted Filter Col]"
 
         # 4. Legacy raw-strings-only layout (no filter_fields) also avoids false positives
         legacy_layout = {
@@ -3247,17 +3270,18 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
         diff_same = diff_semantic_models(analysis, analysis)
         assert diff_same["impacted_base_reports"] == []
 
-        # 6. Verify Health Checks render at the bottom as Section 7 (#sec-health), not inside Section 1 (#sec-overview)
+        # 6. Verify Reports precede Security, and Health renders after Security (#sec-health)
         from pbi_catalog.portal import render_model_html
 
         model_html = render_model_html(broken_analysis, slug="bracketmodel", anonymous=False)
         pos_overview = model_html.index('id="sec-overview"')
+        pos_reports = model_html.index('id="sec-reports"')
         pos_security = model_html.index('id="sec-security"')
         pos_health = model_html.index('id="sec-health"')
         pos_findings = model_html.index('class="finding-list"')
-        assert pos_overview < pos_security < pos_health < pos_findings
+        assert pos_overview < pos_reports < pos_security < pos_health < pos_findings
         assert 'href="#sec-health"' in model_html
-        assert "7. Health Checks" in model_html
+        assert "Health &amp; Governance" in model_html
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -3560,7 +3584,3045 @@ def test_seo_geo_and_mcp_registry_contracts() -> None:
         sm_root = ET.fromstring((docs_out / "sitemap.xml").read_text(encoding="utf-8"))
         locs = [el.text for el in sm_root.iter() if el.tag.endswith("loc")]
         assert "https://djrien-ai.github.io/pbi-doc-generator/" in locs
-        assert len(locs) == 1 + len(model_files)
+        expected_locs = 1 + len(model_files) + (1 if (docs_out / "guide.html").is_file() else 0)
+        assert len(locs) == expected_locs, f"Unexpected sitemap locs count: {locs}"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v123_correctness_and_hardening() -> None:
+    """v1.2.3 regression suite covering Sections 2.1 to 2.8:
+    2.1 DAX User-Defined Functions (`definition/functions.tmdl`) usage, MCP search, and diff.
+    2.2 Dataflow M code (`code` + `m_code`) in X-Ray, MCP search, and `pbi_trace_source_impact` via `endpoints`.
+    2.3 Inventory rescan field preservation across consecutive scans.
+    2.4 Schema version compatibility (`1.1` written; `1.0` legacy; `1.1`/`1.3`/`2.0` not legacy).
+    2.5 Issue #31 Part 1: nested Power BI/Fabric models, `definition.pbir` `byPath`/`byConnection`, traversal guard, zero-table error.
+    2.6 Fabric `get_fabric_workspace_items()` pagination via `continuationToken` and non-200 logging.
+    2.7 HTTP client hardening: bearer-token host allowlist, strict end-of-path `/getdefinition`, HTTP-date `Retry-After`.
+    2.8 Small UX fixes: composed quick filter + usage pill, non-locked Studio tabs during scan, filtered CSV export, tab hash, dynamic version.
+    """
+    import base64
+    import time
+    from email.utils import format_datetime
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import patch
+    from pbi_catalog import __version__ as pkg_ver
+    from pbi_catalog.api import HttpResponse
+    from pbi_catalog.dataflows import parse_dataflow_definition
+    from pbi_catalog.mcp_tools import collect_unused_fields, diff_semantic_models, generate_cleanup_csx, render_diff_markdown
+    from pbi_catalog.portal import generate_portal
+    from pbi_catalog.portal_widgets import build_dataflow_xray_entry
+    from pbi_catalog.web_ui import STUDIO_HTML
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v123_"))
+    try:
+        # --- 2.1 DAX User-Defined Functions (definition/functions.tmdl) ---
+        tmdl_udf_base = {
+            "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+            "definition/tables/Sales.tmdl": (
+                "table Sales\n"
+                "\tmeasure 'Active Rev' = SUM(Sales[Amount])\n"
+                "\tcolumn Amount\n\t\tdataType: decimal\n\t\tsourceColumn: Amount\n"
+                "\tcolumn TaxRate\n\t\tdataType: double\n\t\tsourceColumn: TaxRate\n"
+                "\tcolumn TrulyUnused\n\t\tdataType: string\n\t\tsourceColumn: TrulyUnused\n"
+                "\tpartition Sales = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet Source = Sql.Database(\"srv\", \"db\") in Source\n"
+            ),
+            "definition/functions.tmdl": (
+                "/// Computes total including tax rate from Sales[TaxRate]\n"
+                "function Finance.CalcTax = (amt : NUMERIC) => amt * MAX(Sales[TaxRate])\n"
+            ),
+        }
+        rep_layout = {
+            "version": 3,
+            "format": "PBIR",
+            "pages": [
+                {
+                    "name": "P1",
+                    "visuals": [
+                        {
+                            "id": "v1",
+                            "type": "card",
+                            "fields": [{"entity": "Sales", "property": "Active Rev", "kind": "measure"}],
+                            "filters": [],
+                        }
+                    ],
+                    "filters": [],
+                    "filter_fields": [],
+                }
+            ],
+            "report_filters": [],
+            "report_filter_fields": [],
+            "report_measures": [],
+            "bookmarks": [],
+        }
+        a_udf = analyze_model(
+            {"id": "ds-udf", "name": "UdfModel", "workspace": "PROD"},
+            tmdl_udf_base,
+            reports=[{"id": "r1", "name": "R1", "layout_status": "ok", "layout": rep_layout}],
+        )
+        assert len(a_udf["parsed"].get("functions") or []) == 1, "Expected 1 parsed DAX UDF from functions.tmdl"
+        assert a_udf["parsed"]["functions"][0]["name"] == "Finance.CalcTax"
+        unused_udf = collect_unused_fields(a_udf)
+        unused_col_names = {c.get("name") or c.get("column") for c in unused_udf["unused_columns"]}
+        assert "TaxRate" not in unused_col_names, "Column referenced only by DAX UDF must NOT be marked unused!"
+        assert "TrulyUnused" in unused_col_names
+        csx_del = generate_cleanup_csx(a_udf, action="delete", field_type="columns")
+        assert "TaxRate" not in csx_del["script_csx"], "Column referenced by DAX UDF must NEVER appear in delete .csx!"
+        assert "TrulyUnused" in csx_del["script_csx"]
+
+        # UDF in diff
+        tmdl_udf_target = dict(tmdl_udf_base)
+        tmdl_udf_target["definition/functions.tmdl"] = (
+            "function Finance.CalcTax = (amt : NUMERIC) => amt * (1 + MAX(Sales[TaxRate]))\n"
+        )
+        a_udf_tgt = analyze_model({"id": "ds-udf-dev", "name": "UdfModel", "workspace": "DEV"}, tmdl_udf_target)
+        d_udf = diff_semantic_models(a_udf, a_udf_tgt)
+        assert len((d_udf.get("functions") or {}).get("modified") or []) == 1, "Modified DAX UDF must appear in diff!"
+        assert "DAX Functions" in render_diff_markdown(d_udf)
+
+        # UDF in MCP pbi_search_dax_and_m + 2.2 Dataflow M code in X-Ray / MCP search / trace_source_impact
+        s_udf = CatalogStore(tmp / "cat_udf_df")
+        st_u = s_udf.load()
+        st_u["workspaces"]["ws-1"] = {"id": "ws-1", "name": "PROD", "type": "Workspace"}
+        s_udf.write_tmdl_bundle("UdfModel", "ds-udf", tmdl_udf_base)
+        st_u["models"]["ds-udf"] = {
+            "id": "ds-udf",
+            "name": "UdfModel",
+            "workspace_id": "ws-1",
+            "workspace": "PROD",
+            "definition_status": "ok",
+        }
+        df_def = {
+            "name": "DF_SecretSrv",
+            "pbi:mashup": {
+                "document": (
+                    'section Section1;\n'
+                    'shared Orders = let Source = Sql.Database("df-only-host.corp.local", "SalesDW") in Source;\n'
+                ),
+                "queriesMetadata": {"Orders": {"queryId": "q1", "loadEnabled": True}},
+            },
+            "entities": [{"name": "Orders", "attributes": [{"name": "OrderId", "dataType": "int64"}]}],
+        }
+        df_meta = {"id": "df-1", "name": "DF_SecretSrv", "workspace_id": "ws-1", "workspace": "PROD", "generation": "Gen1"}
+        parsed_df = parse_dataflow_definition(df_meta, df_def)
+        assert parsed_df["queries"][0].get("m_code") and "df-only-host.corp.local" in parsed_df["queries"][0]["m_code"]
+        assert parsed_df["queries"][0].get("code") == parsed_df["queries"][0].get("m_code")
+        xray_df = build_dataflow_xray_entry(parsed_df, lambda s: s)
+        assert any("df-only-host.corp.local" in (q.get("pq_block_html") or "") for q in xray_df.get("entities") or []), "Dataflow X-Ray dropped M code!"
+
+        s_udf.write_dataflow_definition("df-1", df_def)
+        st_u["dataflows"]["df-1"] = {**df_meta, "definition_status": "ok"}
+        s_udf.save(st_u)
+        eng = CatalogMcpEngine(s_udf)
+        search_udf = eng.call_tool("pbi_search_dax_and_m", {"query": "CalcTax"})
+        assert any(h.get("kind") == "DAX Function" and h.get("name") == "Finance.CalcTax" for h in search_udf["matches"])
+        search_df = eng.call_tool("pbi_search_dax_and_m", {"query": "df-only-host.corp.local"})
+        assert search_df["total_matches"] >= 1, "MCP search missed server name occurring only in Dataflow query!"
+        impact_df = eng.call_tool("pbi_trace_source_impact", {"source": "df-only-host.corp.local"})
+        assert any(d.get("id") == "df-1" for d in impact_df.get("impacted_dataflows") or []), "pbi_trace_source_impact missed Dataflow endpoint!"
+
+        # --- 2.3 Inventory rescans preserve extra fields on models, reports, dataflows, workspaces ---
+        s_inv = CatalogStore(tmp / "cat_inv")
+        ro_inv = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"))
+        sc_inv = WorkspaceScanner(ro_inv, s_inv)
+        with (
+            patch.object(
+                ro_inv,
+                "pbi_get_list",
+                side_effect=lambda p: (
+                    [{"id": "ws-a", "name": "WS A", "isOnDedicatedCapacity": True}]
+                    if p.startswith("groups?")
+                    else [{"id": "ds-a", "name": "Model A", "isRefreshable": True}]
+                    if p.endswith("/datasets")
+                    else [{"id": "rep-a", "name": "Rep A", "datasetId": "ds-a"}]
+                    if p.endswith("/reports")
+                    else [{"objectId": "df-a", "name": "DF A", "modifiedDateTime": "2026-12-01T00:00:00Z"}]
+                    if p.endswith("/dataflows")
+                    else []
+                ),
+            ),
+            patch.object(ro_inv, "get_dataset_dataflow_links", return_value=[]),
+            patch.object(ro_inv, "get_fabric_workspace_items", return_value=[]),
+        ):
+            sc_inv.scan_inventory(workspace_ids=["ws-a"])
+            st_i = s_inv.load()
+            st_i["models"]["ds-a"]["definition_source"] = "pro_pbix_export"
+            st_i["models"]["ds-a"]["custom_v13_key"] = {"vpax_mb": 42}
+            st_i["reports"]["rep-a"]["custom_rep_key"] = "keep-me"
+            st_i["dataflows"]["df-a"]["custom_df_key"] = "keep-df"
+            st_i["workspaces"]["ws-a"]["custom_ws_key"] = "keep-ws"
+            s_inv.save(st_i)
+            # Two consecutive incremental rescans
+            sc_inv.scan_inventory(workspace_ids=["ws-a"])
+            sc_inv.scan_inventory(workspace_ids=["ws-a"])
+            st_after = s_inv.load()
+            assert st_after["models"]["ds-a"].get("definition_source") == "pro_pbix_export"
+            assert st_after["models"]["ds-a"].get("custom_v13_key") == {"vpax_mb": 42}
+            assert st_after["reports"]["rep-a"].get("custom_rep_key") == "keep-me"
+            assert st_after["dataflows"]["df-a"].get("custom_df_key") == "keep-df"
+            assert st_after["workspaces"]["ws-a"].get("custom_ws_key") == "keep-ws"
+
+        # --- 2.4 Schema version compatibility: keep writing 1.1; 1.0 legacy; 1.1, 1.3, 2.0 NOT legacy ---
+        s_ver = CatalogStore(tmp / "cat_ver")
+        st_v = s_ver.load()
+        assert st_v["schema_version"] == "1.1"
+        st_v["models"]["m1"] = {"id": "m1", "name": "M1"}
+        for ver_str, exp_legacy in [("1.0", True), ("1.1", False), ("1.3", False), ("2.0", False)]:
+            st_v["schema_version"] = ver_str
+            s_ver.save(st_v)
+            assert s_ver.legacy_schema_info()["is_legacy"] is exp_legacy, f"schema_version={ver_str} expected is_legacy={exp_legacy}"
+
+        # --- 2.5 Issue #31 Part 1: nested Power BI models & reports, byPath, byConnection (schema 1 & 2), traversal guard, zero-table error ---
+        ws_nested = tmp / "NestedPBIWorkspace"
+        for sub, mname, lid in [("Models/Sales.SemanticModel", "Sales", "11111111-1111-1111-1111-111111111111"), ("Models/Finance.SemanticModel", "Finance", "22222222-2222-2222-2222-222222222222")]:
+            tdir = ws_nested / sub / "definition" / "tables"
+            tdir.mkdir(parents=True)
+            (ws_nested / sub / ".platform").write_text(
+                json.dumps({"metadata": {"type": "SemanticModel", "displayName": mname, "logicalId": lid}}),
+                encoding="utf-8",
+            )
+            (ws_nested / sub / "definition" / "model.tmdl").write_text("model Model\n\tculture: en-US\n", encoding="utf-8")
+            (tdir / f"{mname}Fact.tmdl").write_text(
+                f"table {mname}Fact\n\tcolumn Val\n\t\tdataType: int64\n\t\tsourceColumn: Val\n",
+                encoding="utf-8",
+            )
+        # Report 1: byPath relative to Reports/SalesExec.Report -> ../../Models/Sales.SemanticModel
+        r1_dir = ws_nested / "Reports" / "SalesExec.Report"
+        (r1_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r1_dir / "definition.pbir").write_text(
+            json.dumps({"version": "4.0", "datasetReference": {"byPath": {"path": "../../Models/Sales.SemanticModel"}}}),
+            encoding="utf-8",
+        )
+        (r1_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Overview"}), encoding="utf-8")
+        # Report 2: byConnection Schema 1 (pbiModelDatabaseName = Finance logicalId)
+        r2_dir = ws_nested / "Reports" / "FinBoard.Report"
+        (r2_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r2_dir / "definition.pbir").write_text(
+            json.dumps({"version": "1.0", "datasetReference": {"byConnection": {"pbiModelDatabaseName": "22222222-2222-2222-2222-222222222222"}}}),
+            encoding="utf-8",
+        )
+        (r2_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Fin"}), encoding="utf-8")
+        # Report 2b: byConnection Schema 2 (semanticmodelid= inside connectionString)
+        r2b_dir = ws_nested / "Reports" / "SalesConn.Report"
+        (r2b_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r2b_dir / "definition.pbir").write_text(
+            json.dumps({"version": "4.0", "datasetReference": {"byConnection": {"connectionString": "Data Source=powerbi://api.powerbi.com/v1.0/myorg/WS;Initial Catalog=Sales;semanticmodelid=11111111-1111-1111-1111-111111111111"}}}),
+            encoding="utf-8",
+        )
+        (r2b_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Conn"}), encoding="utf-8")
+        # Report 3: path traversal attempt outside import root -> must NOT bind, stays unbound
+        r3_dir = ws_nested / "Reports" / "Escape.Report"
+        (r3_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r3_dir / "definition.pbir").write_text(
+            json.dumps({"version": "4.0", "datasetReference": {"byPath": {"path": "../../../../outside.SemanticModel"}}}),
+            encoding="utf-8",
+        )
+        (r3_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Esc"}), encoding="utf-8")
+
+        s_n = CatalogStore(tmp / "cat_nested")
+        WorkspaceScanner.register_local_any(s_n, str(ws_nested))
+        st_n = s_n.load()
+        assert len(st_n["models"]) == 2, f"Expected 2 nested models, got {len(st_n['models'])}: {list(st_n['models'].values())}"
+        by_mname = {m["name"]: m for m in st_n["models"].values()}
+        assert by_mname["Sales"].get("logical_id") == "11111111-1111-1111-1111-111111111111"
+        assert by_mname["Sales"]["id"].endswith("-local"), "Local model IDs must stay stable (-local)"
+        by_rname = {r["name"]: r for r in st_n["reports"].values()}
+        assert by_rname["SalesExec"]["dataset_id"] == by_mname["Sales"]["id"]
+        assert by_rname["SalesConn"]["dataset_id"] == by_mname["Sales"]["id"]
+        assert by_rname["FinBoard"]["dataset_id"] == by_mname["Finance"]["id"]
+        assert by_rname["Escape"]["dataset_id"] == "", "Traversal report must remain unbound!"
+
+        # Zero-table import must raise an error, not succeed silently
+        empty_sm = tmp / "Empty.SemanticModel" / "definition"
+        empty_sm.mkdir(parents=True)
+        (empty_sm / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+        zero_raised = False
+        try:
+            WorkspaceScanner.register_local_tmdl(CatalogStore(tmp / "cat_empty"), str(empty_sm.parent))
+        except ValueError:
+            zero_raised = True
+        assert zero_raised, "Importing a semantic model with 0 tables must raise ValueError!"
+
+        # --- 2.6 Fabric get_fabric_workspace_items() pagination + non-200 logging ---
+        logs_cap: list[str] = []
+        ro_pg = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"), log_fn=logs_cap.append)
+        page_calls: list[str] = []
+
+        def _fake_req(method: str, url: str, max_retries: int = 6) -> HttpResponse:
+            page_calls.append(url)
+            if "continuationToken=tok2" in url:
+                return HttpResponse(200, {}, json.dumps({"value": [{"id": "i2", "type": "Notebook", "displayName": "NB2"}]}))
+            return HttpResponse(
+                200,
+                {},
+                json.dumps({"value": [{"id": "i1", "type": "Lakehouse", "displayName": "LH1"}], "continuationToken": "tok2"}),
+            )
+
+        with patch.object(ro_pg, "request", side_effect=_fake_req):
+            items = ro_pg.get_fabric_workspace_items("ws-1")
+        assert [x["id"] for x in items] == ["i1", "i2"], f"Expected paginated items [i1, i2], got {items}"
+        with patch.object(ro_pg, "request", return_value=HttpResponse(403, {}, '{"message":"Forbidden"}')):
+            assert ro_pg.get_fabric_workspace_items("ws-1") == []
+        assert any("403" in m for m in logs_cap), "Non-200 from get_fabric_workspace_items must be logged!"
+
+        # --- 2.7 HTTP client hardening: host allowlist, strict end-of-path /getdefinition, HTTP-date Retry-After ---
+        hdr_b = base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+        pay_b = base64.urlsafe_b64encode(json.dumps({"upn": "u@contoso.com", "exp": int(time.time()) + 3600}).encode()).decode().rstrip("=")
+        tp_h = TokenProvider(mode="token", manual_token=f"{hdr_b}.{pay_b}.sig")
+        tp_h.set_manual_token(f"{hdr_b}.{pay_b}.sig")
+        ro_h = PowerBiReadOnlyClient(tp_h)
+        # Host allowlist blocks non-Microsoft hosts and plaintext http://
+        for bad_host_url in [
+            "https://evil.example.com/v1/workspaces/w1/items",
+            "https://api.powerbi.com.evil.com/v1.0/myorg/groups",
+            "http://api.powerbi.com/v1.0/myorg/groups",
+        ]:
+            blocked_h = False
+            try:
+                ro_h._assert_readonly("GET", bad_host_url)
+            except PermissionError:
+                blocked_h = True
+            assert blocked_h, f"Expected host allowlist to block: {bad_host_url}"
+
+        # Strict end-of-path /getdefinition check
+        for bad_post_url in [
+            "https://api.fabric.microsoft.com/v1/workspaces/w1/semanticModels/d1/getDefinition/delete",
+            "https://api.fabric.microsoft.com/v1/workspaces/w1/items?next=/getDefinition",
+        ]:
+            blocked_p = False
+            try:
+                ro_h._assert_readonly("POST", bad_post_url)
+            except PermissionError:
+                blocked_p = True
+            assert blocked_p, f"Expected strict /getdefinition path guard to block: {bad_post_url}"
+        # Valid regional & standard hosts pass
+        ro_h._assert_readonly("POST", "https://api.fabric.microsoft.com/v1/workspaces/w1/semanticModels/d1/getDefinition?format=TMDL")
+        ro_h._assert_readonly("GET", "https://wabi-west-europe-redirect.analysis.windows.net/v1/operations/op1")
+
+        # HTTP-date Retry-After parsing does not crash and respects cap
+        future_dt = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=12), usegmt=True)
+        slept: list[float] = []
+        seq = [HttpResponse(429, {"retry-after": future_dt}, "throttled"), HttpResponse(200, {}, '{"ok":true}')]
+        with (
+            patch.object(ro_h, "_request_urllib", side_effect=seq),
+            patch("pbi_catalog.api.time.sleep", side_effect=lambda s: slept.append(s)),
+        ):
+            r_ok = ro_h.request("GET", "https://api.powerbi.com/v1.0/myorg/groups")
+        assert r_ok.status == 200 and len(slept) == 1 and 5 <= slept[0] <= 120
+
+        # --- 2.8 Small UX fixes ---
+        # Studio tabs must NOT be locked during scan, dynamic version present, v1.1 schema upgrade copy preserved
+        assert 'if (latestBusy) return;' not in STUDIO_HTML, "Mode tabs must remain switchable during active scans!"
+        assert 'b.disabled = !!st.busy' not in STUDIO_HTML, "Mode tabs must not be disabled during active scans!"
+        assert f"PBI Doc Generator v{pkg_ver}" in STUDIO_HTML
+        assert "Upgrade Notice: v1.0 -> v1.1" in STUDIO_HTML or "Start Clean for v1.1" in STUDIO_HTML
+
+        # Portal: composed quick filter + usage pill, filtered CSV export, tab hash sync, dynamic version
+        idx_p = generate_portal(s_udf)
+        idx_txt = idx_p.read_text(encoding="utf-8")
+        common_js = (idx_p.parent / "assets" / "portal_common.js").read_text(encoding="utf-8")
+        assert f"PBI Doc Generator v{pkg_ver}" in idx_txt
+        assert 'tr.style.display === "none"' in common_js or 'tr.style.display !== "none"' in common_js, "exportGovernanceCsv must export only visible/filtered rows!"
+        assert "location.hash" in common_js and "replaceState" in common_js, "Top tabs must sync with location.hash!"
+        assert "PbiApplyModelFilters" in common_js, "Model quick filter and usage pills must compose cleanly!"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v13_backend_contracts():
+    """Verify v1.3 backend: refresh telemetry (real client), capacity limits, 14-rule BPA, vpax/pbix/service, report_targets, MCP, CI diff, local Dataflow, rescan preservation."""
+    import json
+    import time as _time
+    import zipfile
+    from unittest.mock import patch
+
+    import re as _re
+    from pbi_catalog.analyzer import analyze_model
+    from pbi_catalog.api import CapacityLimitExceededError, HttpResponse, PowerBiReadOnlyClient
+    from pbi_catalog.bpa_rules import get_bpa_rule_catalog, run_bpa_rules
+    from pbi_catalog.cli import main as cli_main
+    from pbi_catalog.governance_extras import analyze_refresh_telemetry
+    from pbi_catalog.mcp_server import CatalogMcpEngine
+    from pbi_catalog.scanner import WorkspaceScanner
+    from pbi_catalog.store import CatalogStore
+    from pbi_catalog.vpax_parser import extract_pbix_storage_stats, parse_vpax_file
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_be_"))
+    try:
+        class _DummyTok:
+            def get_token(self) -> str:
+                return "dummy-token"
+
+        # -----------------------------------------------------------------
+        # 1. Refresh telemetry through REAL PowerBiReadOnlyClient (mocking request())
+        #    Tests HTTP 200 (9 runs -> no p95; 10 runs -> p95), HTTP 403, HTTP 500 preserve, 24h schedule cache
+        # -----------------------------------------------------------------
+        s_ref = CatalogStore(tmp / "cat_ref")
+        st_ref = s_ref.load()
+        st_ref["workspaces"]["w1"] = {"id": "w1", "name": "Finance WS", "capacity_sku": "P1"}
+        for ds_id, nm in (("d9", "Model Nine"), ("d10", "Model Ten"), ("d403", "Model Forbidden"), ("d500", "Model Err")):
+            st_ref["models"][ds_id] = {
+                "id": ds_id,
+                "name": nm,
+                "workspace_id": "w1",
+                "workspace": "Finance WS",
+                "is_refreshable": True,
+                "definition_status": "ok",
+                "refresh_history": [{"status": "Completed", "duration_sec": 42.0}] if ds_id == "d500" else [],
+                "refresh_schedule": {"enabled": True, "times": ["05:00"]} if ds_id == "d500" else {},
+            }
+        s_ref.save(st_ref)
+
+        def _make_runs(n: int) -> list[dict]:
+            out = []
+            for i in range(n):
+                sec = 10 + i * 5
+                out.append(
+                    {
+                        "requestId": f"req-{i}",
+                        "status": "Completed",
+                        "refreshType": "Scheduled",
+                        "startTime": f"2026-12-{10 + (i % 15):02d}T06:00:00Z",
+                        "endTime": f"2026-12-{10 + (i % 15):02d}T06:{sec // 60:02d}:{sec % 60:02d}Z",
+                    }
+                )
+            return out
+
+        sched_calls = {"d9": 0, "d10": 0, "d403": 0, "d500": 0}
+        real_client = PowerBiReadOnlyClient(_DummyTok(), log_fn=lambda _m: None)
+
+        def _fake_request(method: str, url: str, max_retries: int = 6, *, fail_fast_capacity: bool = False) -> HttpResponse:
+            if "/datasets/d9/refreshes" in url:
+                return HttpResponse(200, {}, json.dumps({"value": _make_runs(9)}))
+            if "/datasets/d10/refreshes" in url:
+                return HttpResponse(200, {}, json.dumps({"value": _make_runs(10)}))
+            if "/datasets/d403/refreshes" in url:
+                return HttpResponse(403, {}, '{"error":"Forbidden"}')
+            if "/datasets/d500/refreshes" in url:
+                return HttpResponse(500, {}, '{"error":"InternalServerError"}')
+            for did in ("d9", "d10", "d403", "d500"):
+                if f"/datasets/{did}/refreshSchedule" in url:
+                    sched_calls[did] += 1
+                    if did == "d403":
+                        return HttpResponse(403, {}, '{"error":"Forbidden"}')
+                    if did == "d500":
+                        return HttpResponse(500, {}, '{"error":"Boom"}')
+                    return HttpResponse(200, {}, json.dumps({"enabled": True, "times": ["06:00"], "days": ["Monday"], "localTimeZoneId": "UTC"}))
+            return HttpResponse(200, {}, json.dumps({"value": []}))
+
+        with patch.object(real_client, "request", side_effect=_fake_request):
+            sc_ref = WorkspaceScanner(real_client, s_ref, log_fn=lambda _m: None)
+            sc_ref.scan_refresh_telemetry(workspace_ids=["w1"])
+            # Second scan immediately -> 24h schedule cache MUST prevent re-fetching d9/d10/d403 schedules
+            sc_ref.scan_refresh_telemetry(workspace_ids=["w1"])
+
+        st_after = s_ref.load()
+        assert st_after["models"]["d9"]["refresh_access"] == "ok" and len(st_after["models"]["d9"]["refresh_history"]) == 9
+        assert st_after["models"]["d10"]["refresh_access"] == "ok" and len(st_after["models"]["d10"]["refresh_history"]) == 10
+        assert st_after["models"]["d403"]["refresh_access"] == "role_restricted"
+        assert st_after["models"]["d500"]["refresh_history"][0]["duration_sec"] == 42.0, "HTTP 500 must preserve existing refresh_history"
+        assert st_after["models"]["d500"]["refresh_schedule"]["times"] == ["05:00"], "HTTP 500 must preserve existing refresh_schedule"
+        assert sched_calls["d9"] == 1 and sched_calls["d10"] == 1 and sched_calls["d403"] == 1, f"Expected 24h schedule cache hit, got {sched_calls}"
+        assert any(e.get("step") == "refresh_telemetry" for e in st_after["errors"]), "HTTP 500 must log an error"
+
+        rt9 = analyze_refresh_telemetry(st_after["models"]["d9"]["refresh_history"], st_after["models"]["d9"]["refresh_schedule"], "ok")
+        rt10 = analyze_refresh_telemetry(st_after["models"]["d10"]["refresh_history"], st_after["models"]["d10"]["refresh_schedule"], "ok")
+        rt403 = analyze_refresh_telemetry([], st_after["models"]["d403"]["refresh_schedule"], "role_restricted")
+        assert rt9["p95_duration_sec"] is None and rt9["median_duration_sec"] is not None
+        assert rt10["p95_duration_sec"] is not None and rt10["p95_duration_sec"] >= rt10["median_duration_sec"]
+        assert rt403["status_label"] == "Not available with your role"
+        print("  [v1.3] refresh telemetry (200/9-run/10-run/403/500-preserve/24h-cache): OK")
+
+        # -----------------------------------------------------------------
+        # 2. CapacityLimitExceeded in definition phase (retry -> succeed; persistent -> stop & keep pending)
+        #    and in refresh phase (fail-fast immediately, 0 retries)
+        # -----------------------------------------------------------------
+        cap_client = PowerBiReadOnlyClient(_DummyTok(), log_fn=lambda _m: None)
+        slept_def: list[float] = []
+        seq_transient = [
+            HttpResponse(429, {"retry-after": "6"}, '{"errorCode":"CapacityLimitExceeded"}'),
+            HttpResponse(200, {}, '{"ok":true}'),
+        ]
+        with (
+            patch.object(cap_client, "_request_urllib", side_effect=seq_transient),
+            patch("pbi_catalog.api.time.sleep", side_effect=lambda s: slept_def.append(s)),
+        ):
+            r_tr = cap_client.request("GET", "https://api.fabric.microsoft.com/v1/workspaces/w1/items")
+        assert r_tr.status == 200 and len(slept_def) == 1, f"Definition phase must retry transient CapacityLimitExceeded: {slept_def}"
+
+        # Refresh phase fails fast (0 sleeps, immediate CapacityLimitExceededError)
+        slept_ref_cap: list[float] = []
+        s_rcap = CatalogStore(tmp / "cat_rcap")
+        st_rc = s_rcap.load()
+        st_rc["workspaces"]["w1"] = {"id": "w1", "name": "WS"}
+        st_rc["models"]["m1"] = {"id": "m1", "name": "M1", "workspace_id": "w1", "workspace": "WS", "is_refreshable": True}
+        st_rc["models"]["m2"] = {"id": "m2", "name": "M2", "workspace_id": "w1", "workspace": "WS", "is_refreshable": True}
+        s_rcap.save(st_rc)
+        cap_client2 = PowerBiReadOnlyClient(_DummyTok(), log_fn=lambda _m: None)
+        calls_rcap = []
+
+        def _cap_429_urllib(method: str, url: str, tok: str) -> HttpResponse:
+            calls_rcap.append(url)
+            return HttpResponse(429, {"retry-after": "15"}, '{"errorCode":"CapacityLimitExceeded"}')
+
+        with (
+            patch.object(cap_client2, "_request_urllib", side_effect=_cap_429_urllib),
+            patch("pbi_catalog.api.time.sleep", side_effect=lambda s: slept_ref_cap.append(s)),
+        ):
+            sc_rc = WorkspaceScanner(cap_client2, s_rcap, log_fn=lambda _m: None)
+            sc_rc.scan_refresh_telemetry(workspace_ids=["w1"])
+        assert len(slept_ref_cap) == 0 and len(calls_rcap) == 1, f"Refresh phase must stop immediately on CapacityLimitExceeded: calls={len(calls_rcap)}, slept={slept_ref_cap}"
+
+        # Persistent CapacityLimitExceeded in scan_model_definitions stops phase & keeps items pending (NEVER error)
+        s_dcap = CatalogStore(tmp / "cat_dcap")
+        st_dc = s_dcap.load()
+        st_dc["workspaces"]["w1"] = {"id": "w1", "name": "WS"}
+        for mid in ("m1", "m2", "m3"):
+            st_dc["models"][mid] = {"id": mid, "name": mid.upper(), "workspace_id": "w1", "workspace": "WS", "definition_status": "pending"}
+        s_dcap.save(st_dc)
+        cap_client3 = PowerBiReadOnlyClient(_DummyTok(), log_fn=lambda _m: None)
+        sc_dc = WorkspaceScanner(cap_client3, s_dcap, log_fn=lambda _m: None)
+        sc_dc.definition_workers = 1
+        with patch.object(cap_client3, "get_model_tmdl_files", side_effect=CapacityLimitExceededError("cap limit")):
+            sc_dc.scan_model_definitions(workspace_ids=["w1"], include_access=False)
+        st_dc_after = s_dcap.load()
+        for mid in ("m1", "m2", "m3"):
+            assert st_dc_after["models"][mid]["definition_status"] == "pending", f"Unscanned model {mid} must remain pending, got {st_dc_after['models'][mid]['definition_status']}"
+        print("  [v1.3] CapacityLimitExceeded (definition retry + stop-pending, refresh fail-fast): OK")
+
+        # -----------------------------------------------------------------
+        # 3. BPA 14 rules: EVERY rule tested with hit AND non-hit + Not evaluated
+        # -----------------------------------------------------------------
+        all_14_ids = {r["rule_id"] for r in get_bpa_rule_catalog()}
+        assert len(all_14_ids) == 14
+
+        dirty_parsed = {
+            "tables": [
+                {
+                    "name": "Sales",
+                    "data_category": "",
+                    "columns": [
+                        {"name": "CustKey", "data_type": "int64", "hidden": False, "summarize_by": "sum", "is_available_in_mdx": True},
+                        {"name": "DateKey", "data_type": "int64", "hidden": True, "summarize_by": "none", "is_available_in_mdx": True},
+                        {"name": "Amount", "data_type": "double", "hidden": False, "summarize_by": "sum", "is_available_in_mdx": True},
+                    ],
+                    "measures": [
+                        {"name": "BadFilter", "expr": "CALCULATE(SUM(Sales[Amount]), FILTER(Sales, Sales[Amount] > 0))", "hidden": False, "format": ""},
+                        {"name": "TiSales", "expr": "TOTALYTD(SUM(Sales[Amount]), Dates[Date])", "hidden": False, "format": "#,0"},
+                        {"name": "DebugM", "expr": "EVALUATEANDLOG(SUM(Sales[Amount]))", "hidden": False, "format": "#,0"},
+                        {"name": "DupA", "expr": "SUMX(Sales, Sales[Amount] * 2)", "hidden": False, "format": "#,0"},
+                        {"name": "DupB", "expr": "SUMX(Sales,   Sales[Amount] * 2)", "hidden": False, "format": "#,0"},
+                        {"name": "ErrWrap", "expr": "IFERROR(Sales[Amount] / 10, 0)", "hidden": False, "format": "#,0"},
+                    ],
+                },
+                {
+                    "name": "Customer",
+                    "data_category": "",
+                    "columns": [
+                        {"name": "CustKey", "data_type": "string", "hidden": False, "summarize_by": "none"},
+                    ],
+                    "measures": [],
+                },
+                {
+                    "name": "Dates",
+                    "data_category": "",
+                    "columns": [
+                        {"name": "DateKey", "data_type": "int64", "hidden": False, "summarize_by": "none"},
+                        {"name": "Date", "data_type": "dateTime", "hidden": False, "summarize_by": "none"},
+                    ],
+                    "measures": [],
+                },
+            ],
+            "relationships": [
+                {"from_table": "Sales", "from_column": "CustKey", "to_table": "Customer", "to_column": "CustKey", "active": True, "security_filtering_behavior": "bothDirections"},
+                {"from_table": "Sales", "from_column": "DateKey", "to_table": "Dates", "to_column": "DateKey", "active": False, "security_filtering_behavior": "oneDirection"},
+            ],
+            "functions": [],
+        }
+        bpa_dirty = run_bpa_rules(dirty_parsed, is_partial_tmdl=False)
+        hit_ids = {r["rule_id"] for r in bpa_dirty["rules"]}
+        assert hit_ids == all_14_ids, f"Expected all 14 BPA rules to hit; missing: {sorted(all_14_ids - hit_ids)}"
+        assert bpa_dirty["verdict"] == "Needs attention"
+        assert all(r["severity"] == "warn" for r in bpa_dirty["rules"] if r["tier"] == "P1")
+        assert all(r["severity"] == "info" for r in bpa_dirty["rules"] if r["tier"] == "P2")
+
+        clean_parsed = {
+            "tables": [
+                {
+                    "name": "Sales",
+                    "data_category": "",
+                    "columns": [
+                        {"name": "CustKey", "data_type": "int64", "hidden": True, "summarize_by": "none", "is_available_in_mdx": False},
+                        {"name": "DateKey", "data_type": "int64", "hidden": True, "summarize_by": "none", "is_available_in_mdx": False},
+                        {"name": "Amount", "data_type": "decimal", "hidden": False, "summarize_by": "none", "is_available_in_mdx": True},
+                    ],
+                    "measures": [
+                        {"name": "Total Sales", "expr": "CALCULATE(SUM(Sales[Amount]), Sales[Amount] > 0)", "hidden": False, "format": "#,0"},
+                        {"name": "YTD Sales", "expr": "TOTALYTD([Total Sales], Dates[Date])", "hidden": False, "format": "#,0"},
+                        {"name": "Order Sales", "expr": "CALCULATE([Total Sales], USERELATIONSHIP(Sales[DateKey], Dates[DateKey]))", "hidden": False, "format": "#,0"},
+                        {"name": "Avg Sales", "expr": "DIVIDE([Total Sales], COUNTROWS(Sales))", "hidden": False, "format": "#,0.00"},
+                    ],
+                },
+                {
+                    "name": "Customer",
+                    "data_category": "",
+                    "columns": [{"name": "CustKey", "data_type": "int64", "hidden": False, "summarize_by": "none"}],
+                    "measures": [],
+                },
+                {
+                    "name": "Dates",
+                    "data_category": "Time",
+                    "columns": [
+                        {"name": "DateKey", "data_type": "int64", "hidden": False, "summarize_by": "none"},
+                        {"name": "Date", "data_type": "dateTime", "hidden": False, "summarize_by": "none"},
+                    ],
+                    "measures": [],
+                },
+            ],
+            "relationships": [
+                {"from_table": "Sales", "from_column": "CustKey", "to_table": "Customer", "to_column": "CustKey", "active": True, "security_filtering_behavior": "oneDirection"},
+                {"from_table": "Sales", "from_column": "DateKey", "to_table": "Dates", "to_column": "DateKey", "active": False, "security_filtering_behavior": "oneDirection"},
+            ],
+            "functions": [],
+        }
+        bpa_clean = run_bpa_rules(clean_parsed, is_partial_tmdl=False)
+        assert len(bpa_clean["rules"]) == 0 and bpa_clean["verdict"] == "Healthy", f"Clean model should have 0 BPA hits, got {bpa_clean['rules']}"
+
+        # Partial .pbix TMDL + "service" source lacking is_available_in_mdx -> Not evaluated (never false fail)
+        partial_parsed = {
+            "tables": [
+                {
+                    "name": "Sales",
+                    "data_category": "",
+                    "columns": [{"name": "CustKey", "data_type": "int64", "hidden": False, "summarize_by": "", "is_available_in_mdx": None}],
+                    "measures": [{"name": "YTD", "expr": "TOTALYTD(SUM(Sales[CustKey]), Sales[CustKey])", "hidden": False, "format": "#,0"}],
+                }
+            ],
+            "relationships": [],
+            "functions": [],
+        }
+        service_no_mdx = {"source": "service", "is_ram": True, "columns": {"Sales[CustKey]": {"table": "Sales", "column": "CustKey", "total_size_bytes": 1024}}}
+        bpa_partial = run_bpa_rules(partial_parsed, vpax_metrics=service_no_mdx, is_partial_tmdl=True)
+        not_eval_ids = {x["rule_id"] for x in bpa_partial["not_evaluated_rules"]}
+        assert {"BPA-MOD-003", "BPA-MOD-005", "BPA-MOD-006", "BPA-MOD-007"}.issubset(not_eval_ids), f"Missing not_evaluated rules: {not_eval_ids}"
+        assert "BPA-MOD-007" not in {r["rule_id"] for r in bpa_partial["rules"]}
+        print("  [v1.3] 14-rule BPA (all 14 hit + all 14 non-hit + partial/service not_evaluated): OK")
+
+        # -----------------------------------------------------------------
+        # 4. Sources "vpax", "pbix_storage", "service" + Direct Lake / DirectQuery no RAM savings
+        # -----------------------------------------------------------------
+        vpax_path = tmp / "SalesModel.vpax"
+        vpa_payload = {
+            "Tables": [{"TableName": "Sales", "RowsCount": 1000, "TableSize": 2_097_152, "ReferentialIntegrityViolationCount": 2}],
+            "Columns": [
+                {"TableName": "Sales", "ColumnName": "UsedCol", "ColumnCardinality": 50, "ColumnsSize": 1_048_576, "DataSize": 524_288, "DictionarySize": 524_288, "IsAvailableInMDX": True},
+                {"TableName": "Sales", "ColumnName": "UnusedCol", "ColumnCardinality": 500, "ColumnsSize": 1_048_576, "DataSize": 524_288, "DictionarySize": 524_288},
+            ],
+            "Relationships": [{"FromTableName": "Sales", "FromColumnName": "UsedCol", "ToTableName": "Dim", "ToColumnName": "UsedCol", "MissingKeys": 2}],
+            "Partitions": [{"TableName": "Sales", "PartitionMode": "Import"}],
+        }
+        with zipfile.ZipFile(vpax_path, "w") as zf:
+            zf.writestr("DaxVpaView.json", json.dumps(vpa_payload))
+        parsed_vpax = parse_vpax_file(vpax_path)
+        assert parsed_vpax["source"] == "vpax" and parsed_vpax["is_ram"] is True
+        assert parsed_vpax["columns"]["Sales[UnusedCol]"]["is_available_in_mdx"] is False
+
+        # .ovpax refused
+        ovpax_path = tmp / "Blocked.ovpax"
+        with zipfile.ZipFile(ovpax_path, "w") as zf:
+            zf.writestr("DaxVpaView.json", json.dumps(vpa_payload))
+        refused_ovpax = False
+        try:
+            parse_vpax_file(ovpax_path)
+        except ValueError:
+            refused_ovpax = True
+        assert refused_ovpax, ".ovpax must be refused"
+
+        # pbix_storage via extract_pbix_storage_stats
+        class _FakeStatsDf:
+            empty = False
+            def to_dict(self, orient="records"):
+                return [
+                    {"TableName": "Sales", "ColumnName": "UsedCol", "Dictionary": 500_000, "HashIndex": 100_000, "DataSize": 400_000, "Cardinality": 50},
+                    {"TableName": "Sales", "ColumnName": "UnusedCol", "Dictionary": 500_000, "HashIndex": 100_000, "DataSize": 400_000, "Cardinality": 500},
+                ]
+
+        class _FakePbix:
+            statistics = _FakeStatsDf()
+
+        pbix_stats = extract_pbix_storage_stats(_FakePbix(), file_name="SalesModel.pbix")
+        assert pbix_stats and pbix_stats["source"] == "pbix_storage" and pbix_stats["is_ram"] is False and pbix_stats["source_label"] == "Estimated from .pbix storage"
+
+        # Analyze across Import (vpax/service/pbix_storage), Direct Lake (service), DirectQuery (vpax)
+        def _bundle_for_mode(mode_str: str) -> str:
+            part = (
+                "partition Sales = entity\n\t\tmode: directLake\n\t\tentityName: sales\n"
+                if mode_str == "directLake"
+                else f"partition Sales = m\n\t\tmode: {mode_str}\n\t\tsource = let Source = 1 in Source\n"
+            )
+            return (
+                "// ===== definition/model.tmdl\nmodel Model\n\tculture: en-US\n\n"
+                "// ===== definition/tables/Sales.tmdl\n"
+                "table Sales\n"
+                "\tcolumn UsedCol\n\t\tdataType: int64\n\t\tsourceColumn: UsedCol\n"
+                "\tcolumn UnusedCol\n\t\tdataType: int64\n\t\tsourceColumn: UnusedCol\n"
+                "\tcolumn HiddenPgCol\n\t\tdataType: string\n\t\tsourceColumn: HiddenPgCol\n"
+                f"\t{part}"
+            )
+
+        sample_rep = {
+            "id": "rep-1",
+            "name": "Sales Report",
+            "workspace_id": "w1",
+            "workspace": "WS",
+            "layout": {
+                "pages": [
+                    {"name": "Overview", "hidden": False, "page_type": "Default", "visuals": [{"id": "v1", "title": "KPI", "type": "card", "fields": [{"entity": "Sales", "property": "UsedCol", "kind": "column"}]}]},
+                    {"name": "HiddenTab", "hidden": True, "page_type": "Default", "visuals": [{"id": "v2", "title": "Tbl", "type": "table", "fields": [{"entity": "Sales", "property": "HiddenPgCol", "kind": "column"}]}]},
+                ],
+                "report_measures": [],
+            },
+        }
+        m_base = {"id": "ds-1", "name": "SalesModel", "workspace_id": "w1", "workspace": "WS"}
+        a_imp_vpax = analyze_model(m_base, _bundle_for_mode("import"), reports=[sample_rep], vpax_metrics=parsed_vpax)
+        service_metrics = {
+            "source": "service",
+            "is_ram": True,
+            "model": {"total_size_bytes": 2_097_152, "total_size_mb": 2.0, "data_size_bytes": 1_048_576, "dictionary_size_bytes": 1_048_576},
+            "tables": {"Sales": {"table": "Sales", "total_size_bytes": 2_097_152, "total_size_mb": 2.0, "pct_of_model": 100.0}},
+            "columns": {
+                "Sales[UsedCol]": {"table": "Sales", "column": "UsedCol", "total_size_bytes": 1_048_576, "total_size_mb": 1.0},
+                "Sales[UnusedCol]": {"table": "Sales", "column": "UnusedCol", "total_size_bytes": 1_048_576, "total_size_mb": 1.0},
+            },
+        }
+        a_imp_svc = analyze_model(m_base, _bundle_for_mode("import"), reports=[sample_rep], vpax_metrics=service_metrics)
+        a_imp_pbix = analyze_model(m_base, _bundle_for_mode("import"), reports=[sample_rep], vpax_metrics=pbix_stats)
+        a_dl_svc = analyze_model(m_base, _bundle_for_mode("directLake"), reports=[sample_rep], vpax_metrics=service_metrics)
+        a_dq_vpax = analyze_model(m_base, _bundle_for_mode("directQuery"), reports=[sample_rep], vpax_metrics=parsed_vpax)
+
+        assert a_imp_vpax["vpax"]["ram_savings_applicable"] is True and a_imp_vpax["vpax"]["reclaimable_ram_mb"] == 1.0
+        assert a_imp_svc["vpax"]["source"] == "service" and a_imp_svc["vpax"]["ram_savings_applicable"] is True and a_imp_svc["vpax"]["reclaimable_ram_mb"] == 1.0
+        assert a_imp_pbix["vpax"]["source"] == "pbix_storage" and a_imp_pbix["vpax"]["ram_savings_applicable"] is False and a_imp_pbix["vpax"]["reclaimable_ram_mb"] is None
+        assert a_dl_svc["vpax"]["ram_savings_applicable"] is False and a_dl_svc["vpax"]["reclaimable_ram_mb"] is None
+        assert a_dq_vpax["vpax"]["ram_savings_applicable"] is False and a_dq_vpax["vpax"]["reclaimable_ram_mb"] is None
+
+        # F6 check: Hidden page only has neutral tone "dim" & label "Hidden page only"; F5 check: downstream composite caveat always present
+        hcol = next(c for c in a_imp_vpax["parsed"]["tables"][0]["columns"] if c["name"] == "HiddenPgCol")
+        assert any(b["label"] == "Hidden page only" and b["tone"] == "dim" for b in hcol["usage"]["badges"])
+        assert any("downstream composite models" in c.lower() for c in a_imp_vpax["unused_audit_caveats"])
+        print("  [v1.3] size sources (vpax/pbix_storage/service, Direct Lake & DQ guard, F5/F6): OK")
+
+        # -----------------------------------------------------------------
+        # 5. report_targets: broken visual vs filter-only broken reference
+        # -----------------------------------------------------------------
+        rep_vis_broken = {
+            "id": "rep-vis",
+            "name": "Alpha Broken Visual",
+            "workspace_id": "w1",
+            "workspace": "WS",
+            "layout": {
+                "pages": [{"name": "P1", "visuals": [{"id": "v1", "title": "Chart", "type": "bar", "fields": [{"entity": "Sales", "property": "DeletedCol", "kind": "column"}]}]}],
+                "report_measures": [],
+            },
+        }
+        rep_flt_broken = {
+            "id": "rep-flt",
+            "name": "Beta Broken Filter",
+            "workspace_id": "w1",
+            "workspace": "WS",
+            "layout": {
+                "pages": [{"name": "P1", "filter_fields": [{"entity": "Sales", "property": "DeletedFilterCol", "kind": "column", "ref": "Sales[DeletedFilterCol]"}], "visuals": []}],
+                "report_measures": [],
+            },
+        }
+        a_brk = analyze_model(m_base, _bundle_for_mode("import"), reports=[rep_vis_broken, rep_flt_broken])
+        brk_f = next(f for f in a_brk["findings"] if f.get("category") == "broken_refs")
+        flt_f = next(f for f in a_brk["findings"] if f.get("category") == "broken_filters")
+        assert "Open the Report Inspector" not in brk_f["detail"]
+        assert brk_f["severity"] == "bad" and brk_f["title"] == "1 broken visual in 1 report"
+        assert flt_f["severity"] == "warn"
+        vis_targs = {t["report_id"]: t for t in brk_f["report_targets"]}
+        flt_targs = {t["report_id"]: t for t in flt_f["report_targets"]}
+        assert "rep-vis" in vis_targs and vis_targs["rep-vis"]["broken_visuals"] == 1 and "rep-flt" not in vis_targs
+        assert "rep-flt" in flt_targs and flt_targs["rep-flt"]["broken_visuals"] == 0 and flt_targs["rep-flt"]["broken_active_filters"] >= 1
+        print("  [v1.3] report_targets (broken visual vs active broken filter separation): OK")
+
+        # -----------------------------------------------------------------
+        # 6. MCP: envelope, legacy alias bare list, severity="info" filter, mtime cache invalidation
+        # -----------------------------------------------------------------
+        s_mcp = CatalogStore(tmp / "cat_mcp")
+        st_m = s_mcp.load()
+        st_m["workspaces"]["w1"] = {"id": "w1", "name": "WS"}
+        st_m["models"]["ds-a"] = {"id": "ds-a", "name": "SalesModel", "workspace_id": "w1", "workspace": "WS", "definition_status": "ok"}
+        s_mcp.save(st_m)
+        s_mcp.write_tmdl_bundle(
+            "SalesModel",
+            "ds-a",
+            {
+                "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+                "definition/tables/Sales.tmdl": (
+                    "table Sales\n"
+                    "\tcolumn Amount\n\t\tdataType: double\n\t\tsourceColumn: Amount\n"
+                    "\tmeasure Ratio = SUM(Sales[Amount]) / 2\n"
+                ),
+            },
+        )
+        eng = CatalogMcpEngine(s_mcp)
+        env_all = eng.call_tool("pbi_audit_catalog_health", {})
+        assert isinstance(env_all, dict) and {"total_matches", "returned", "truncated", "counts_by_severity", "counts_by_category", "findings"}.issubset(env_all.keys())
+        env_info = eng.call_tool("pbi_audit_catalog_health", {"severity": "info"})
+        assert env_info["returned"] >= 1 and all(f["severity"] == "info" for f in env_info["findings"])
+        legacy_list = eng.call_tool("pbi_health_audit", {"severity": "info"})
+        assert isinstance(legacy_list, list) and len(legacy_list) == env_info["returned"]
+
+        # Cache hit then auto-invalidation on file change
+        sig1 = eng._cache_sig
+        _ = eng.call_tool("pbi_list_models", {})
+        assert eng._cache_sig == sig1
+        _time.sleep(0.02)
+        s_mcp.write_tmdl_bundle(
+            "SalesModel",
+            "ds-a",
+            {
+                "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+                "definition/tables/Sales.tmdl": (
+                    "table Sales\n"
+                    "\tcolumn Amount\n\t\tdataType: decimal\n\t\tsourceColumn: Amount\n"
+                    "\tmeasure Ratio = DIVIDE(SUM(Sales[Amount]), 2)\n\t\tformatString: #,0\n"
+                ),
+            },
+        )
+        env_after = eng.call_tool("pbi_audit_catalog_health", {"severity": "info"})
+        assert eng._cache_sig != sig1 and env_after["returned"] == 0, "MCP cache must refresh after TMDL edit"
+        print("  [v1.3] MCP (health envelope, legacy alias list, info filter, mtime cache invalidation): OK")
+
+        # -----------------------------------------------------------------
+        # 7. CLI diff --fail-on-breaking (exit 0 and exit 3)
+        # -----------------------------------------------------------------
+        st_m = s_mcp.load()
+        st_m["models"]["ds-b"] = {"id": "ds-b", "name": "SalesModel_DEV", "workspace_id": "w1", "workspace": "WS", "definition_status": "ok"}
+        st_m["models"]["ds-c"] = {"id": "ds-c", "name": "SalesModel_OK", "workspace_id": "w1", "workspace": "WS", "definition_status": "ok"}
+        s_mcp.save(st_m)
+        s_mcp.write_tmdl_bundle(
+            "SalesModel_DEV",
+            "ds-b",
+            {
+                "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+                "definition/tables/Sales.tmdl": "table Sales\n\tcolumn Amount\n\t\tdataType: string\n\t\tsourceColumn: Amount\n",
+            },
+        )
+        s_mcp.write_tmdl_bundle(
+            "SalesModel_OK",
+            "ds-c",
+            {
+                "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+                "definition/tables/Sales.tmdl": (
+                    "table Sales\n"
+                    "\tcolumn Amount\n\t\tdataType: decimal\n\t\tsourceColumn: Amount\n"
+                    "\tmeasure Ratio = DIVIDE(SUM(Sales[Amount]), 2)\n\t\tformatString: #,0\n"
+                ),
+            },
+        )
+        rc_ok = cli_main(["diff", "SalesModel", "SalesModel_OK", "--catalog", str(s_mcp.root), "--fail-on-breaking", "-o", str(tmp / "d_ok.md")])
+        rc_brk = cli_main(["diff", "SalesModel", "SalesModel_DEV", "--catalog", str(s_mcp.root), "--fail-on-breaking", "--fail-level", "high", "-o", str(tmp / "d_brk.md")])
+        assert rc_ok == 0 and rc_brk == 3, f"Expected diff exit codes 0 and 3, got {rc_ok} and {rc_brk}"
+        print("  [v1.3] CLI diff --fail-on-breaking (exit 0 & exit 3): OK")
+
+        # -----------------------------------------------------------------
+        # 8. Local *.Dataflow import, attach-vpax CLI, and rescan preservation of v1.3 keys
+        # -----------------------------------------------------------------
+        s_loc = CatalogStore(tmp / "cat_loc")
+        git_ws = tmp / "fabric_git"
+        df_dir = git_ws / "Staging.Dataflow"
+        df_dir.mkdir(parents=True)
+        (df_dir / ".platform").write_text(json.dumps({"metadata": {"displayName": "Staging DF"}, "config": {"logicalId": "df-loc-1"}}), encoding="utf-8")
+        (df_dir / "mashup.pq").write_text('section Section1;\nshared Orders = let Source = Sql.Database("srv.db", "SalesDB") in Source;\n', encoding="utf-8")
+        sm_dir = git_ws / "SalesModel.SemanticModel" / "definition" / "tables"
+        sm_dir.mkdir(parents=True)
+        (git_ws / "SalesModel.SemanticModel" / "definition" / "model.tmdl").write_text("model Model\n\tculture: en-US\n", encoding="utf-8")
+        (sm_dir / "Sales.tmdl").write_text("table Sales\n\tcolumn UsedCol\n\t\tdataType: int64\n\tcolumn UnusedCol\n\t\tdataType: int64\n", encoding="utf-8")
+        res_loc = WorkspaceScanner.register_local_any(s_loc, str(git_ws))
+        assert res_loc.get("dataflows_count") == 1
+        st_loc = s_loc.load()
+        assert "df-loc-1" in st_loc["dataflows"] and st_loc["dataflows"]["df-loc-1"]["name"] == "Staging DF"
+
+        rc_vp = cli_main(["attach-vpax", str(vpax_path), "--catalog", str(s_loc.root), "--no-portal"])
+        assert rc_vp == 0
+        loc_ds_id = next(iter(s_loc.load()["models"].keys()))
+        assert s_loc.read_vpax_metrics(loc_ds_id)["source"] == "vpax"
+
+        # Rescan inventory preserves v1.3 keys (refresh_history, refresh_schedule, refresh_access, vpax)
+        s_pres = CatalogStore(tmp / "cat_pres")
+        st_p = s_pres.load()
+        st_p["models"]["ds-p"] = {
+            "id": "ds-p",
+            "name": "Preserved",
+            "workspace_id": "wp1",
+            "workspace": "WS P",
+            "refresh_history": [{"status": "Completed", "duration_sec": 12.0}],
+            "refresh_schedule": {"enabled": True, "times": ["07:00"]},
+            "refresh_access": "ok",
+            "vpax": {"source": "vpax", "total_size_mb": 4.2},
+        }
+        s_pres.save(st_p)
+
+        class _InvClient:
+            def pbi_get_list(self, ep: str):
+                if ep == "capacities":
+                    return []
+                if ep.startswith("groups?"):
+                    return [{"id": "wp1", "name": "WS P", "type": "Workspace"}]
+                if ep == "groups/wp1/datasets":
+                    return [{"id": "ds-p", "name": "Preserved", "isRefreshable": True}]
+                return []
+            def get_dataset_dataflow_links(self, _ws):
+                return []
+            def get_fabric_workspace_items(self, _ws):
+                return []
+
+        WorkspaceScanner(_InvClient(), s_pres, log_fn=lambda _m: None).scan_inventory(workspace_ids=["wp1"])
+        m_p_after = s_pres.load()["models"]["ds-p"]
+        assert m_p_after["refresh_history"][0]["duration_sec"] == 12.0
+        assert m_p_after["refresh_schedule"]["times"] == ["07:00"]
+        assert m_p_after["refresh_access"] == "ok"
+        assert m_p_after["vpax"]["total_size_mb"] == 4.2
+        print("  [v1.3] local *.Dataflow import, attach-vpax CLI, and rescan v1.3 key preservation: OK")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _fb_pad4(buf: bytearray) -> None:
+    while len(buf) % 4:
+        buf.append(0)
+
+
+def _fb_pad8(buf: bytearray) -> None:
+    while len(buf) % 8:
+        buf.append(0)
+
+
+class _MiniFbBuilder:
+    """Standard right-to-left FlatBuffers writer for purely synthetic Apache Arrow IPC test streams."""
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+        self._size = 0
+
+    def _pad_for(self, data_len: int, align: int) -> None:
+        rem = (self._size + data_len) % align
+        if rem:
+            pad = align - rem
+            self._chunks.append(b"\x00" * pad)
+            self._size += pad
+
+    def _place(self, data: bytes, align: int = 1) -> int:
+        self._pad_for(len(data), align)
+        self._chunks.append(data)
+        self._size += len(data)
+        return self._size  # distance from end of final buffer
+
+    def write_string(self, s: str) -> int:
+        raw = s.encode("utf-8")
+        payload = struct.pack("<I", len(raw)) + raw + b"\x00"
+        return self._place(payload, align=4)
+
+    def write_uoffset_vec(self, targets: list[int]) -> int:
+        total_len = 4 + 4 * len(targets)
+        self._pad_for(total_len, 4)
+        vec_from_end = self._size + total_len
+        out = bytearray(struct.pack("<I", len(targets)))
+        for k, t_from_end in enumerate(targets):
+            elem_from_end = vec_from_end - (4 + 4 * k)
+            out.extend(struct.pack("<I", elem_from_end - t_from_end))
+        return self._place(bytes(out), align=4)
+
+    def write_struct_vec(self, struct_bytes: list[bytes], align: int = 8) -> int:
+        body = b"".join(struct_bytes)
+        # In FlatBuffers struct vector: [4-byte count][structs...] where structs start at vector_start + 4
+        # Pad after vector if needed; elements sit immediately at r + 4 (matches _FbTable.vec)
+        payload = struct.pack("<I", len(struct_bytes)) + body
+        return self._place(payload, align=4)
+
+    def write_table(self, fields: list[tuple[int, str, Any]]) -> int:
+        """
+        Write a FlatBuffers table given [(field_idx, kind, value), ...].
+        kind is 'ref' (target from_end), 'b', 'h', 'i', 'q', '?'
+        """
+        max_idx = max((idx for idx, _, _ in fields), default=-1)
+        n_slots = max_idx + 1
+        # Lay out table slots left-to-right starting at offset 4 (after 4-byte vtable soffset)
+        slot_offsets = [0] * n_slots
+        tbuf = bytearray(4)
+        ref_patches: list[tuple[int, int]] = []
+        for idx, kind, val in sorted(fields, key=lambda x: x[0]):
+            if val is None:
+                continue
+            if kind == "ref":
+                while len(tbuf) % 4:
+                    tbuf.append(0)
+                slot_offsets[idx] = len(tbuf)
+                ref_patches.append((len(tbuf), int(val)))
+                tbuf.extend(b"\x00\x00\x00\x00")
+            else:
+                sz = struct.calcsize("<" + kind)
+                while len(tbuf) % sz:
+                    tbuf.append(0)
+                slot_offsets[idx] = len(tbuf)
+                tbuf.extend(struct.pack("<" + kind, val))
+        obj_size = len(tbuf)
+        # Place vtable first (closer to end of buffer), then table before it so vtable is at higher address
+        vlen = 4 + 2 * n_slots
+        vt_bytes = bytearray(struct.pack("<HH", vlen, obj_size))
+        for off in slot_offsets:
+            vt_bytes.extend(struct.pack("<H", off))
+        vtable_from_end = self._place(bytes(vt_bytes), align=2)
+
+        self._pad_for(len(tbuf), 8)
+        table_from_end = self._size + len(tbuf)
+        # soffset = table_pos - vtable_pos = (N - table_from_end) - (N - vtable_from_end) = vtable_from_end - table_from_end
+        struct.pack_into("<i", tbuf, 0, vtable_from_end - table_from_end)
+        for local_off, target_from_end in ref_patches:
+            ref_from_end = table_from_end - local_off
+            struct.pack_into("<I", tbuf, local_off, ref_from_end - target_from_end)
+        return self._place(bytes(tbuf), align=8)
+
+    def finish(self, root_from_end: int) -> bytes:
+        self._pad_for(4, 8)
+        root_field_from_end = self._size + 4
+        self._place(struct.pack("<I", root_field_from_end - root_from_end), align=4)
+        return b"".join(reversed(self._chunks))
+
+
+def _encode_lz4_frame_simple(raw: bytes, use_match: bool = False) -> bytes:
+    """Encode bytes into a valid LZ4 Frame (magic 0x184D2204) with literal or match-compressed block."""
+    hdr = bytearray(b"\x04\x22\x4d\x18\x60\x40\x00")
+    if use_match and len(raw) >= 16:
+        # Encode raw + raw repeat via match if desired, or build compressed sequence with a literal run + match
+        # Specifically: emit first half as literals, second half if identical as match; else emit literal block
+        half = len(raw) // 2
+        if half >= 4 and raw[:half] == raw[half : 2 * half] and len(raw) == 2 * half:
+            blk = bytearray()
+            lit_len = half
+            match_len = half - 4
+            tok_l = min(15, lit_len)
+            tok_m = min(15, match_len)
+            blk.append((tok_l << 4) | tok_m)
+            if lit_len >= 15:
+                rem = lit_len - 15
+                while rem >= 255:
+                    blk.append(255)
+                    rem -= 255
+                blk.append(rem)
+            blk.extend(raw[:half])
+            blk.extend(struct.pack("<H", half))
+            if match_len >= 15:
+                rem = match_len - 15
+                while rem >= 255:
+                    blk.append(255)
+                    rem -= 255
+                blk.append(rem)
+            hdr.extend(struct.pack("<I", len(blk)))
+            hdr.extend(blk)
+            hdr.extend(struct.pack("<I", 0))
+            return bytes(hdr)
+    # Uncompressed LZ4 block (high bit set)
+    hdr.extend(struct.pack("<I", 0x80000000 | len(raw)))
+    hdr.extend(raw)
+    hdr.extend(struct.pack("<I", 0))
+    return bytes(hdr)
+
+
+def _wrap_arrow_message(md: bytes, body: bytes = b"") -> bytes:
+    pad_md = (8 - (len(md) % 8)) % 8
+    md_p = md + (b"\x00" * pad_md)
+    pad_body = (8 - (len(body) % 8)) % 8
+    body_p = body + (b"\x00" * pad_body)
+    return struct.pack("<II", 0xFFFFFFFF, len(md_p)) + md_p + body_p
+
+
+def _build_synthetic_arrow_stream(
+    col_specs: list[tuple[str, str, bool]],
+    rows: list[list[Any]],
+    *,
+    metadata: dict[str, str] | None = None,
+    compress_lz4: bool = False,
+    bad_codec: int | None = None,
+    bad_type_id: int | None = None,
+) -> bytes:
+    """
+    Build a purely synthetic Apache Arrow IPC stream for testing.
+    col_specs: [(name, kind, dict_encoded)] where kind is 'utf8' or 'int64'.
+    """
+    # 1. Schema message (header_type=1)
+    fb = _MiniFbBuilder()
+    field_offsets: list[int] = []
+    dict_tables: dict[int, list[str]] = {}
+    for idx, (cname, ckind, is_dict) in enumerate(col_specs):
+        nm_off = fb.write_string(cname)
+        if bad_type_id is not None and idx == 0:
+            ty_id = bad_type_id
+            ty_off = fb.write_table([])
+            dict_off = None
+        elif ckind == "utf8":
+            ty_id = 5
+            ty_off = fb.write_table([])
+            if is_dict:
+                uniq: list[str] = []
+                for r in rows:
+                    v = r[idx]
+                    if v is not None and v not in uniq:
+                        uniq.append(str(v))
+                dict_tables[idx] = uniq
+                idx_ty_off = fb.write_table([(0, "i", 32), (1, "?", True)])
+                dict_off = fb.write_table([(0, "q", idx), (1, "ref", idx_ty_off)])
+            else:
+                dict_off = None
+        else:
+            ty_id = 2
+            ty_off = fb.write_table([(0, "i", 64), (1, "?", True)])
+            dict_off = None
+        f_fields: list[tuple[int, str, Any]] = [
+            (0, "ref", nm_off),
+            (1, "?", True),
+            (2, "b", ty_id),
+            (3, "ref", ty_off),
+        ]
+        if dict_off is not None:
+            f_fields.append((4, "ref", dict_off))
+        field_offsets.append(fb.write_table(f_fields))
+    fields_vec = fb.write_uoffset_vec(field_offsets)
+    kv_vec = None
+    if metadata:
+        kv_offs = []
+        for k, v in metadata.items():
+            ko = fb.write_string(k)
+            vo = fb.write_string(v)
+            kv_offs.append(fb.write_table([(0, "ref", ko), (1, "ref", vo)]))
+        kv_vec = fb.write_uoffset_vec(kv_offs)
+    schema_fields: list[tuple[int, str, Any]] = [(1, "ref", fields_vec)]
+    if kv_vec is not None:
+        schema_fields.append((2, "ref", kv_vec))
+    schema_off = fb.write_table(schema_fields)
+    msg_off = fb.write_table([(0, "h", 4), (1, "b", 1), (2, "ref", schema_off), (3, "q", 0)])
+    out = bytearray(_wrap_arrow_message(fb.finish(msg_off)))
+
+    def _pack_buffers(raw_bufs: list[bytes], use_comp: bool, codec_id: int) -> tuple[bytes, list[tuple[int, int]]]:
+        body = bytearray()
+        slices: list[tuple[int, int]] = []
+        for b in raw_bufs:
+            while len(body) % 8:
+                body.append(0)
+            off = len(body)
+            if use_comp and len(b) > 0:
+                comp_b = _encode_lz4_frame_simple(b)
+                chunk = struct.pack("<q", len(b)) + comp_b
+            else:
+                chunk = b
+            body.extend(chunk)
+            slices.append((off, len(chunk)))
+        while len(body) % 8:
+            body.append(0)
+        return bytes(body), slices
+
+    def _make_utf8_bufs(vals: list[str | None]) -> list[bytes]:
+        # Validity bitmap (empty = all valid when no nulls)
+        has_null = any(v is None for v in vals)
+        vbuf = bytearray((len(vals) + 7) // 8) if has_null else b""
+        offs = [0]
+        data = bytearray()
+        for i, v in enumerate(vals):
+            if v is not None:
+                if has_null:
+                    vbuf[i >> 3] |= 1 << (i & 7)
+                enc = v.encode("utf-8")
+                data.extend(enc)
+                offs.append(len(data))
+            else:
+                offs.append(len(data))
+        return [bytes(vbuf), struct.pack(f"<{len(offs)}i", *offs), bytes(data)]
+
+    def _make_int_bufs(vals: list[int | None], fmt: str = "q") -> list[bytes]:
+        has_null = any(v is None for v in vals)
+        vbuf = bytearray((len(vals) + 7) // 8) if has_null else b""
+        packed = bytearray()
+        for i, v in enumerate(vals):
+            if v is not None:
+                if has_null:
+                    vbuf[i >> 3] |= 1 << (i & 7)
+                packed.extend(struct.pack("<" + fmt, int(v)))
+            else:
+                packed.extend(struct.pack("<" + fmt, 0))
+        return [bytes(vbuf), bytes(packed)]
+
+    # 2. DictionaryBatches (header_type=2)
+    for d_id, uniq_vals in dict_tables.items():
+        raw_bufs = _make_utf8_bufs(uniq_vals)
+        body, slices = _pack_buffers(raw_bufs, compress_lz4, bad_codec if bad_codec is not None else 0)
+        dfb = _MiniFbBuilder()
+        b_vec = dfb.write_struct_vec([struct.pack("<qq", o, l) for o, l in slices], align=8)
+        rb_fields: list[tuple[int, str, Any]] = [(0, "q", len(uniq_vals)), (2, "ref", b_vec)]
+        if compress_lz4 or bad_codec is not None:
+            comp_off = dfb.write_table([(0, "b", bad_codec if bad_codec is not None else 0), (1, "b", 0)])
+            rb_fields.append((3, "ref", comp_off))
+        rb_off = dfb.write_table(rb_fields)
+        db_off = dfb.write_table([(0, "q", d_id), (1, "ref", rb_off), (2, "?", False)])
+        dmsg = dfb.write_table([(0, "h", 4), (1, "b", 2), (2, "ref", db_off), (3, "q", len(body))])
+        out.extend(_wrap_arrow_message(dfb.finish(dmsg), body))
+
+    # 3. RecordBatch (header_type=3)
+    if rows:
+        raw_bufs = []
+        for idx, (_cname, ckind, is_dict) in enumerate(col_specs):
+            col_vals = [r[idx] for r in rows]
+            if ckind == "utf8" and is_dict:
+                uniq = dict_tables[idx]
+                code_vals = [uniq.index(str(v)) if v is not None else None for v in col_vals]
+                raw_bufs.extend(_make_int_bufs(code_vals, fmt="i"))
+            elif ckind == "utf8":
+                raw_bufs.extend(_make_utf8_bufs([str(v) if v is not None else None for v in col_vals]))
+            else:
+                raw_bufs.extend(_make_int_bufs(col_vals, fmt="q"))
+        use_c = compress_lz4 or (bad_codec is not None)
+        body, slices = _pack_buffers(raw_bufs, use_c, bad_codec if bad_codec is not None else 0)
+        rfb = _MiniFbBuilder()
+        b_vec = rfb.write_struct_vec([struct.pack("<qq", o, l) for o, l in slices], align=8)
+        rb_fields = [(0, "q", len(rows)), (2, "ref", b_vec)]
+        if use_c:
+            comp_off = rfb.write_table([(0, "b", bad_codec if bad_codec is not None else 0), (1, "b", 0)])
+            rb_fields.append((3, "ref", comp_off))
+        rb_off = rfb.write_table(rb_fields)
+        rmsg = rfb.write_table([(0, "h", 4), (1, "b", 3), (2, "ref", rb_off), (3, "q", len(body))])
+        out.extend(_wrap_arrow_message(rfb.finish(rmsg), body))
+
+    # EOS marker
+    out.extend(struct.pack("<II", 0xFFFFFFFF, 0))
+    return bytes(out)
+
+
+def test_v13_step_b_arrow_service_size_and_ui_contracts():
+    """Verify Step A 3 corrections + Step B1 UI/Studio refresh + Step B2 pure-stdlib Arrow & service model size."""
+    import struct as _struct
+
+    # Ensure struct is available in helper module scope
+    globals()["struct"] = _struct
+
+    from pbi_catalog.api import (
+        _ALLOWED_DAX_INFO_QUERIES,
+        PowerBiReadOnlyClient,
+    )
+    from pbi_catalog.arrow_ipc import (
+        ArrowIpcError,
+        build_service_size_metrics,
+        decompress_lz4_frame,
+        read_arrow_ipc_stream,
+    )
+    from pbi_catalog.cli import _run_cli
+    from pbi_catalog.portal import PORTAL_COMMON_JS, generate_portal
+    from pbi_catalog.scanner import WorkspaceScanner
+    from pbi_catalog.store import CatalogStore
+    from pbi_catalog.web_ui import STUDIO_HTML, StudioState
+
+    # 1. Pure-stdlib LZ4 match decompression + Arrow IPC stream (uncompressed + LZ4 + dictionary + bracketed columns)
+    repeated = b"SalesFactColumn!" * 2
+    lz4_match = _encode_lz4_frame_simple(repeated, use_match=True)
+    assert decompress_lz4_frame(lz4_match) == repeated
+
+    cols_stream = _build_synthetic_arrow_stream(
+        [
+            ("[TABLE_ID]", "utf8", True),
+            ("[COLUMN_ID]", "utf8", True),
+            ("[DICTIONARY_SIZE]", "int64", False),
+        ],
+        [
+            ["FactSales", "OrderKey", 1048576],
+            ["FactSales", "Amount", 524288],
+            ["FactSales", "UnusedNote", 2097152],
+            ["DimCustomer", "CustomerKey", 262144],
+            ["H$FactSales$Date", "RowNumber", 131072],
+            ["U$FactSales$OrderKey", "UserHier", 65536],
+            ["R$1234", "RelIdx", 65536],
+        ],
+        compress_lz4=True,
+    )
+    segs_stream = _build_synthetic_arrow_stream(
+        [
+            ("[TABLE_ID]", "utf8", True),
+            ("[COLUMN_ID]", "utf8", True),
+            ("[USED_SIZE]", "int64", False),
+            ("[RECORDS_COUNT]", "int64", False),
+        ],
+        [
+            ["FactSales", "OrderKey", 1048576, 50000],
+            ["FactSales", "OrderKey", 1048576, 50000],
+            ["FactSales", "Amount", 1572864, 50000],
+            ["FactSales", "Amount", 1572864, 50000],
+            ["FactSales", "UnusedNote", 1048576, 100000],
+            ["DimCustomer", "CustomerKey", 262144, 2500],
+            ["H$FactSales$Date", "RowNumber", 131072, 100000],
+            ["U$FactSales$OrderKey", "UserHier", 65536, 100000],
+            ["R$1234", "RelIdx", 65536, 100000],
+        ],
+        compress_lz4=True,
+    )
+
+    t_cols = read_arrow_ipc_stream(cols_stream)
+    t_segs = read_arrow_ipc_stream(segs_stream)
+    assert len(t_cols) == 1 and not t_cols[0].is_error and len(t_cols[0].rows) == 7
+    assert len(t_segs) == 1 and not t_segs[0].is_error and len(t_segs[0].rows) == 9
+
+    svc_metrics = build_service_size_metrics(
+        t_cols[0].rows,
+        t_segs[0].rows,
+        measured_at="2026-12-30T12:00:00Z",
+    )
+    assert svc_metrics["source"] == "service"
+    assert svc_metrics["source_label"] == "Model size (Power BI Service)"
+    assert svc_metrics["imported_at"] == "2026-12-30T12:00:00Z"
+    assert svc_metrics["model"]["ri_violations_count"] is None
+    # H$, U$, R$ excluded from user tables/columns, included in model total
+    assert "FactSales" in svc_metrics["tables"] and "DimCustomer" in svc_metrics["tables"]
+    assert not any(k.startswith(("H$", "U$", "R$")) for k in svc_metrics["tables"])
+    assert not any(k.startswith(("H$", "U$", "R$")) for k in svc_metrics["columns"])
+    # Column size = DICTIONARY_SIZE + sum(USED_SIZE)
+    ord_col = svc_metrics["columns"]["FactSales[OrderKey]"]
+    assert ord_col["dictionary_size_bytes"] == 1048576
+    assert ord_col["data_size_bytes"] == 2097152
+    assert ord_col["total_size_bytes"] == 3145728
+    assert ord_col["cardinality"] is None  # NEVER 0!
+    assert svc_metrics["tables"]["FactSales"]["row_count"] == 100000
+    # Model total includes internal H$/U$/R$ (524288 bytes) + user cols
+    user_sum = sum(c["total_size_bytes"] for c in svc_metrics["columns"].values())
+    internal_sum = (131072 + 131072) + (65536 + 65536) + (65536 + 65536)
+    assert svc_metrics["model"]["total_size_bytes"] == user_sum + internal_sum
+
+    # 2. Arrow error handling: IsError metadata on HTTP 200, bad codec, bad type, oversized cap
+    err_stream = _build_synthetic_arrow_stream(
+        [("[Message]", "utf8", False)],
+        [["Dataset is not on a supported capacity"]],
+        metadata={"IsError": "true", "ErrorMessage": "Model size query rejected by service"},
+    )
+    t_err = read_arrow_ipc_stream(err_stream)
+    assert t_err[0].is_error is True
+    assert "rejected by service" in t_err[0].error_message
+
+    bad_codec_stream = _build_synthetic_arrow_stream(
+        [("[X]", "int64", False)], [[1]], bad_codec=1
+    )
+    try:
+        read_arrow_ipc_stream(bad_codec_stream)
+        raise AssertionError("Unsupported codec 1 must raise ArrowIpcError")
+    except ArrowIpcError:
+        pass
+
+    bad_type_stream = _build_synthetic_arrow_stream(
+        [("[X]", "int64", False)], [[1]], bad_type_id=99
+    )
+    try:
+        read_arrow_ipc_stream(bad_type_stream)
+        raise AssertionError("Unsupported type 99 must raise ArrowIpcError")
+    except ArrowIpcError:
+        pass
+
+    try:
+        read_arrow_ipc_stream(cols_stream, max_stream_bytes=16)
+        raise AssertionError("Oversized stream must raise ArrowIpcError")
+    except ArrowIpcError:
+        pass
+
+    # 3. _assert_readonly allowlist: ONLY the 2 exact INFO.STORAGETABLE* queries on executeDaxQueries
+    class _DummyAuth:
+        def get_token(self, **_kw):
+            return "fake-token"
+
+    real_c = PowerBiReadOnlyClient(_DummyAuth())
+    exec_url = "https://api.powerbi.com/v1.0/myorg/groups/ws-1/datasets/ds-1/executeDaxQueries"
+    for q_text in _ALLOWED_DAX_INFO_QUERIES.values():
+        real_c._assert_readonly("POST", exec_url, {"query": q_text})
+    for bad_call in [
+        ("POST", exec_url, {"query": "EVALUATE FactSales"}),
+        ("POST", exec_url, {"query": "EVALUATE INFO.STORAGETABLECOLUMNS()", "extra": 1}),
+        ("POST", exec_url, None),
+        ("POST", "https://api.powerbi.com/v1.0/myorg/groups/ws-1/datasets/ds-1/executeQueries", {"query": "EVALUATE INFO.STORAGETABLECOLUMNS()"}),
+        ("POST", "https://api.powerbi.com/v1.0/myorg/groups/ws-1/datasets/ds-1/refreshes", {"notifyOption": "NoNotification"}),
+    ]:
+        try:
+            real_c._assert_readonly(*bad_call)
+            raise AssertionError(f"_assert_readonly must block {bad_call}")
+        except PermissionError:
+            pass
+
+    # Test real PowerBiReadOnlyClient.execute_dax_info_query with HTTP 200 Arrow IsError
+    real_c.request_bytes = lambda _m, _u, **_kw: (200, {"content-type": "application/octet-stream"}, err_stream)  # type: ignore[method-assign]
+    st_err, rows_err, msg_err = real_c.execute_dax_info_query("ws-1", "ds-1", "columns")
+    assert st_err == 200 and rows_err == [] and "rejected by service" in msg_err
+
+    # 4. scan_service_model_sizes precedence (vpax > service > pbix_storage) & per-model fault isolation
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_step_b_"))
+    try:
+        store = CatalogStore(tmp / "cat")
+        st = store.load()
+        st["workspaces"] = {
+            "ws-prod": {"id": "ws-prod", "name": "Finance PROD", "is_dedicated": True, "capacity_sku": "F64"},
+            "ws-dev": {"id": "ws-dev", "name": "Sandbox DEV", "is_dedicated": False, "capacity_sku": "Pro"},
+        }
+        st["models"] = {
+            "ds-vpax": {
+                "id": "ds-vpax",
+                "name": "Manual Vpax Model",
+                "workspace_id": "ws-prod",
+                "workspace": "Finance PROD",
+                "definition_status": "ok",
+            },
+            "ds-fail": {
+                "id": "ds-fail",
+                "name": "Restricted Model",
+                "workspace_id": "ws-dev",
+                "workspace": "Sandbox DEV",
+                "definition_status": "ok",
+            },
+            "ds-svc": {
+                "id": "ds-svc",
+                "name": "Service Sized Model",
+                "workspace_id": "ws-prod",
+                "workspace": "Finance PROD",
+                "definition_status": "ok",
+            },
+        }
+        store.save(st)
+        store.write_vpax_metrics(
+            "ds-vpax",
+            {"source": "vpax", "source_label": "VertiPaq Analyzer (.vpax)", "model": {"total_size_mb": 99.0}},
+        )
+        store.write_vpax_metrics(
+            "ds-svc",
+            {"source": "pbix_storage", "source_label": "Estimated from .pbix storage", "model": {"total_size_mb": 1.2}},
+        )
+
+        class _SvcSizeClient:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, str]] = []
+
+            def execute_dax_info_query(self, _ws_id: str, ds_id: str, query_kind: str) -> tuple[int, list[dict], str]:
+                self.calls.append((ds_id, query_kind))
+                if ds_id == "ds-fail":
+                    return 403, [], "HTTP 403 (insufficient permissions)"
+                if query_kind == "columns":
+                    return 200, t_cols[0].rows, ""
+                return 200, t_segs[0].rows, ""
+
+        sc_client = _SvcSizeClient()
+        scanner = WorkspaceScanner(sc_client, store, log_fn=lambda _m: None)
+        scanner.scan_service_model_sizes(pace_requests=False)
+        st_after = store.load()
+        assert store.read_vpax_metrics("ds-vpax")["source"] == "vpax"
+        assert not any(ds == "ds-vpax" for ds, _ in sc_client.calls), "Manual .vpax must skip service size query"
+        assert st_after["models"]["ds-fail"]["model_size_status"] == "unavailable"
+        assert "403" in st_after["models"]["ds-fail"]["model_size_error"]
+        assert store.read_vpax_metrics("ds-svc")["source"] == "service"
+        assert st_after["models"]["ds-svc"]["vpax"]["source"] == "service"
+        assert st_after["models"]["ds-svc"]["model_size_status"] == "ok"
+
+        # CLI --model-size flag
+        import contextlib
+        import io as _io
+
+        help_buf = _io.StringIO()
+        try:
+            with contextlib.redirect_stdout(help_buf):
+                _run_cli(["scan", "--help"])
+        except SystemExit as se:
+            assert se.code == 0
+        assert "--model-size" in help_buf.getvalue()
+
+        # 5. Portal UI: 3 Step A corrections + Step B1/B2 rendering (Advice, crit_findings[:3], service/pbix/unavailable, refresh 9/10/403)
+        store_ui = CatalogStore(tmp / "cat_ui")
+        tmdl_ok = {
+            "definition/tables/FactSales.tmdl": (
+                "table FactSales\n"
+                "\tcolumn OrderKey\n\t\tdataType: int64\n\t\tsourceColumn: OrderKey\n"
+                "\tcolumn Amount\n\t\tdataType: double\n\t\tsourceColumn: Amount\n"
+                "\tcolumn UnusedNote\n\t\tdataType: string\n\t\tsourceColumn: UnusedNote\n"
+                "\tmeasure 'Gross Margin' = SUM(FactSales[Amount]) / 100\n"
+                "\tpartition FactSales = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet\n\t\t\t\tSource = Sql.Database(\"dev-sql\", \"Fin\")\n\t\t\tin Source\n"
+            ),
+            "definition/tables/DimCustomer.tmdl": (
+                "table DimCustomer\n"
+                "\tcolumn CustomerKey\n\t\tdataType: int64\n\t\tsourceColumn: CustomerKey\n"
+                "\tpartition DimCustomer = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet\n\t\t\t\tSource = Sql.Database(\"prod-sql\", \"Fin\")\n\t\t\tin Source\n"
+            ),
+            "definition/relationships.tmdl": (
+                "relationship r1\n\tfromColumn: FactSales.OrderKey\n\ttoColumn: DimCustomer.CustomerKey\n"
+            ),
+        }
+        store_ui.write_tmdl_bundle("Alpha Finance", "ds-prod", tmdl_ok)
+        store_ui.write_tmdl_bundle("Beta Sandbox", "ds-dev", tmdl_ok)
+        store_ui.write_tmdl_bundle("Local Pbix Estimate", "ds-pbix", tmdl_ok)
+        store_ui.write_report_layout(
+            "rep-brk",
+            {
+                "layout_version": 3,
+                "pages": [
+                    {
+                        "name": "Overview",
+                        "visuals": [
+                            {"id": "v1", "type": "card", "title": "Revenue", "fields": [{"entity": "FactSales", "property": "DeletedCol", "kind": "column"}]},
+                        ],
+                    }
+                ],
+            },
+        )
+        store_ui.write_vpax_metrics("ds-prod", svc_metrics)
+        store_ui.write_vpax_metrics(
+            "ds-pbix",
+            {
+                "source": "pbix_storage",
+                "source_label": "Estimated from .pbix storage",
+                "is_ram": False,
+                "model": {"total_size_bytes": 5242880, "total_size_mb": 5.0},
+                "tables": {"FactSales": {"total_size_bytes": 5242880, "total_size_mb": 5.0, "pct_of_model": 100.0}},
+                "columns": {},
+            },
+        )
+
+        # Build 10 completed runs vs 9 completed runs
+        runs_10 = [
+            {
+                "status": "Completed",
+                "refresh_type": "Scheduled",
+                "start_time": f"2026-12-{10 + i:02d}T06:00:00Z",
+                "end_time": f"2026-12-{10 + i:02d}T06:02:00Z",
+                "duration_sec": 120.0 + i * 10.0,
+            }
+            for i in range(10)
+        ]
+        runs_9 = runs_10[:9]
+        ui_state = store_ui.load()
+        ui_state["workspaces"] = {
+            "ws-a": {"id": "ws-a", "name": "Alpha PROD", "capacity_sku": "F64"},
+            "ws-b": {"id": "ws-b", "name": "Beta DEV", "capacity_sku": "Pro"},
+        }
+        ui_state["models"] = {
+            "ds-prod": {
+                "id": "ds-prod",
+                "name": "Alpha Finance",
+                "workspace_id": "ws-a",
+                "workspace": "Alpha PROD",
+                "definition_status": "ok",
+                "vpax": svc_metrics,
+                "model_size_status": "ok",
+                "refresh_access": "ok",
+                "refresh_history": runs_10,
+                "refresh_schedule": {"enabled": True, "times": ["06:00"], "days": ["Monday"], "localTimeZoneId": "UTC"},
+                # Create 4+ criticals by having failed last refresh + broken report + missing dataflow + multiple issues
+                "last_refresh": {"status": "Failed", "endTime": "2026-12-20T06:05:00Z", "error": "Gateway timeout"},
+                "datasources": [
+                    {"datasourceType": "File", "connectionDetails": {"path": "C:\\Users\\demo\\local.xlsx"}},
+                ],
+                "roles_present": True,
+            },
+            "ds-dev": {
+                "id": "ds-dev",
+                "name": "Beta Sandbox",
+                "workspace_id": "ws-b",
+                "workspace": "Beta DEV",
+                "definition_status": "ok",
+                "model_size_status": "unavailable",
+                "model_size_error": "HTTP 403: Dataset execute permission required",
+                "refresh_access": "role_restricted",
+                "refresh_history": [],
+            },
+            "ds-pbix": {
+                "id": "ds-pbix",
+                "name": "Local Pbix Estimate",
+                "workspace_id": "ws-b",
+                "workspace": "Beta DEV",
+                "definition_status": "ok",
+                "target_storage_mode": "Local .pbix",
+                "vpax": {
+                    "source": "pbix_storage",
+                    "source_label": "Estimated from .pbix storage",
+                    "is_ram": False,
+                    "model": {"total_size_bytes": 5242880, "total_size_mb": 5.0},
+                    "tables": {"FactSales": {"total_size_bytes": 5242880, "total_size_mb": 5.0, "pct_of_model": 100.0}},
+                    "columns": {},
+                },
+                "refresh_access": "ok",
+                "refresh_history": runs_9,
+            },
+        }
+        ui_state["reports"] = {
+            "rep-brk": {
+                "id": "rep-brk",
+                "name": "Executive Broken Visual Report",
+                "workspace_id": "ws-a",
+                "workspace": "Alpha PROD",
+                "dataset_id": "ds-prod",
+                "layout": {
+                    "layout_version": 3,
+                    "pages": [
+                        {
+                            "name": "Overview",
+                            "visuals": [
+                                {"id": "v1", "type": "card", "title": "Revenue", "fields": [{"table": "FactSales", "column": "DeletedCol"}]},
+                            ],
+                        }
+                    ],
+                },
+            }
+        }
+        ui_state["dataflows"] = {
+            "df-miss": {
+                "id": "df-miss",
+                "name": "Missing Staging DF",
+                "workspace_id": "ws-a",
+                "workspace": "Alpha PROD",
+                "definition_status": "missing:404",
+                "entities": [],
+            }
+        }
+        ui_state["dataset_dataflow_links"] = {"ds-prod": [{"dataflow_id": "df-miss"}]}
+        ui_state["workspace_users"] = {
+            "ws-a": [{"displayName": "Admin User", "groupUserAccessRight": "Admin", "principalType": "User"}]
+        }
+        store_ui.save(ui_state)
+
+        idx_path = generate_portal(store_ui)
+        idx_html = idx_path.read_text(encoding="utf-8")
+        assert 'data-health-chip="info"' in idx_html, "Index must expose separate Advice filter chip"
+        assert 'data-cat-label="' in idx_html, "Governance category chips must carry data-cat-label for scoped counting"
+        assert "rowMatchesHealthWs" in idx_html, "Governance filter must compute workspace-scoped chip counts"
+        assert "\u2014" not in idx_html, "Zero em-dashes in index HTML"
+
+        # Check Alpha Finance model page (service size + 10 runs p95 + Advice collapsed + crit_findings X-Ray first + Show all N critical)
+        model_files = {p.name: p for p in (idx_path.parent / "models").glob("*.html")}
+        m_prod_path = next(p for nm, p in model_files.items() if "alpha-finance" in nm)
+        m_dev_path = next(p for nm, p in model_files.items() if "beta-sandbox" in nm)
+        m_pbix_path = next(p for nm, p in model_files.items() if "local-pbix" in nm)
+        m_prod_html = m_prod_path.read_text(encoding="utf-8")
+        assert "Model size (Power BI Service)" in m_prod_html
+        assert "2026-12-30 12:00:00 UTC" in m_prod_html
+        sec_tables_chunk = m_prod_html[m_prod_html.index('id="sec-tables"') : m_prod_html.index('id="sec-dax"')]
+        assert '<th class="col-size">Size</th><th class="col-share">Share of model</th>' in sec_tables_chunk
+        assert "<th>Cardinality</th>" not in sec_tables_chunk, "Service size must omit Cardinality column in #sec-tables (never show 0)"
+        assert 'id="modelAdviceAccordion"' in m_prod_html and '<details class="section-accordion" id="modelAdviceAccordion"' in m_prod_html
+        assert "Across 10 completed runs" in m_prod_html
+        assert "up to " in m_prod_html, "Import model with service size + layouts must show 'up to X MB' RAM savings"
+        # X-Ray broken-visual finding must appear inside overview-critical-box and come first
+        ov_start = m_prod_html.index('class="overview-critical-box"')
+        ov_end = m_prod_html.index('class="kpi-grid"', ov_start)
+        ov_chunk = m_prod_html[ov_start:ov_end]
+        assert "Inspect broken visual" in ov_chunk
+        assert "broken" in ov_chunk.split("overview-critical-item")[1].lower()
+        assert "\u2014" not in m_prod_html
+
+        # Check Beta Sandbox model page (unavailable size + 403 refresh)
+        m_dev_html = m_dev_path.read_text(encoding="utf-8")
+        assert "Model size not available" in m_dev_html
+        assert "HTTP 403: Dataset execute permission required" in m_dev_html
+        assert "Not available with your role" in m_dev_html
+
+        # Check Local Pbix model page (pbix_storage label + 9 runs p95 hidden + zero RAM savings)
+        m_pbix_html = m_pbix_path.read_text(encoding="utf-8")
+        assert "Estimated from .pbix storage" in m_pbix_html
+        assert "Shown after 10+ completed runs" in m_pbix_html
+        assert "up to " not in m_pbix_html
+
+        # Correction 2: Explicit 4-critical-findings test (4th finding has X-Ray target -> must sort 1st + render "Show all 4 critical findings")
+        from pbi_catalog.analyzer import analyze_model
+        from pbi_catalog.portal import render_model_html
+
+        a_four = analyze_model(
+            store_ui.load()["models"]["ds-prod"],
+            store_ui.read_tmdl_bundle("Alpha Finance", "ds-prod"),
+        )
+        a_four["findings"] = [
+            {"severity": "bad", "category": "refresh", "title": "Critical One (No X-Ray)", "detail": "Refresh error 1"},
+            {"severity": "bad", "category": "source", "title": "Critical Two (No X-Ray)", "detail": "Local file 2"},
+            {"severity": "bad", "category": "dataflow", "title": "Critical Three (No X-Ray)", "detail": "Missing DF 3"},
+            {
+                "severity": "bad",
+                "category": "broken_refs",
+                "title": "Critical Four Broken Visual (X-Ray Target)",
+                "detail": "Broken visual in report",
+                "report_targets": [
+                    {"report_id": "rep-brk", "report_name": "Executive Broken Visual Report", "broken_visuals": 1, "broken_other": 0}
+                ],
+            },
+        ]
+        html_four = render_model_html(a_four, "alpha-prod-alpha-finance")
+        ov4_start = html_four.index('class="overview-critical-box"')
+        ov4_end = html_four.index('class="kpi-grid"', ov4_start)
+        ov4_chunk = html_four[ov4_start:ov4_end]
+        assert "Critical Four Broken Visual (X-Ray Target)" in ov4_chunk.split("overview-critical-item")[1], (
+            "Critical finding with X-Ray report_targets must sort FIRST in overview-critical-box"
+        )
+        assert "Inspect broken visual" in ov4_chunk
+        assert "Show all 4 critical findings" in ov4_chunk
+
+        # Correction 3: Scrollspy pin mechanism in PORTAL_COMMON_JS
+        assert "pinActiveToc" in PORTAL_COMMON_JS and "pinnedSecId" in PORTAL_COMMON_JS
+
+        # 6. Studio web_ui.py contracts (Refresh + Include model size unchecked by default + zero .vpax)
+        assert 'id="chkModelSize"' in STUDIO_HTML
+        assert 'id="chkModelSize" checked' not in STUDIO_HTML
+        assert "vpax" not in STUDIO_HTML.lower()
+        st_studio = StudioState(tmp / "studio_cat")
+        st_studio.start_scan_progress(2, include_reports=True, include_dataflows=True, include_model_size=True)
+        snap = st_studio.get_scan_progress_snapshot()
+        stage_keys = [s["key"] for s in snap["stages"]]
+        assert stage_keys == ["inventory", "models", "reports", "dataflows", "fabric", "refresh", "model_size", "portal"]
+        st_studio.start_scan_progress(2, include_reports=True, include_dataflows=True, include_model_size=False)
+        stage_keys_no_sz = [s["key"] for s in st_studio.get_scan_progress_snapshot()["stages"]]
+        assert "model_size" not in stage_keys_no_sz and "refresh" in stage_keys_no_sz and "fabric" in stage_keys_no_sz
+
+        # 7. Step B Corrections (1-4 + ArrowIpcError guard)
+        # (a) Correction 2: Studio #chkAccess label only mentions user permissions, not refresh history
+        chk_acc_pos = STUDIO_HTML.index('id="chkAccess"')
+        chk_acc_snip = STUDIO_HTML[chk_acc_pos : chk_acc_pos + 260]
+        assert "Include user permissions" in chk_acc_snip
+        assert "refresh history" not in chk_acc_snip.lower()
+
+        # (b) Correction 3: execute_dax_info_query() 401/403 mentions both causes + service error code
+        err_403_json = b'{"error":{"code":"PowerBIEntityNotFoundOrTenantDisabled","message":"Forbidden"}}'
+        real_c.request_bytes = lambda _m, _u, **_kw: (403, {"content-type": "application/json"}, err_403_json)  # type: ignore[method-assign]
+        st403, rows403, msg403 = real_c.execute_dax_info_query("ws-1", "ds-1", "columns")
+        assert st403 == 403 and rows403 == []
+        assert "Dataset Execute Queries REST API" in msg403
+        assert "Insufficient permissions" in msg403
+        assert "PowerBIEntityNotFoundOrTenantDisabled" in msg403
+        # Header fallback for error code
+        real_c.request_bytes = lambda _m, _u, **_kw: (401, {"X-PowerBI-Error-Info": "ExecuteQueriesDisabled"}, b"")  # type: ignore[method-assign]
+        st401, _, msg401 = real_c.execute_dax_info_query("ws-1", "ds-1", "columns")
+        assert st401 == 401 and "ExecuteQueriesDisabled" in msg401 and "Dataset Execute Queries REST API" in msg401
+
+        # (c) Correction 4: Model page #sec-overview shows Refresh status ONCE (status pill only, no top-right header badge)
+        sec_ov_chunk = m_prod_html[m_prod_html.index('id="sec-overview"') : m_prod_html.index('id="sec-schema"')]
+        assert sec_ov_chunk.count("Refresh:") == 1, f"Expected Refresh: once in #sec-overview, got {sec_ov_chunk.count('Refresh:')}"
+        ov_hdr_chunk = sec_ov_chunk[: sec_ov_chunk.index('class="overview-status-row"')]
+        assert "Refresh:" not in ov_hdr_chunk, "Refresh badge must not appear in #sec-overview top-right header"
+
+        # (d) Small fix: read_arrow_ipc_stream() turns corrupted/out-of-range inputs into ArrowIpcError (never IndexError)
+        # Build a valid dictionary batch then corrupt a dictionary index to 999
+        corrupt_dict_stream = _build_synthetic_arrow_stream(
+            [("[TABLE_ID]", "utf8", True)], [["OnlyTable"]], compress_lz4=False
+        )
+        # Patch dictionary index 0 (4-byte int32 near end before EOS) to 999
+        patched_dict = bytearray(corrupt_dict_stream)
+        patched_dict[-16:-12] = _struct.pack("<i", 999)
+        for bad_blob in [
+            bytes(patched_dict),
+            b"\xff\xff\xff\xff\x08\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+            cols_stream[:-5],
+            b"\xff\xff\xff\xff\x10\x00\x00\x00" + b"\x04\x00\x00\x00" + b"\x00" * 12,
+        ]:
+            try:
+                read_arrow_ipc_stream(bad_blob)
+                # Empty valid stream or error must not raise IndexError
+            except ArrowIpcError:
+                pass
+            except IndexError as ie:
+                raise AssertionError(f"read_arrow_ipc_stream leaked IndexError: {ie}") from ie
+
+        # (e) Correction 1: Parallel 4-worker scan_service_model_sizes + intermediate saves + shared limiter + CapacityLimitExceeded stop
+        import threading as _threading
+        import time as _time
+        from pbi_catalog.api import CapacityLimitExceededError
+
+        store_par = CatalogStore(tmp / "cat_par")
+        st_p = store_par.load()
+        st_p["workspaces"] = {
+            "ws-ded": {"id": "ws-ded", "name": "Dedicated WS", "is_dedicated": True, "capacity_sku": "F64"},
+            "ws-pro": {"id": "ws-pro", "name": "Pro WS", "is_dedicated": False, "capacity_sku": "Pro"},
+        }
+        st_p["models"] = {
+            f"ds-{i}": {
+                "id": f"ds-{i}",
+                "name": f"Model {i}",
+                "workspace_id": "ws-ded",
+                "workspace": "Dedicated WS",
+                "definition_status": "ok",
+            }
+            for i in range(6)
+        }
+        store_par.save(st_p)
+
+        active_now = 0
+        peak_active = 0
+        act_lock = _threading.Lock()
+        save_calls = 0
+        orig_save = store_par.save
+
+        def _counting_save(s_obj):
+            nonlocal save_calls
+            save_calls += 1
+            return orig_save(s_obj)
+
+        store_par.save = _counting_save  # type: ignore[method-assign]
+
+        class _ParClient:
+            def execute_dax_info_query(self, _ws_id: str, _ds_id: str, query_kind: str):
+                nonlocal active_now, peak_active
+                with act_lock:
+                    active_now += 1
+                    peak_active = max(peak_active, active_now)
+                _time.sleep(0.06)
+                with act_lock:
+                    active_now -= 1
+                return (200, t_cols[0].rows, "") if query_kind == "columns" else (200, t_segs[0].rows, "")
+
+        WorkspaceScanner(_ParClient(), store_par, log_fn=lambda _m: None).scan_service_model_sizes(
+            pace_requests=False, max_workers=4, save_every=2
+        )
+        assert peak_active >= 2, f"Expected parallel workers active simultaneously, peak={peak_active}"
+        assert save_calls >= 3, f"Expected intermediate state saves during scan, got {save_calls}"
+
+        # Shared limiter check on Pro workspace (2 calls = 1 model -> >= 1.45s gap between call 1 & call 2)
+        store_pro = CatalogStore(tmp / "cat_pro")
+        sp_st = store_pro.load()
+        sp_st["workspaces"] = {"ws-pro": {"id": "ws-pro", "name": "Pro WS", "is_dedicated": False, "capacity_sku": "Pro"}}
+        sp_st["models"] = {"ds-pro": {"id": "ds-pro", "name": "Pro M", "workspace_id": "ws-pro", "workspace": "Pro WS", "definition_status": "ok"}}
+        store_pro.save(sp_st)
+        call_times: list[float] = []
+
+        class _ProTimingClient:
+            def execute_dax_info_query(self, _ws_id: str, _ds_id: str, query_kind: str):
+                call_times.append(_time.monotonic())
+                return (200, t_cols[0].rows, "") if query_kind == "columns" else (200, t_segs[0].rows, "")
+
+        WorkspaceScanner(_ProTimingClient(), store_pro, log_fn=lambda _m: None).scan_service_model_sizes(
+            pace_requests=True, max_workers=4
+        )
+        assert len(call_times) == 2 and (call_times[1] - call_times[0]) >= 1.40, (
+            f"Pro limiter must enforce <=40/min (~1.5s gap), got {call_times[1] - call_times[0]:.3f}s"
+        )
+
+        # CapacityLimitExceeded stops all workers cleanly
+        store_cap = CatalogStore(tmp / "cat_cap")
+        sc_st = store_cap.load()
+        sc_st["workspaces"] = {"ws-ded": {"id": "ws-ded", "name": "Dedicated WS", "is_dedicated": True, "capacity_sku": "F64"}}
+        sc_st["models"] = {
+            f"ds-c{i}": {"id": f"ds-c{i}", "name": f"Cap M{i}", "workspace_id": "ws-ded", "workspace": "Dedicated WS", "definition_status": "ok"}
+            for i in range(8)
+        }
+        store_cap.save(sc_st)
+        cap_calls = 0
+
+        class _CapFailClient:
+            def execute_dax_info_query(self, _ws_id: str, _ds_id: str, _query_kind: str):
+                nonlocal cap_calls
+                cap_calls += 1
+                raise CapacityLimitExceededError("HTTP 429 CapacityLimitExceeded")
+
+        WorkspaceScanner(_CapFailClient(), store_cap, log_fn=lambda _m: None).scan_service_model_sizes(
+            pace_requests=False, max_workers=4
+        )
+        # At most initial batch of workers (<= 4) hit the endpoint before stop_event halts remaining queued tasks
+        assert cap_calls <= 4, f"CapacityLimitExceeded must halt all workers early, got {cap_calls} calls"
+
+        print("  [v1.3 Step B] Arrow IPC (LZ4/dict/IsError/caps), _assert_readonly, service size precedence, 4-worker parallel/limiter/429, 3 Step A + 4 Step B fixes, B1/B2 UI & Studio: OK")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v13_step_c_cleanup_dialog_and_special_names():
+    """Verify Step C unified cleanup dialog data, C# escaping, Hidden-page-only exclusion, and grey unavailable states."""
+    import re as _re
+    from pbi_catalog.analyzer import analyze_model
+    from pbi_catalog.mcp_tools import generate_cleanup_csx
+    from pbi_catalog.portal import PORTAL_COMMON_JS, generate_portal
+    from pbi_catalog.store import CatalogStore
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_step_c_"))
+    try:
+        store = CatalogStore(tmp / "cat_c")
+        special_tbl = 'Sales "Q1" (Réel)\\2026'
+        special_col = 'Cost "Net" (EUR)\\Tax'
+        accent_col = "Café Ratio (é/è)"
+        special_meas = 'Margin "Gross" (Réel)\\YTD'
+
+        tmdl_special = {
+            "definition/tables/Special.tmdl": (
+                f"table '{special_tbl}'\n"
+                "\tcolumn ActiveCol\n\t\tdataType: int64\n\t\tsourceColumn: ActiveCol\n"
+                "\tcolumn HiddenOnlyCol\n\t\tdataType: string\n\t\tsourceColumn: HiddenOnlyCol\n"
+                f"\tcolumn '{special_col}'\n\t\tdataType: double\n\t\tsourceColumn: CostNet\n"
+                f"\tcolumn '{accent_col}'\n\t\tdataType: string\n\t\tsourceColumn: CafeRatio\n"
+                "\tmeasure 'Used Measure' = SUM('" + special_tbl + "'[ActiveCol])\n\t\tformatString: #,0\n"
+                "\tmeasure 'HiddenOnlyMeas' = COUNTROWS('" + special_tbl + "')\n\t\tformatString: #,0\n"
+                f"\tmeasure '{special_meas}' = [Used Measure] * 2\n\t\tformatString: #,0\n"
+                "\tpartition Special = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet\n\t\t\t\tSource = Sql.Database(\"demo\", \"DB\")\n\t\t\tin Source\n"
+            ),
+        }
+        store.write_tmdl_bundle("Special Model", "ds-sp", tmdl_special)
+        store.write_tmdl_bundle("NoLayout Model", "ds-nl", tmdl_special)
+        store.write_vpax_metrics(
+            "ds-sp",
+            {
+                "source": "service",
+                "source_label": "Model size (Power BI Service)",
+                "is_ram": True,
+                "imported_at": "2026-12-30T14:00:00Z",
+                "model": {"total_size_bytes": 10_485_760, "total_size_mb": 10.0, "ri_violations_count": None},
+                "tables": {special_tbl: {"total_size_bytes": 10_485_760, "total_size_mb": 10.0, "pct_of_model": 100.0}},
+                "columns": {
+                    f"{special_tbl}[{special_col}]": {"table": special_tbl, "column": special_col, "total_size_bytes": 3_145_728, "cardinality": None},
+                    f"{special_tbl}[{accent_col}]": {"table": special_tbl, "column": accent_col, "total_size_bytes": 2_097_152, "cardinality": None},
+                },
+            },
+        )
+        store.write_report_layout(
+            "rep-sp",
+            {
+                "layout_version": 3,
+                "pages": [
+                    {
+                        "name": "Main Page",
+                        "hidden": False,
+                        "page_type": "Default",
+                        "visuals": [
+                            {"id": "v1", "type": "card", "title": "Used", "fields": [{"entity": special_tbl, "property": "Used Measure", "kind": "measure"}]},
+                        ],
+                    },
+                    {
+                        "name": "Secret Draft",
+                        "hidden": True,
+                        "page_type": "Default",
+                        "visuals": [
+                            {
+                                "id": "v2",
+                                "type": "tableEx",
+                                "title": "Hidden Only",
+                                "fields": [
+                                    {"entity": special_tbl, "property": "HiddenOnlyCol", "kind": "column"},
+                                    {"entity": special_tbl, "property": "HiddenOnlyMeas", "kind": "measure"},
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        )
+        st = store.load()
+        st["workspaces"] = {"ws-c": {"id": "ws-c", "name": "Cleanup WS", "capacity_sku": "F64"}}
+        st["models"] = {
+            "ds-sp": {"id": "ds-sp", "name": "Special Model", "workspace_id": "ws-c", "workspace": "Cleanup WS", "definition_status": "ok"},
+            "ds-nl": {"id": "ds-nl", "name": "NoLayout Model", "workspace_id": "ws-c", "workspace": "Cleanup WS", "definition_status": "ok"},
+        }
+        st["reports"] = {
+            "rep-sp": {"id": "rep-sp", "name": "Special Report", "workspace_id": "ws-c", "workspace": "Cleanup WS", "dataset_id": "ds-sp"},
+        }
+        store.save(st)
+
+        # 1. Verify Python generate_cleanup_csx escaping & zero Delete() in hide mode & Hidden-page-only excluded
+        analysis_sp = analyze_model(
+            st["models"]["ds-sp"],
+            store.read_tmdl_bundle("Special Model", "ds-sp"),
+            reports=[{"id": "rep-sp", "name": "Special Report", "workspace": "Cleanup WS", "workspace_id": "ws-c", "layout": store.read_report_layout("rep-sp")}],
+            vpax_metrics=store.read_vpax_metrics("ds-sp"),
+        )
+        csx_hide = generate_cleanup_csx(analysis_sp, action="hide", field_type="all")["script_csx"]
+        csx_del = generate_cleanup_csx(analysis_sp, action="delete", field_type="all")["script_csx"]
+        assert "Delete()" not in csx_hide, "Hide script must never contain Delete() even as comments"
+        assert 'Sales \\"Q1\\" (Réel)\\\\2026' in csx_hide
+        assert 'Cost \\"Net\\" (EUR)\\\\Tax' in csx_hide
+        assert "Café Ratio (é/è)" in csx_hide
+        assert 'Margin \\"Gross\\" (Réel)\\\\YTD' in csx_hide
+        assert "HiddenOnlyCol" not in csx_hide and "HiddenOnlyMeas" not in csx_hide
+        assert "m.Delete();" in csx_del and "c.Delete();" in csx_del
+        assert "HiddenOnlyCol" not in csx_del and "HiddenOnlyMeas" not in csx_del
+
+        # 2. Portal HTML checks: 3 entry points, zero direct export, per-column RAM bytes, Hidden-page-only absent
+        idx = generate_portal(store)
+        models_dir = idx.parent / "models"
+        sp_html = next(p for p in models_dir.glob("*.html") if "special-model" in p.name).read_text(encoding="utf-8")
+        nl_html = next(p for p in models_dir.glob("*.html") if "nolayout-model" in p.name).read_text(encoding="utf-8")
+
+        assert "data-export-csx" not in sp_html and "Export Cleanup (.csx)" not in sp_html
+        assert "data-export-csx" not in PORTAL_COMMON_JS
+        assert 'data-open-cleanup-dialog="columns"' in sp_html
+        assert 'data-open-cleanup-dialog="measures"' in sp_html
+        assert 'data-open-cleanup-dialog="both"' in sp_html
+        assert sp_html.count("Clean up unused fields...") == 3
+
+        m_json = _re.search(r'<script type="application/json" id="cleanupDialogData">(.*?)</script>', sp_html, _re.S)
+        assert m_json is not None
+        dlg_data = json.loads(m_json.group(1).replace("<\\/", "</"))
+        assert dlg_data["ram_savings_applicable"] is True
+        col_names = [c["name"] for c in dlg_data["columns"]]
+        meas_names = [m["name"] for m in dlg_data["measures"]]
+        assert special_col in col_names and accent_col in col_names
+        assert special_meas in meas_names
+        assert "HiddenOnlyCol" not in col_names, "Hidden page only column must NEVER be in cleanup dialog list"
+        assert "HiddenOnlyMeas" not in meas_names, "Hidden page only measure must NEVER be in cleanup dialog list"
+        by_c = {c["name"]: c for c in dlg_data["columns"]}
+        assert by_c[special_col]["size_bytes"] == 3_145_728 and by_c[special_col]["ram_eligible"] is True
+        assert by_c[accent_col]["size_bytes"] == 2_097_152 and by_c[accent_col]["ram_eligible"] is True
+
+        # 3. Model WITHOUT scanned report layouts: grey keyboard-focusable Unused + Clean up buttons with exact Studio checkbox name
+        assert 'id="cleanupDialogData"' not in nl_html
+        assert 'aria-disabled="true" data-unavailable-note="colUnavailableNote"' in nl_html
+        assert 'aria-disabled="true" data-unavailable-note="daxUnavailableNote"' in nl_html
+        assert 'aria-disabled="true" data-open-cleanup-dialog="both" data-unavailable-note="cleanupUnavailableNote"' in nl_html
+        assert "Include report visual layouts &amp; report-level DAX" in nl_html
+        # Ensure buttons are NOT native disabled (so Tab keyboard focus works)
+        for seg in _re.findall(r'<button[^>]*is-unavailable[^>]*>', nl_html):
+            assert " disabled" not in seg, f"Grey unavailable button must use aria-disabled, not native disabled: {seg}"
+
+        # 4. Step C Corrections (1-4): Delete dependencies (direct & indirect), code-injection sanitization, sticky footer, Close style
+        from pbi_catalog.mcp_tools import _cs_comment_sanitize, _cs_escape, compute_unused_dependents
+
+        tmdl_deps = {
+            "definition/tables/BaseTbl.tmdl": (
+                "table BaseTbl\n"
+                "\tcolumn Id\n\t\tdataType: int64\n\t\tsourceColumn: Id\n"
+                "\tmeasure ActiveKPI = COUNTROWS(BaseTbl)\n\t\tformatString: #,0\n"
+                "\tmeasure ZBase = SUM(BaseTbl[Id])\n\t\tformatString: #,0\n"
+                "\tmeasure ZDerived = [ZBase] * 2\n\t\tformatString: #,0\n"
+                "\tpartition BaseTbl = m\n\t\tmode: import\n\t\tsource = let Source = #table({}, {}) in Source\n"
+            ),
+            "definition/tables/OtherTbl.tmdl": (
+                "table OtherTbl\n"
+                "\tcolumn Tag\n\t\tdataType: string\n\t\tsourceColumn: Tag\n"
+                "\tmeasure ZTop = [ZDerived] + 1\n\t\tformatString: #,0\n"
+                "\tpartition OtherTbl = m\n\t\tmode: import\n\t\tsource = let Source = #table({}, {}) in Source\n"
+            ),
+        }
+        store.write_tmdl_bundle("DepModel", "ds-dep", tmdl_deps)
+        store.write_report_layout(
+            "rep-dep",
+            {
+                "layout_version": 3,
+                "pages": [
+                    {
+                        "name": "P1",
+                        "visuals": [{"id": "v1", "type": "card", "title": "Active", "fields": [{"entity": "BaseTbl", "property": "ActiveKPI", "kind": "measure"}]}],
+                    }
+                ],
+            },
+        )
+        evil_name = "X\nModel.Tables[0].Delete(); //\r\u0085\u2028\u2029"
+        a_dep = analyze_model(
+            {"id": "ds-dep", "name": evil_name, "workspace_id": "ws-c", "workspace": "WS\u2028Inject"},
+            store.read_tmdl_bundle("DepModel", "ds-dep"),
+            reports=[{"id": "rep-dep", "name": "R", "workspace": "WS", "workspace_id": "ws-c", "layout": store.read_report_layout("rep-dep")}],
+        )
+        # (a) Correction 1: direct + indirect dependents block Delete via include_fields, exclude_fields, and table
+        del_inc = generate_cleanup_csx(a_dep, action="delete", include_fields=["ZBase"])
+        assert del_inc.get("blocked") is True and del_inc["script_csx"] == ""
+        assert "BaseTbl[ZDerived]" in del_inc["missing_dependents"]
+        assert "OtherTbl[ZTop]" in del_inc["missing_dependents"]
+        del_exc = generate_cleanup_csx(a_dep, action="delete", exclude_fields=["ZTop"])
+        assert del_exc.get("blocked") is True and del_exc["script_csx"] == ""
+        assert "OtherTbl[ZTop]" in del_exc["missing_dependents"]
+        del_tbl = generate_cleanup_csx(a_dep, action="delete", table="BaseTbl")
+        assert del_tbl.get("blocked") is True and del_tbl["script_csx"] == ""
+        assert "OtherTbl[ZTop]" in del_tbl["missing_dependents"]
+        # Selecting all 3 allows Delete (leaf-first: ZTop -> ZDerived -> ZBase)
+        del_all = generate_cleanup_csx(a_dep, action="delete", include_fields=["ZBase", "ZDerived", "ZTop"])
+        assert not del_all.get("blocked") and del_all["script_csx"]
+        assert del_all["script_csx"].index("ZTop") < del_all["script_csx"].index("ZDerived") < del_all["script_csx"].index("ZBase")
+        # Hide remains allowed for ZBase alone!
+        hide_base = generate_cleanup_csx(a_dep, action="hide", include_fields=["ZBase"])
+        assert not hide_base.get("blocked") and "m.IsHidden = true;" in hide_base["script_csx"]
+
+        # (b) Correction 2: Code-injection via model/workspace/field names neutralized in comments & literals
+        for ln in hide_base["script_csx"].splitlines():
+            assert not ln.lstrip().startswith("Model.Tables[0].Delete()"), f"Comment injection leaked executable line: {ln!r}"
+        assert "\u0085" not in hide_base["script_csx"] and "\u2028" not in hide_base["script_csx"] and "\u2029" not in hide_base["script_csx"]
+        tricky_names = [
+            'X\nModel.Tables[0].Delete(); //',
+            'Line\r\nBreak\u0085Next\u2028Para\u2029End',
+            'Quote "A" \\ Backslash (Paren) [Brack] Café é/è',
+            'Ctrl\x00Null\x07Bell\tTab\x1fSep\x7fDel',
+        ]
+        for tn in tricky_names:
+            esc_v = _cs_escape(tn)
+            assert "\n" not in esc_v and "\r" not in esc_v and "\u0085" not in esc_v and "\u2028" not in esc_v and "\u2029" not in esc_v
+            cmt_v = _cs_comment_sanitize(tn)
+            assert "\n" not in cmt_v and "\r" not in cmt_v and "\u0085" not in cmt_v and "\u2028" not in cmt_v and "\u2029" not in cmt_v
+
+        # (c) Correction 3 & 4: Sticky footer outside scroll area, preventScroll, preselected type first, styled Close button
+        assert 'class="pbi-modal-ftr"' in PORTAL_COMMON_JS
+        assert "preventScroll: true" in PORTAL_COMMON_JS
+        assert 'initialScope === "measures"' in PORTAL_COMMON_JS
+        assert 'class="pbi-modal-close-btn" id="cleanupCloseBtn"' in PORTAL_COMMON_JS
+        assert "#cleanupSelectDepsBtn" in PORTAL_COMMON_JS
+
+        print("  [v1.3 Step C] unified cleanup dialog data, Delete dependency blocker, C# injection guard, sticky footer, Close style & grey unavailable controls: OK")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v13_step_d_help_guide_anchors_labels_and_budget():
+    """Verify Step D single-source help, BPA rule sync, anchor/label validation, standalone hiding, and <=40KB SharePoint budget."""
+    import re as _re
+    import urllib.request
+
+    from pbi_catalog.bpa_rules import get_bpa_rule_catalog
+    from pbi_catalog.export_bundle import build_single_model_export, build_site_export
+    from pbi_catalog.help_content import (
+        HELP_INTROS,
+        HELP_POPOVERS,
+        HELP_VIEWS,
+        UI_CONTROL_LABELS,
+        build_help_drawer_payload,
+        get_all_guide_anchors,
+        render_guide_html,
+    )
+    from pbi_catalog.portal import PORTAL_COMMON_JS
+    from pbi_catalog.store import CatalogStore
+    from pbi_catalog.web_ui import create_studio_server
+
+    # 1. Single-source content rules: zero em-dashes, zero P0/P1/P2, zero .vpax, zero CDN links, zero '?' shortcut
+    g_html = render_guide_html("1.3.0")
+    payload = build_help_drawer_payload()
+    combined = g_html + json.dumps(payload, ensure_ascii=False) + json.dumps(HELP_INTROS, ensure_ascii=False)
+    assert "\u2014" not in combined, "Help content must contain zero em-dashes"
+    assert "vpax" not in combined.lower(), "Help content must contain zero .vpax mentions"
+    for forbidden in ("P0", "P1", "P2"):
+        assert forbidden not in combined, f"Help content must not use {forbidden}"
+    assert "http://" not in g_html and "https://" not in g_html, "guide.html must have zero external links/CDNs"
+    assert 'key === "?"' not in PORTAL_COMMON_JS and "key === '?'" not in PORTAL_COMMON_JS, "No '?' keyboard shortcut"
+
+    # Model size honesty points & text refinements (points 5-8)
+    ms_text = (HELP_POPOVERS["model_size"]["body"] + "\n" + g_html).lower()
+    assert "off by default" in ms_text
+    assert "dataset execute queries rest api" in ms_text
+    assert "pro workspaces have not been tested" in ms_text
+    assert "time the scan ran" in ms_text
+    assert "no credentials saved on disk" not in combined.lower()
+    assert "tab 3" not in combined.lower()
+    assert "3. Ask AI (Copilot / Claude MCP)" in combined
+    assert "Columns are loaded into memory when needed, so the tool shows no RAM savings for unused columns." in combined
+    assert "--fail-level" in g_html and "medium" in g_html and "low" in g_html
+    assert "open the portal from Studio" in g_html
+
+    # Bug 1-4 static contracts (popover positioning & no focusin open, guide anchor handler, no DOM clone export, legend colors)
+    assert "popRect.height" in PORTAL_COMMON_JS and "r.top - pad - popH" in PORTAL_COMMON_JS
+    assert "cloneNode(true)" not in PORTAL_COMMON_JS, "Broken DOM-cloning HTML export outside Studio must be removed"
+    assert "Open this portal from Studio to create this export." in PORTAL_COMMON_JS
+    assert 'closest(\'a[href^="#"]\')' in g_html and "scrollToGuideAnchor" in g_html
+    from pbi_catalog.portal import PORTAL_CSS
+    assert ".legend-dot.is-single { width: 18px; height: 2.5px; border-radius: 2px; background: #0b63ce; }" in PORTAL_CSS
+    assert ".legend-dot.is-bidi { width: 18px; height: 2.5px; border-radius: 2px; background: #d97706; }" in PORTAL_CSS
+    assert ".legend-dot.is-inactive { width: 18px; height: 0; border-radius: 0; border-top: 2.5px dashed #0b63ce;" in PORTAL_CSS
+    assert ".legend-dot.is-upstream { background: #0f766e; }" in PORTAL_CSS
+    assert ".legend-dot.is-downstream { background: #7c3aed; }" in PORTAL_CSS
+    lin_items = payload["legends"]["lineage"]["items"]
+    assert any(it["swatch"] == "" and "Click any node" in it["desc"] for it in lin_items)
+    from pbi_catalog.web_ui import STUDIO_HTML
+    assert "credentials are never stored on disk" not in STUDIO_HTML.lower()
+    assert "The access token stays in memory and is not written to disk." in STUDIO_HTML
+    assert r"%LOCALAPPDATA%\PbiDocGenerator\browser_profile" in STUDIO_HTML
+    readme_txt = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    assert r"%LOCALAPPDATA%\PbiDocGenerator\browser_profile" in readme_txt
+
+    # Export/Publish privacy guard (#pubAnonChk) & disabled button CSS
+    assert "Print does not anonymize. Download the anonymized HTML first, then print that file." in PORTAL_COMMON_JS
+    assert "Governance Backlog (.csv) does not anonymize." in PORTAL_COMMON_JS
+    assert "#pbiPublishModal button:disabled" in PORTAL_CSS and "cursor: not-allowed" in PORTAL_CSS
+    assert "HTML, .zip, and SharePoint exports" in g_html
+
+    # Anonymized standalone export from Studio must contain zero owner emails or personal names (including print banner!)
+    from pbi_catalog.portal import generate_portal as _gen_portal
+    tmp_anon = Path(tempfile.mkdtemp(prefix="pbidoc_v13_anon_"))
+    try:
+        st_anon = CatalogStore(tmp_anon / "cat")
+        st_anon.write_tmdl_bundle(
+            "Payroll Model",
+            "ds-pay",
+            {
+                "definition/tables/Salary.tmdl": (
+                    "table Salary\n\tcolumn EmpId\n\t\tdataType: int64\n\t\tsourceColumn: EmpId\n"
+                    "\tpartition Salary = m\n\t\tmode: import\n\t\tsource = let Source = #table({}, {}) in Source\n"
+                )
+            },
+        )
+        s_obj = st_anon.load()
+        s_obj["workspaces"] = {"ws-pay": {"id": "ws-pay", "name": "HR PROD"}}
+        s_obj["models"] = {
+            "ds-pay": {
+                "id": "ds-pay",
+                "name": "Payroll Model",
+                "workspace_id": "ws-pay",
+                "workspace": "HR PROD",
+                "configured_by": "jane.doe@example.org",
+                "definition_status": "ok",
+                "workspace_users": [{"displayName": "Jane Doe", "emailAddress": "jane.doe@example.org", "groupUserAccessRight": "Admin", "principalType": "User"}],
+            }
+        }
+        st_anon.save(s_obj)
+        _gen_portal(st_anon, anonymous=False)
+        pay_slug = next(p.stem for p in (st_anon.portal_dir / "models").glob("*.html"))
+        anon_sa = build_single_model_export(st_anon, pay_slug, tmp_anon / "anon_standalone.html", anonymous=True)
+        anon_txt = anon_sa.read_text(encoding="utf-8")
+        assert "jane.doe@example.org" not in anon_txt, "Anonymized standalone leaked owner/user email!"
+        assert "Jane Doe" not in anon_txt, "Anonymized standalone leaked personal name!"
+        assert "Owner: <b>Anonymized</b>" in anon_txt
+    finally:
+        shutil.rmtree(tmp_anon, ignore_errors=True)
+
+    # 2. All 14 BPA rules from get_bpa_rule_catalog() appear in guide.html
+    from pbi_catalog.security import esc as _esc
+
+    catalog_rules = get_bpa_rule_catalog()
+    assert len(catalog_rules) == 14
+    for r in catalog_rules:
+        assert r["rule_id"] in g_html and _esc(r["title"]) in g_html
+
+    # 3. Every guide anchor referenced in help links & guide TOC exists in guide.html
+    valid_anchors = get_all_guide_anchors()
+    for a in valid_anchors:
+        assert f'id="{a}"' in g_html, f"Missing anchor id={a} in guide.html"
+    for toc_a in _re.findall(r'href="#([^"]+)"', g_html):
+        assert f'id="{toc_a}"' in g_html, f"Broken TOC link #{toc_a} in guide.html"
+    for vk, vo in HELP_VIEWS.items():
+        for gl in vo.get("guide_links") or []:
+            assert gl["anchor"] in valid_anchors, f"Broken guide link {gl} in view {vk}"
+    for pk, po in HELP_POPOVERS.items():
+        assert po["guide_anchor"] in valid_anchors, f"Broken guide anchor in popover {pk}"
+    for ik, io_item in HELP_INTROS.items():
+        assert io_item["guide_anchor"] in valid_anchors, f"Broken guide anchor in intro {ik}"
+
+    # 4. Every UI control label referenced in help exists literally in Studio / Portal / Widgets source
+    pkg_dir = Path(__file__).resolve().parent.parent / "pbi_catalog"
+    ui_src = (
+        (pkg_dir / "web_ui.py").read_text(encoding="utf-8")
+        + "\n"
+        + (pkg_dir / "portal.py").read_text(encoding="utf-8")
+        + "\n"
+        + (pkg_dir / "portal_widgets.py").read_text(encoding="utf-8")
+    )
+    for lbl in UI_CONTROL_LABELS:
+        assert (lbl in ui_src) or (lbl.replace("&", "&amp;") in ui_src), f"Help references UI label not found verbatim in UI: {lbl!r}"
+
+    # 5. SharePoint demo single-file <= +40 KB help budget + guide.html packed + standalone hides guide
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_demo_portal as bdp
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_step_d_"))
+    studio_srv = None
+    try:
+        demo_cat = tmp / "demo"
+        idx = bdp.build_demo(demo_cat)
+        assert (idx.parent / "guide.html").is_file()
+        assert (idx.parent / "assets" / "help_data.js").is_file()
+        sp_file = build_site_export(CatalogStore(demo_cat), tmp / "demo_sp.html", single_file_only=True)
+        sp_size = sp_file.stat().st_size
+        # Step C baseline measured before Step D: 218,354 bytes; budget <= +40 KB (40,960 bytes) -> <= 259,314 bytes
+        step_c_baseline = 218_354
+        delta_bytes = sp_size - step_c_baseline
+        assert delta_bytes <= 40 * 1024, f"Step D exceeded 40 KB SharePoint budget: +{delta_bytes} bytes ({delta_bytes / 1024:.2f} KB)"
+        sp_txt = sp_file.read_text(encoding="utf-8")
+        assert '"guide.html"' in sp_txt and '"assets/help_data.js"' in sp_txt
+
+        # Standalone model export: embeds PBI_HELP_DATA, marks data-standalone-model="1", does not embed guide.html
+        first_slug = next(p.stem for p in (idx.parent / "models").glob("*.html"))
+        sa_file = build_single_model_export(CatalogStore(demo_cat), first_slug, tmp / "standalone.html")
+        sa_txt = sa_file.read_text(encoding="utf-8")
+        assert 'data-standalone-model="1"' in sa_txt
+        assert "window.PBI_HELP_DATA=" in sa_txt
+        assert "PBI Doc Generator User Guide" not in sa_txt
+
+        # Studio HTTP endpoints: / serves Help button + intro strip, /guide.html returns 200 with all 14 BPA rules
+        studio_srv, _ = create_studio_server(demo_cat, host="127.0.0.1", port=0)
+        port = studio_srv.server_address[1]
+        t_srv = threading.Thread(target=studio_srv.serve_forever, daemon=True)
+        t_srv.start()
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r_home:
+            home_body = r_home.read().decode("utf-8")
+            assert 'id="btnStudioHelp"' in home_body and 'id="studioIntroStrip"' in home_body
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/guide.html", timeout=5) as r_g:
+            assert r_g.status == 200
+            g_body = r_g.read().decode("utf-8")
+            assert "BPA-DAX-001" in g_body and "BPA-FMT-001" in g_body
+
+        print(f"  [v1.3 Step D] single-source help, 14 BPA sync, anchors & literal UI labels, standalone hiding, Studio /guide.html, SP delta +{delta_bytes / 1024:.2f} KB (<= 40 KB): OK")
+    finally:
+        if studio_srv:
+            studio_srv.shutdown()
+            studio_srv.server_close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_v13_broken_visual_classification_pbir_and_legacy() -> None:
+    """Suite 29: Verify central broken-visual / active-filter / report-DAX / leftover / bookmark
+    classification in BOTH PBIR and PBIR-Legacy formats, used-field preservation for sort/formatting/filters,
+    and exact count parity across Portal, CSV rows, MCP, X-Ray, and Diff/CI.
+    """
+    import re
+
+    from pbi_catalog.analyzer import analyze_model, summarize_report_broken_state
+    from pbi_catalog.mcp_server import CatalogMcpEngine
+    from pbi_catalog.mcp_tools import collect_unused_fields, diff_semantic_models, generate_cleanup_csx
+    from pbi_catalog.portal import generate_portal
+    from pbi_catalog.report_parser import parse_legacy_report_json, parse_pbir_files_map
+    from pbi_catalog.store import CatalogStore
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_brk_cls_"))
+    try:
+        tmdl_bundle = """// ===== definition/tables/FactOrders.tmdl
+table FactOrders
+\tcolumn OrderId
+\t\tdataType: int64
+\tcolumn OrderAmount
+\t\tdataType: decimal
+\tcolumn ValidSortCol
+\t\tdataType: int64
+\tcolumn ValidFmtCol
+\t\tdataType: string
+\tcolumn ValidEmptyFilterCol
+\t\tdataType: string
+\tcolumn ValidActiveFilterCol
+\t\tdataType: string
+\tcolumn ValidBookmarkCol
+\t\tdataType: string
+\tcolumn TrulyUnusedCol
+\t\tdataType: string
+\tmeasure 'Total Revenue' = SUM(FactOrders[OrderAmount])
+\t\tformatString: #,0
+\tpartition FactOrders = m
+\t\tmode: import
+\t\tsource =
+\t\t\tlet Source = Sql.Database("srv.demo.local", "SalesDb") in Source
+"""
+        clean_small_tmdl = """// ===== definition/tables/FactOrders.tmdl
+table FactOrders
+\tcolumn OrderId
+\t\tdataType: int64
+\tcolumn OrderAmount
+\t\tdataType: decimal
+\tcolumn ValidSortCol
+\t\tdataType: int64
+\tcolumn ValidFmtCol
+\t\tdataType: string
+\tcolumn ValidEmptyFilterCol
+\t\tdataType: string
+\tmeasure 'Total Revenue' = SUM(FactOrders[OrderAmount])
+\t\tformatString: #,0
+\tpartition FactOrders = m
+\t\tmode: import
+\t\tsource =
+\t\t\tlet Source = Sql.Database("srv.demo.local", "SalesDb") in Source
+"""
+        m_meta = {
+            "id": "ds-cls-1",
+            "name": "Contoso Orders Model",
+            "workspace_id": "ws-cls-1",
+            "workspace": "Contoso Analytics",
+            "configured_by": "owner@contoso.example",
+            "definition_status": "ok",
+        }
+
+        def _make_col_expr(col_name: str, src: str | None = None) -> dict:
+            if src:
+                return {"Column": {"Expression": {"SourceRef": {"Source": src}}, "Property": col_name}}
+            return {"Column": {"Expression": {"SourceRef": {"Entity": "FactOrders"}}, "Property": col_name}}
+
+        def _make_meas_expr(meas_name: str, src: str | None = None) -> dict:
+            if src:
+                return {"Measure": {"Expression": {"SourceRef": {"Source": src}}, "Property": meas_name}}
+            return {"Measure": {"Expression": {"SourceRef": {"Entity": "FactOrders"}}, "Property": meas_name}}
+
+        def _make_active_filter(col_name: str, val: str, name: str) -> dict:
+            return {
+                "name": name,
+                "field": _make_col_expr(col_name),
+                "type": "Categorical",
+                "filter": {
+                    "Version": 2,
+                    "From": [{"Name": "f", "Entity": "FactOrders"}],
+                    "Where": [
+                        {
+                            "Condition": {
+                                "In": {
+                                    "Expressions": [_make_col_expr(col_name, "f")],
+                                    "Values": [[{"Literal": {"Value": f"'{val}'"}}]],
+                                }
+                            }
+                        }
+                    ],
+                },
+            }
+
+        def _make_empty_filter(col_name: str, name: str) -> dict:
+            return {
+                "name": name,
+                "field": _make_col_expr(col_name),
+                "type": "Categorical",
+            }
+
+        # ------------------------------------------------------------------
+        # Build IDENTICAL test scenarios in BOTH PBIR and PBIR-Legacy!
+        # Scenarios across separate focused reports so every verdict / count is tested cleanly:
+        #   R1 (DataRole + DataRole&Sort + BrokenDataReportDax): 3 broken visuals (v_data, v_both, v_dax)
+        #   R2 (SortOnly + FmtOnly + EmptyFiltersOnly): 0 broken visuals, 0 warnings, Advice leftovers ONLY + existing sort/fmt/empty-filter used!
+        #   R3 (ActiveFiltersOnly: visual + page + report): 0 broken visuals, 3 active filter Warnings!
+        #   R4 (BookmarkMissingOnly + UnprojectedReportDax): 0 broken visuals, 1 bookmark Warning (no double count!), 1 unprojected report DAX Warning!
+        # ------------------------------------------------------------------
+
+        # --- PBIR builders ---
+        pbir_r1 = parse_pbir_files_map(
+            {
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps({"name": "P1", "displayName": "Sales Overview"}),
+                "definition/reportExtensions.json": json.dumps(
+                    {
+                        "entities": [
+                            {
+                                "name": "FactOrders",
+                                "measures": [
+                                    {"name": "Broken Data Role Measure", "expression": "SUM(FactOrders[MissingInDataDax])"}
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                # Visual 1: missing field in data role (2 missing fields in 1 visual -> still counts as 1 broken visual!)
+                "definition/pages/P1/visuals/v1/visual.json": json.dumps(
+                    {
+                        "name": "v1",
+                        "visual": {
+                            "visualType": "clusteredColumnChart",
+                            "query": {
+                                "queryState": {
+                                    "Category": {"projections": [{"field": _make_col_expr("DeletedDataColA")}]},
+                                    "Y": {"projections": [{"field": _make_col_expr("DeletedDataColB")}]},
+                                }
+                            },
+                        },
+                    }
+                ),
+                # Visual 2: missing field in data role AND missing field in Sort By together -> 1 broken visual + 1 leftover
+                "definition/pages/P1/visuals/v2/visual.json": json.dumps(
+                    {
+                        "name": "v2",
+                        "visual": {
+                            "visualType": "tableEx",
+                            "query": {
+                                "queryState": {
+                                    "Values": {"projections": [{"field": _make_col_expr("DeletedDataAndSortMain")}]},
+                                },
+                                "sortDefinition": {
+                                    "sort": [{"field": _make_col_expr("DeletedSortAlongsideData"), "direction": "Ascending"}]
+                                },
+                            },
+                        },
+                    }
+                ),
+                # Visual 3: report measure in a data role that references a missing field -> 1 broken visual
+                "definition/pages/P1/visuals/v3/visual.json": json.dumps(
+                    {
+                        "name": "v3",
+                        "visual": {
+                            "visualType": "card",
+                            "query": {
+                                "queryState": {
+                                    "Values": {"projections": [{"field": _make_meas_expr("Broken Data Role Measure")}]},
+                                }
+                            },
+                        },
+                    }
+                ),
+            }
+        )
+
+        pbir_r2_leftover_and_used = parse_pbir_files_map(
+            {
+                "definition/report.json": json.dumps(
+                    {
+                        "filterConfig": {
+                            "filters": [
+                                _make_empty_filter("DeletedRepEmptyFlt", "rf1"),
+                                _make_empty_filter("ValidEmptyFilterCol", "rf2"),
+                            ]
+                        }
+                    }
+                ),
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps(
+                    {
+                        "name": "P1",
+                        "displayName": "Leftover Page",
+                        "filterConfig": {"filters": [_make_empty_filter("DeletedPageEmptyFlt", "pf1")]},
+                    }
+                ),
+                # Visual with valid data role + missing Sort By ONLY + existing ValidSortCol
+                "definition/pages/P1/visuals/v_sort/visual.json": json.dumps(
+                    {
+                        "name": "v_sort",
+                        "visual": {
+                            "visualType": "barChart",
+                            "query": {
+                                "queryState": {"Y": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}},
+                                "sortDefinition": {
+                                    "sort": [
+                                        {"field": _make_col_expr("DeletedSortOnlyCol"), "direction": "Descending"},
+                                        {"field": _make_col_expr("ValidSortCol"), "direction": "Ascending"},
+                                    ]
+                                },
+                            },
+                        },
+                    }
+                ),
+                # Visual with valid data role + missing Conditional Formatting ONLY + existing ValidFmtCol
+                "definition/pages/P1/visuals/v_fmt/visual.json": json.dumps(
+                    {
+                        "name": "v_fmt",
+                        "visual": {
+                            "visualType": "card",
+                            "query": {"queryState": {"Values": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}}},
+                            "objects": {
+                                "labels": [
+                                    {"properties": {"color": {"solid": {"color": {"expr": _make_col_expr("DeletedFmtOnlyCol")}}}}},
+                                    {"properties": {"bg": {"solid": {"color": {"expr": _make_col_expr("ValidFmtCol")}}}}},
+                                ]
+                            },
+                        },
+                    }
+                ),
+                # Visual with valid data role + visual filter WITHOUT condition on missing field
+                "definition/pages/P1/visuals/v_emptyflt/visual.json": json.dumps(
+                    {
+                        "name": "v_emptyflt",
+                        "visual": {
+                            "visualType": "tableEx",
+                            "query": {"queryState": {"Values": {"projections": [{"field": _make_col_expr("OrderId")}]}}},
+                        },
+                        "filterConfig": {"filters": [_make_empty_filter("DeletedVisEmptyFlt", "vf1")]},
+                    }
+                ),
+            }
+        )
+
+        pbir_r3_active_filters = parse_pbir_files_map(
+            {
+                "definition/report.json": json.dumps(
+                    {
+                        "filterConfig": {
+                            "filters": [
+                                _make_active_filter("DeletedRepActiveFlt", "EU", "raf1"),
+                                _make_active_filter("ValidActiveFilterCol", "US", "raf2"),
+                            ]
+                        }
+                    }
+                ),
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps(
+                    {
+                        "name": "P1",
+                        "displayName": "Filtered Page",
+                        "filterConfig": {"filters": [_make_active_filter("DeletedPageActiveFlt", "Direct", "paf1")]},
+                    }
+                ),
+                "definition/pages/P1/visuals/v_af/visual.json": json.dumps(
+                    {
+                        "name": "v_af",
+                        "visual": {
+                            "visualType": "barChart",
+                            "query": {"queryState": {"Y": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}}},
+                        },
+                        "filterConfig": {"filters": [_make_active_filter("DeletedVisActiveFlt", "Active", "vaf1")]},
+                    }
+                ),
+            }
+        )
+
+        pbir_r4_bm_and_unproj_dax = parse_pbir_files_map(
+            {
+                "definition/pages/pages.json": json.dumps({"pageOrder": ["P1"]}),
+                "definition/pages/P1/page.json": json.dumps({"name": "P1", "displayName": "Bookmarks Page"}),
+                "definition/pages/P1/visuals/v_ok/visual.json": json.dumps(
+                    {
+                        "name": "v_ok",
+                        "visual": {
+                            "visualType": "card",
+                            "query": {"queryState": {"Values": {"projections": [{"field": _make_meas_expr("Total Revenue")}]}}},
+                        },
+                    }
+                ),
+                "definition/bookmarks/bm1.bookmark.json": json.dumps(
+                    {
+                        "name": "bm1",
+                        "displayName": "Legacy View",
+                        "explorationState": {
+                            "activeSection": "P1",
+                            "filters": {
+                                "byExpr": [
+                                    _make_col_expr("DeletedBookmarkOnlyCol"),
+                                    _make_col_expr("ValidBookmarkCol"),
+                                ]
+                            },
+                        },
+                    }
+                ),
+                "definition/reportExtensions.json": json.dumps(
+                    {
+                        "entities": [
+                            {
+                                "name": "FactOrders",
+                                "measures": [
+                                    {"name": "Unused Broken Report DAX", "expression": "SUM(FactOrders[DeletedUnprojDaxCol])"}
+                                ],
+                            }
+                        ]
+                    }
+                ),
+            }
+        )
+
+        # --- PBIR-Legacy builders (mirroring ALL same scenarios, including Select entries not in projections!) ---
+        legacy_r1 = parse_legacy_report_json(
+            {
+                "config": json.dumps(
+                    {
+                        "modelExtensions": [
+                            {
+                                "entities": [
+                                    {
+                                        "name": "FactOrders",
+                                        "measures": [
+                                            {"name": "Broken Data Role Measure", "expression": "SUM(FactOrders[MissingInDataDax])"}
+                                        ],
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Sales Overview",
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv1",
+                                        "singleVisual": {
+                                            "visualType": "clusteredColumnChart",
+                                            "projections": {"Category": [{"queryRef": "FactOrders.DeletedDataColA"}], "Y": [{"queryRef": "FactOrders.DeletedDataColB"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.DeletedDataColA", **_make_col_expr("DeletedDataColA", "f")},
+                                                    {"Name": "FactOrders.DeletedDataColB", **_make_col_expr("DeletedDataColB", "f")},
+                                                ],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv2",
+                                        "singleVisual": {
+                                            "visualType": "tableEx",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.DeletedDataAndSortMain"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.DeletedDataAndSortMain", **_make_col_expr("DeletedDataAndSortMain", "f")},
+                                                    {"Name": "FactOrders.DeletedSortAlongsideData", **_make_col_expr("DeletedSortAlongsideData", "f")},
+                                                ],
+                                                "OrderBy": [{"Direction": 1, "Expression": _make_col_expr("DeletedSortAlongsideData", "f")}],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv3",
+                                        "singleVisual": {
+                                            "visualType": "card",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.Broken Data Role Measure"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.Broken Data Role Measure", **_make_meas_expr("Broken Data Role Measure", "f")}],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                        ],
+                    }
+                ],
+            }
+        )
+
+        legacy_r2_leftover_and_used = parse_legacy_report_json(
+            {
+                "filters": json.dumps([_make_empty_filter("DeletedRepEmptyFlt", "lrf1"), _make_empty_filter("ValidEmptyFilterCol", "lrf2")]),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Leftover Page",
+                        "filters": json.dumps([_make_empty_filter("DeletedPageEmptyFlt", "lpf1")]),
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_sort",
+                                        "singleVisual": {
+                                            "visualType": "barChart",
+                                            "projections": {"Y": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")},
+                                                    {"Name": "FactOrders.DeletedSortOnlyCol", **_make_col_expr("DeletedSortOnlyCol", "f")},
+                                                    {"Name": "FactOrders.ValidSortCol", **_make_col_expr("ValidSortCol", "f")},
+                                                ],
+                                                "OrderBy": [
+                                                    {"Direction": 2, "Expression": _make_col_expr("DeletedSortOnlyCol", "f")},
+                                                    {"Direction": 1, "Expression": _make_col_expr("ValidSortCol", "f")},
+                                                ],
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_fmt",
+                                        "singleVisual": {
+                                            "visualType": "card",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [
+                                                    {"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")},
+                                                    {"Name": "FactOrders.DeletedFmtOnlyCol", **_make_col_expr("DeletedFmtOnlyCol", "f")},
+                                                    {"Name": "FactOrders.ValidFmtCol", **_make_col_expr("ValidFmtCol", "f")},
+                                                ],
+                                            },
+                                            "objects": {
+                                                "labels": [
+                                                    {"properties": {"color": {"solid": {"color": {"expr": _make_col_expr("DeletedFmtOnlyCol", "f")}}}}},
+                                                    {"properties": {"bg": {"solid": {"color": {"expr": _make_col_expr("ValidFmtCol", "f")}}}}},
+                                                ]
+                                            },
+                                        },
+                                    }
+                                )
+                            },
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_emptyflt",
+                                        "singleVisual": {
+                                            "visualType": "tableEx",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.OrderId"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.OrderId", **_make_col_expr("OrderId", "f")}],
+                                            },
+                                        },
+                                    }
+                                ),
+                                "filters": json.dumps([_make_empty_filter("DeletedVisEmptyFlt", "lvf1")]),
+                            },
+                        ],
+                    }
+                ],
+            }
+        )
+
+        legacy_r3_active_filters = parse_legacy_report_json(
+            {
+                "filters": json.dumps([_make_active_filter("DeletedRepActiveFlt", "EU", "lraf1"), _make_active_filter("ValidActiveFilterCol", "US", "lraf2")]),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Filtered Page",
+                        "filters": json.dumps([_make_active_filter("DeletedPageActiveFlt", "Direct", "lpaf1")]),
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_af",
+                                        "singleVisual": {
+                                            "visualType": "barChart",
+                                            "projections": {"Y": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")}],
+                                            },
+                                        },
+                                    }
+                                ),
+                                "filters": json.dumps([_make_active_filter("DeletedVisActiveFlt", "Active", "lvaf1")]),
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+        legacy_r4_bm_and_unproj_dax = parse_legacy_report_json(
+            {
+                "config": json.dumps(
+                    {
+                        "bookmarks": [
+                            {
+                                "name": "lbm1",
+                                "displayName": "Legacy View",
+                                "explorationState": {
+                                    "activeSection": "S1",
+                                    "filters": {
+                                        "byExpr": [
+                                            _make_col_expr("DeletedBookmarkOnlyCol"),
+                                            _make_col_expr("ValidBookmarkCol"),
+                                        ]
+                                    },
+                                },
+                            }
+                        ],
+                        "modelExtensions": [
+                            {
+                                "entities": [
+                                    {
+                                        "name": "FactOrders",
+                                        "measures": [
+                                            {"name": "Unused Broken Report DAX", "expression": "SUM(FactOrders[DeletedUnprojDaxCol])"}
+                                        ],
+                                    }
+                                ]
+                            }
+                        ],
+                    }
+                ),
+                "sections": [
+                    {
+                        "name": "S1",
+                        "displayName": "Bookmarks Page",
+                        "visualContainers": [
+                            {
+                                "config": json.dumps(
+                                    {
+                                        "name": "lv_ok",
+                                        "singleVisual": {
+                                            "visualType": "card",
+                                            "projections": {"Values": [{"queryRef": "FactOrders.Total Revenue"}]},
+                                            "prototypeQuery": {
+                                                "From": [{"Name": "f", "Entity": "FactOrders"}],
+                                                "Select": [{"Name": "FactOrders.Total Revenue", **_make_meas_expr("Total Revenue", "f")}],
+                                            },
+                                        },
+                                    }
+                                )
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+        for fmt_name, lay_r1, lay_r2, lay_r3, lay_r4 in (
+            ("PBIR", pbir_r1, pbir_r2_leftover_and_used, pbir_r3_active_filters, pbir_r4_bm_and_unproj_dax),
+            ("PBIR-Legacy", legacy_r1, legacy_r2_leftover_and_used, legacy_r3_active_filters, legacy_r4_bm_and_unproj_dax),
+        ):
+            # A. Leftover-only report: verdict MUST stay Healthy on a clean model, 0 broken visuals, 0 actionable findings!
+            a_lo_clean = analyze_model(
+                m_meta,
+                clean_small_tmdl,
+                reports=[{"id": "rep-lo", "name": "Leftover Only Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r2}],
+            )
+            assert a_lo_clean["bpa"]["verdict"] == "Healthy", f"[{fmt_name}] Leftover Advice changed verdict to {a_lo_clean['bpa']['verdict']}: {a_lo_clean['findings']}"
+            assert sum(1 for f in a_lo_clean["findings"] if f.get("severity") in ("bad", "warn")) == 0
+
+            a_leftover_only = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[{"id": "rep-lo", "name": "Leftover Only Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r2}],
+            )
+            assert a_leftover_only["stats"]["broken_visuals"] == 0, f"[{fmt_name}] Leftover-only inflated broken_visuals!"
+            assert a_leftover_only["stats"]["broken_reports"] == 0, f"[{fmt_name}] Leftover-only inflated broken_reports!"
+            assert a_leftover_only["stats"]["broken_active_filters"] == 0
+            assert a_leftover_only["stats"]["leftover_report_refs"] == 5, f"[{fmt_name}] Expected 5 leftovers (sort, fmt, vis/page/rep empty flt), got {a_leftover_only['stats']['leftover_report_refs']}"
+            lo_f = next(f for f in a_leftover_only["findings"] if f.get("category") == "leftover_refs")
+            assert lo_f["severity"] == "info"
+            assert not any(f.get("category") in ("broken_refs", "broken_filters") for f in a_leftover_only["findings"])
+            # Existing sort/formatting/empty-filter columns MUST stay "used"!
+            col_u = {c["name"]: c["usage"] for c in a_leftover_only["parsed"]["tables"][0]["columns"]}
+            for kept_col in ("ValidSortCol", "ValidFmtCol", "ValidEmptyFilterCol"):
+                assert col_u[kept_col]["status"] == "used" and col_u[kept_col]["is_referenced"] is True, f"[{fmt_name}] {kept_col} falsely marked unused!"
+            assert col_u["TrulyUnusedCol"]["status"] == "unused"
+            unused_res = collect_unused_fields(a_leftover_only)
+            unused_col_names = {c["name"] for c in unused_res["unused_columns"]}
+            assert "ValidSortCol" not in unused_col_names and "ValidFmtCol" not in unused_col_names and "ValidEmptyFilterCol" not in unused_col_names
+            assert "TrulyUnusedCol" in unused_col_names
+            csx_res = generate_cleanup_csx(a_leftover_only, action="hide")
+            assert "ValidSortCol" not in csx_res["script_csx"] and "ValidFmtCol" not in csx_res["script_csx"]
+
+            # B. Active filters only: Warning (Needs attention), 0 broken visuals, 3 active filters!
+            a_flt_only = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[{"id": "rep-af", "name": "Active Filter Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r3}],
+            )
+            assert a_flt_only["stats"]["broken_visuals"] == 0, f"[{fmt_name}] Active filter must not count as broken visual"
+            assert a_flt_only["stats"]["broken_reports"] == 0
+            assert a_flt_only["stats"]["broken_active_filters"] == 3
+            assert a_flt_only["bpa"]["verdict"] == "Needs attention"
+            af_f = next(f for f in a_flt_only["findings"] if f.get("category") == "broken_filters")
+            assert af_f["severity"] == "warn" and "3 active filters" in af_f["title"]
+            assert not any(f.get("category") == "broken_refs" for f in a_flt_only["findings"])
+
+            # C. Bookmark + unprojected report DAX: NO double counting of bookmark, Warning for unprojected DAX, 0 broken visuals!
+            a_bm_dax = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[{"id": "rep-bm", "name": "Bookmark & DAX Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r4}],
+            )
+            assert a_bm_dax["stats"]["broken_visuals"] == 0
+            assert a_bm_dax["stats"]["broken_active_filters"] == 0
+            assert a_bm_dax["stats"]["leftover_report_refs"] == 0, f"[{fmt_name}] Bookmark missing col must not leak into leftover_refs!"
+            assert a_bm_dax["stats"]["broken_report_dax"] == 1
+            assert a_bm_dax["stats"]["stale_bookmarks"] == 1
+            assert not any(f.get("category") == "broken_refs" for f in a_bm_dax["findings"])
+            dax_f = next(f for f in a_bm_dax["findings"] if f.get("category") == "broken_report_dax")
+            assert dax_f["severity"] == "warn"
+            bm_f = next(f for f in a_bm_dax["findings"] if f.get("category") == "hidden_filters" and "bookmark" in f["title"].lower())
+            assert bm_f["severity"] == "warn"
+            # Existing bookmark column MUST stay used!
+            col_u_bm = {c["name"]: c["usage"] for c in a_bm_dax["parsed"]["tables"][0]["columns"]}
+            assert col_u_bm["ValidBookmarkCol"]["status"] == "used"
+
+            # D. Combined 4-report catalog: verify exact titles, counts, and Portal == CSV == MCP == Diff parity!
+            cat_dir = tmp / f"cat_{fmt_name.lower().replace('-', '_')}"
+            store = CatalogStore(cat_dir)
+            st = store.load()
+            st["workspaces"]["ws-cls-1"] = {"id": "ws-cls-1", "name": "Contoso Analytics"}
+            tmdl_p = store.write_tmdl_bundle("Contoso Orders Model", "ds-cls-1", {"definition/tables/FactOrders.tmdl": tmdl_bundle})
+            st["models"]["ds-cls-1"] = {**m_meta, "definition_file": str(tmdl_p)}
+            for rid, rname, rlay in (
+                ("rep-1", "Sales Broken Visuals", lay_r1),
+                ("rep-2", "Leftover Only Report", lay_r2),
+                ("rep-3", "Active Filter Report", lay_r3),
+                ("rep-4", "Bookmark & DAX Report", lay_r4),
+            ):
+                store.write_report_layout(rid, rlay)
+                st["reports"][rid] = {
+                    "id": rid,
+                    "name": rname,
+                    "workspace_id": "ws-cls-1",
+                    "workspace": "Contoso Analytics",
+                    "dataset_id": "ds-cls-1",
+                    "layout_status": "ok",
+                }
+            store.save(st)
+
+            # Generate portal & inspect HTML + Governance rows (exact source of CSV export) + X-Ray JSON
+            idx_path = generate_portal(store)
+            idx_html = idx_path.read_text(encoding="utf-8")
+            mdl_html = next((cat_dir / "portal" / "models").glob("*.html")).read_text(encoding="utf-8")
+
+            # MCP server queries on the exact same catalog
+            mcp = CatalogMcpEngine(store)
+            mcp_models = mcp.call_tool("pbi_list_models", {})
+            mcp_health = mcp.call_tool("pbi_audit_catalog_health", {})
+            mcp_reps = mcp.call_tool("pbi_inspect_report_layout", {"include_visuals": True})
+
+            assert len(mcp_models) == 1
+            m_row = mcp_models[0]
+            assert m_row["broken_visuals"] == 3, f"[{fmt_name}] Expected 3 broken visuals (not refs!), got {m_row['broken_visuals']}"
+            assert m_row["broken_reports"] == 1, f"[{fmt_name}] Expected 1 broken report, got {m_row['broken_reports']}"
+            assert m_row["broken_active_filters"] == 3
+            assert m_row["broken_report_dax"] == 1
+            assert m_row["leftover_report_refs"] == 6  # 5 in rep-2 + 1 sort alongside data in rep-1
+
+            # Check Critical title counts visuals (3) and reports (1), NOT references (4)!
+            crit_f_mcp = next(f for f in mcp_health["findings"] if f.get("category") == "broken_refs")
+            assert crit_f_mcp["severity"] == "bad"
+            assert crit_f_mcp["title"] == "3 broken visuals in 1 report", f"[{fmt_name}] Wrong title: {crit_f_mcp['title']}"
+            assert "DeletedDataColA" in crit_f_mcp["detail"] and "DeletedDataColB" in crit_f_mcp["detail"]
+
+            # Portal Scope bar & model card & Workspaces tab MUST match MCP broken_reports == 1!
+            assert ">1 broken report</button>" in idx_html, f"[{fmt_name}] Scope bar broken report count mismatch"
+            assert "3 broken visuals in 1 report" in idx_html and "3 broken visuals in 1 report" in mdl_html
+            assert "Inspect broken visual (3)" in idx_html and "Inspect broken visual (3)" in mdl_html
+            assert "Inspect broken reference (3)" in idx_html and "Inspect broken reference (3)" in mdl_html
+
+            # Portal Governance rows (exact source of CSV export) MUST match MCP finding counts per severity!
+            portal_bad_rows = len(re.findall(r'data-health-sev="bad"', idx_html))
+            portal_warn_rows = len(re.findall(r'data-health-sev="warn"', idx_html))
+            portal_info_rows = len(re.findall(r'data-health-sev="info"', idx_html))
+            assert portal_bad_rows == mcp_health["counts_by_severity"].get("bad", 0)
+            assert portal_warn_rows == mcp_health["counts_by_severity"].get("warn", 0)
+            assert portal_info_rows == mcp_health["counts_by_severity"].get("info", 0)
+
+            # MCP report layout entries MUST match central counts!
+            reps_by_id = {r["id"]: r for r in mcp_reps["reports"]}
+            assert reps_by_id["rep-1"]["broken_visuals_count"] == 3 and len(reps_by_id["rep-1"]["leftover_refs"]) == 1
+            assert reps_by_id["rep-2"]["broken_visuals_count"] == 0 and len(reps_by_id["rep-2"]["leftover_refs"]) == 5
+            assert reps_by_id["rep-3"]["broken_visuals_count"] == 0 and len(reps_by_id["rep-3"]["broken_active_filters"]) == 3
+            assert reps_by_id["rep-4"]["broken_visuals_count"] == 0 and len(reps_by_id["rep-4"]["broken_report_dax"]) == 1
+
+            # X-Ray JSON embedded in portal MUST have zero broken_refs on rep-2 (leftover-only) and 3 broken_visuals_count on rep-1!
+            m_xr = re.search(r'<script type="application/json" id="xrayRegistryData">(.*?)</script>', idx_html, re.S)
+            assert m_xr is not None
+            xr_items = json.loads(m_xr.group(1))["items"]
+            assert xr_items["rep:rep-1"]["broken_visuals_count"] == 3
+            assert xr_items["rep:rep-2"]["broken_visuals_count"] == 0
+            assert xr_items["rep:rep-2"]["broken_refs"] == []
+            assert len(xr_items["rep:rep-2"]["leftover_refs"]) == 5
+            assert xr_items["rep:rep-3"]["broken_visuals_count"] == 0
+            assert len(xr_items["rep:rep-3"]["broken_active_filters"]) == 3
+
+            # Diff/CI: removing ValidSortCol vs OrderId classifies impact_kind cleanly (leftover vs broken_visual)!
+            tmdl_target = tmdl_bundle.replace("\tcolumn ValidSortCol\n\t\tdataType: int64\n", "").replace(
+                "\tcolumn ValidActiveFilterCol\n\t\tdataType: string\n", ""
+            ).replace("\tcolumn OrderId\n\t\tdataType: int64\n", "")
+            a_base = analyze_model(
+                m_meta,
+                tmdl_bundle,
+                reports=[
+                    {"id": "rep-2", "name": "Leftover Only Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r2},
+                    {"id": "rep-3", "name": "Active Filter Report", "workspace_id": "ws-cls-1", "workspace": "Contoso Analytics", "layout": lay_r3},
+                ],
+            )
+            a_tgt = analyze_model(m_meta, tmdl_target, reports=[])
+            diff_res = diff_semantic_models(a_base, a_tgt)
+            imp_by_fld = {imp["broken_field"]: imp for imp in diff_res["impacted_base_reports"]}
+            assert imp_by_fld["FactOrders[OrderId]"]["impact_kind"] == "broken_visual"
+            assert imp_by_fld["FactOrders[ValidSortCol]"]["impact_kind"] == "leftover"
+            assert imp_by_fld["FactOrders[ValidActiveFilterCol]"]["impact_kind"] == "active_filter"
+            assert diff_res["summary"]["impacted_broken_visuals"] == 1
+
+            # Verify summarize_report_broken_state matches everywhere
+            for r_obj in a_base["reports"]:
+                assert summarize_report_broken_state(r_obj)["is_broken_report"] is False
+
+        # Verify PowerPlatform.Dataflows(null) and PowerBI.Dataflows(null) never emit "Power BI Dataflow: null"
+        from pbi_catalog.analyzer import analyze_m_partition
+
+        for m_df in (
+            'let Source = PowerPlatform.Dataflows(null), Ws = Source{[Id="Workspaces"]}[Data] in Ws',
+            'let Source = PowerBI.Dataflows(null), Ws = Source{[workspaceId="w1"]}[Data] in Ws',
+        ):
+            minfo_df = analyze_m_partition(m_df, {}, [])
+            df_srcs = [s for s in minfo_df["sources"] if s["type"] == "Power BI Dataflow"]
+            assert df_srcs and all(s["detail"] == "" for s in df_srcs), f"Unexpected null detail in {df_srcs}"
+        df_tmdl = """// ===== definition/tables/DimDfNull.tmdl
+table DimDfNull
+\tcolumn Id
+\t\tdataType: int64
+\tpartition DimDfNull = m
+\t\tmode: import
+\t\tsource =
+\t\t\tlet Source = PowerPlatform.Dataflows(null), Ws = Source{[Id="Workspaces"]}[Data] in Ws
+"""
+        a_df_null = analyze_model(m_meta, df_tmdl, reports=[])
+        ts_df_null = a_df_null["table_summaries"][0]
+        assert ts_df_null["details"] == ["Power BI Dataflow"], f"Got unexpected Dataflow detail: {ts_df_null['details']}"
+        assert not any("null" in d.lower() for d in ts_df_null["details"])
+
+        print("  [v1.3] broken-visual central classification (PBIR + PBIR-Legacy, all 7 scenarios, used-col guard, Portal/CSV/MCP/X-Ray/Diff parity) + Dataflow(null) fix: OK")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -3589,4 +6651,10 @@ if __name__ == "__main__":
     test_issue_30_bracket_and_paren_table_names()
     test_v122_redos_and_governance_precision()
     test_seo_geo_and_mcp_registry_contracts()
-    print("ALL 23 V1.2 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v123_correctness_and_hardening()
+    test_v13_backend_contracts()
+    test_v13_step_b_arrow_service_size_and_ui_contracts()
+    test_v13_step_c_cleanup_dialog_and_special_names()
+    test_v13_step_d_help_guide_anchors_labels_and_budget()
+    test_v13_broken_visual_classification_pbir_and_legacy()
+    print("ALL 29 V1.3 TEST SUITES PASSED SUCCESSFULLY!")

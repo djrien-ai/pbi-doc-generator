@@ -10,7 +10,77 @@ import datetime
 import re
 from pathlib import Path
 
+from .report_parser import field_binding_kind, is_custom_visual_type
 from .security import mask_secrets
+
+
+def filter_field_has_condition(
+    fcand: dict,
+    filter_items: list[dict] | None = None,
+    has_filter_items_key: bool = False,
+    level: str = "",
+) -> bool:
+    """Central check whether a parsed report/page/visual filter field carries an active condition."""
+    if not isinstance(fcand, dict):
+        return False
+    if str(fcand.get("origin") or "").strip().lower() in ("bookmark", "drillthrough"):
+        return False
+    if "has_condition" in fcand:
+        return bool(fcand.get("has_condition"))
+    if str(fcand.get("condition") or "").strip():
+        return True
+    ent_l = (fcand.get("entity") or "").strip().lower()
+    prop_l = (fcand.get("property") or "").strip().lower()
+    if filter_items:
+        matched_any = False
+        for fi in filter_items:
+            if not isinstance(fi, dict):
+                continue
+            fi_has_cond = bool(fi.get("has_condition") or fi.get("condition") or fi.get("values"))
+            cand_refs: list[dict] = []
+            if isinstance(fi.get("field"), dict):
+                cand_refs.append(fi["field"])
+            for fr in fi.get("field_refs") or []:
+                if isinstance(fr, dict):
+                    cand_refs.append(fr)
+            for cr in cand_refs:
+                if (cr.get("entity") or "").strip().lower() == ent_l and (cr.get("property") or "").strip().lower() == prop_l:
+                    matched_any = True
+                    if fi_has_cond:
+                        return True
+        if matched_any:
+            return False
+    # Cached v3 visual layouts omitted empty visual filters from filter_items:
+    if has_filter_items_key and level == "visual":
+        return False
+    # Synthetic minimal fixtures without filter_items or explicit has_condition default to active filter.
+    return not has_filter_items_key
+
+
+def summarize_report_broken_state(rep: dict) -> dict:
+    """Single source of truth for report broken visuals, active broken filters, report DAX, and leftover refs.
+
+    Shared by portal cards/tables/scope bar, Report X-Ray, CSV, MCP, diff/CI, and Studio.
+    """
+    broken_visuals = int(rep.get("broken_visuals_count") or 0)
+    broken_active_filters = int(rep.get("broken_active_filters_count") or len(rep.get("broken_active_filters") or []))
+    broken_report_dax = int(rep.get("broken_report_dax_count") or len(rep.get("broken_report_dax") or []))
+    leftover_refs = int(rep.get("leftover_refs_count") or len(rep.get("leftover_refs") or []))
+    broken_other = broken_active_filters + broken_report_dax
+    return {
+        "broken_visuals": broken_visuals,
+        "broken_active_filters": broken_active_filters,
+        "broken_report_dax": broken_report_dax,
+        "broken_other": broken_other,
+        "leftover_refs": leftover_refs,
+        "is_broken_report": broken_visuals > 0,
+        "has_broken_reference_warning": broken_other > 0,
+        "action_label": (
+            "Inspect broken visual"
+            if broken_visuals > 0
+            else ("Inspect broken reference" if broken_other > 0 else "")
+        ),
+    }
 
 AUTO_DATE_RE = re.compile(r"^'?(LocalDateTable|DateTableTemplate)_[0-9a-fA-F-]{36}'?$")
 NON_PROD_STRONG_RE = re.compile(r"(?i)(?:^|[-_./\s])(dev|tst|uat|qa|sandbox|staging)(?:$|[-_./\s0-9])")
@@ -276,6 +346,7 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
     expressions: list[dict] = []
     relationships: list[dict] = []
     roles: list[dict] = []
+    functions: list[dict] = []
 
     if isinstance(tmdl, dict):
         tmdl_str = "\n".join(f"// ===== {k}\n{v}" for k, v in tmdl.items())
@@ -299,6 +370,7 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
                 "name": tname,
                 "description": head[0][2],
                 "hidden": bool(t_props.get("isHidden")),
+                "data_category": str(t_props.get("dataCategory") or ""),
                 "auto_date": bool(AUTO_DATE_RE.fullmatch(tname)),
                 "refresh_policy_code": "",
                 "columns": [],
@@ -340,14 +412,20 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
                         for ln in body
                         if (m_gb := re.match(r"^\s*groupByColumn\s*:\s*(.+)$", ln))
                     ]
+                    mdx_val: bool | None = None
+                    if "isAvailableInMdx" in pr:
+                        mdx_val = str(pr["isAvailableInMdx"]).strip().lower() != "false"
                     tbl["columns"].append(
                         {
                             "name": _unquote(nm),
                             "type": pr.get("dataType", ""),
+                            "data_type": pr.get("dataType", ""),
                             "source": _unquote(pr.get("sourceColumn", "")),
                             "format": pr.get("formatString", ""),
                             "folder": pr.get("displayFolder", ""),
                             "sort_by": _unquote(pr.get("sortByColumn", "")),
+                            "summarize_by": str(pr.get("summarizeBy") or ""),
+                            "is_available_in_mdx": mdx_val,
                             "is_key": bool(pr.get("isKey")),
                             "group_by_columns": group_by_cols,
                             "hidden": bool(pr.get("isHidden")),
@@ -483,6 +561,7 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
                         "to_column": tcol,
                         "cardinality": card_map.get((fcard, tcard), f"{fcard}-to-{tcard}"),
                         "bidirectional": pr.get("crossFilteringBehavior", "").lower() == "bothdirections",
+                        "security_filtering_behavior": str(pr.get("securityFilteringBehavior") or ""),
                         "active": pr.get("isActive", "true").lower() != "false",
                     }
                 )
@@ -513,12 +592,36 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
                 }
             )
 
+        elif path.lower() == "definition/functions.tmdl" or path.lower().startswith("definition/functions/"):
+            fn_entries: list[tuple[str, list[str], str, int]] = []
+            for hdr, body, desc in _objects(lines, 0):
+                if hdr.strip().lower() == "createorreplace":
+                    for shdr, sbody, sdesc in _objects(body, 1):
+                        fn_entries.append((shdr, sbody, sdesc, 1))
+                else:
+                    fn_entries.append((hdr, body, desc, 0))
+            for hdr, body, desc, lvl in fn_entries:
+                fm = re.match(r"^function\s+('(?:[^']|'')+'|[^=]+?)\s*=\s*(.*)$", hdr, re.I)
+                if not fm:
+                    continue
+                pr = _props(body, lvl)
+                functions.append(
+                    {
+                        "name": _unquote(fm.group(1)),
+                        "expr": mask_secrets(_expression(fm.group(2), body, lvl)),
+                        "description": desc,
+                        "lineage_tag": str(pr.get("lineageTag") or ""),
+                    }
+                )
+
     tables.sort(key=lambda t: (t["auto_date"], t["name"].lower()))
+    functions.sort(key=lambda f: f["name"].lower())
     return {
         "tables": tables,
         "expressions": expressions,
         "relationships": relationships,
         "roles": roles,
+        "functions": functions,
     }
 
 
@@ -576,7 +679,9 @@ def analyze_m_partition(code: str, params: dict[str, str], shared_names: list[st
                 arg = m.group(2).replace('""', '"')
             elif m.group(3):
                 pname = m.group(3).strip("#").strip('"')
-                if pname in params:
+                if pname.lower() == "null":
+                    arg = ""
+                elif pname in params:
                     arg = f"{params[pname]} (param {pname})"
                 else:
                     arg = pname
@@ -814,6 +919,8 @@ def analyze_full_model(
     dataflows: dict[str, dict] | None = None,
     fabric_items: dict[str, dict] | None = None,
     dataset_dataflow_links: list[dict] | None = None,
+    vpax_metrics: dict | None = None,
+    workspace_reports: list[dict] | None = None,
 ) -> dict:
     """Combine live Power BI metadata + parsed TMDL into a complete governance & documentation profile."""
     parsed = parse_tmdl_bundle(tmdl_bundle)
@@ -1545,34 +1652,77 @@ def analyze_full_model(
             if opair in col_canon_by_low:
                 rls_cols_low.add(opair)
 
-    from .report_parser import is_custom_visual_type
+    # DAX User-Defined Functions (`definition/functions.tmdl`)
+    for fn in parsed.get("functions") or []:
+        fn_expr = fn.get("expr") or ""
+        if not fn_expr:
+            continue
+        fn_cols, fn_meas, fn_sets, _ = _scan_dax_usage(fn_expr)
+        intra_model_used_measures.update(fn_meas)
+        for cp in fn_cols:
+            dax_ref_counts[cp] += 1
+        for st_l in fn_sets:
+            for col_pair in col_canon_by_low:
+                if col_pair[0] == st_l:
+                    dax_ref_counts[col_pair] += 1
 
     auto_date_levels = {"year", "quarter", "month", "day", "date"}
     measure_report_usage: dict[str, list[dict]] = collections.defaultdict(list)
     visual_ref_counts: dict[tuple[str, str], int] = collections.Counter()
     filter_ref_counts: dict[tuple[str, str], int] = collections.Counter()
+    visible_page_col_refs: set[tuple[str, str]] = set()
+    hidden_plain_page_col_refs: set[tuple[str, str]] = set()
     col_report_names: dict[tuple[str, str], set[str]] = collections.defaultdict(set)
     enriched_reports: list[dict] = []
     has_parsed_layouts = False
-    total_broken_refs = 0
+    total_broken_visuals = 0
     broken_report_names: list[str] = []
+    broken_report_targets: list[dict] = []
+    unique_broken_visual_fields: list[str] = []
+    seen_broken_visual_fields: set[str] = set()
+    total_broken_active_filters = 0
+    broken_filter_report_names: list[str] = []
+    broken_filter_report_targets: list[dict] = []
+    unique_broken_filter_fields: list[str] = []
+    seen_broken_filter_fields: set[str] = set()
+    total_broken_report_dax = 0
+    broken_dax_report_names: list[str] = []
+    broken_dax_report_targets: list[dict] = []
+    unique_broken_dax_fields: list[str] = []
+    seen_broken_dax_fields: set[str] = set()
+    total_leftover_refs = 0
+    leftover_report_names: list[str] = []
+    leftover_report_targets: list[dict] = []
+    unique_leftover_fields: list[str] = []
+    seen_leftover_fields: set[str] = set()
     total_report_measures = 0
     shadow_report_names: list[str] = []
+    shadow_report_targets: list[dict] = []
     total_hidden_hardcoded_filters = 0
     hidden_filter_report_names: list[str] = []
+    hidden_filter_report_targets: list[dict] = []
     total_stale_bookmarks = 0
     stale_bookmark_report_names: list[str] = []
+    stale_bookmark_report_targets: list[dict] = []
     stale_bookmark_labels: list[str] = []
     total_implicit_measures = 0
     implicit_measure_report_names: list[str] = []
+    implicit_measure_report_targets: list[dict] = []
     overloaded_pages: list[dict] = []
+    overloaded_report_targets_by_id: dict[str, dict] = {}
     custom_vis_map: dict[str, dict] = {}
+
+    def _add_unique(bucket: list[str], seen: set[str], ref_txt: str) -> None:
+        clean = str(ref_txt or "").strip()
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            bucket.append(clean)
 
     def _extract_filter_candidates(
         structured_fields: list[dict] | None,
         raw_strings: list[str] | None,
-    ) -> list[dict[str, str]]:
-        out_f: list[dict[str, str]] = []
+    ) -> list[dict]:
+        out_f: list[dict] = []
         seen_f: set[tuple[str, str, str]] = set()
         for sf in structured_fields or []:
             if not isinstance(sf, dict) or not sf.get("property"):
@@ -1608,8 +1758,25 @@ def analyze_full_model(
             if rep_meas:
                 total_report_measures += len(rep_meas)
                 shadow_report_names.append(rep_label)
+                shadow_report_targets.append(
+                    {
+                        "report_id": rep_copy.get("id", ""),
+                        "report_name": rep_label,
+                        "workspace_id": rep_copy.get("workspace_id", ""),
+                        "workspace": rep_copy.get("workspace", ""),
+                        "broken_visuals": 0,
+                        "broken_other": 0,
+                    }
+                )
 
             rep_broken: list[dict] = []
+            rep_broken_visuals_count = 0
+            rep_broken_active_filters: list[dict] = []
+            seen_rep_active_filters: set[tuple[str, str, str, str]] = set()
+            rep_broken_report_dax: list[dict] = []
+            rep_broken_report_dax_count = 0
+            rep_leftover: list[dict] = []
+            seen_rep_leftover: set[tuple[str, str, str, str]] = set()
             rep_hidden_filters: list[dict] = []
             rep_stale_bookmarks: list[dict] = []
             rep_implicit_measures = 0
@@ -1617,8 +1784,8 @@ def analyze_full_model(
             rep_custom_visuals_count = 0
             rep_used_m_pages: dict[str, set[str]] = collections.defaultdict(set)
             rep_used_m_vis_cnt: dict[str, int] = collections.defaultdict(int)
-            broken_rep_meas_map: dict[str, list[str]] = {}
-            projected_rep_meas: set[str] = set()
+            broken_rep_meas_map: dict[str, tuple[str, list[str]]] = {}
+            projected_data_rep_meas: set[str] = set()
 
             def _is_hidden_hardcoded(fi: object) -> bool:
                 if not isinstance(fi, dict):
@@ -1639,40 +1806,67 @@ def analyze_full_model(
                     "locked": bool(fi.get("locked")),
                 }
 
+            def _record_valid_non_visual_usage(ref_dict: dict, scope_page: str) -> bool:
+                """Record valid column/measure usage for filters & bookmarks. Return True if reference resolves in model."""
+                ent = (ref_dict.get("entity") or "").strip()
+                prop = (ref_dict.get("property") or "").strip()
+                kind = (ref_dict.get("kind") or "column").lower()
+                if not prop:
+                    return True
+                ent_l = ent.lower()
+                prop_l = prop.lower()
+                if kind == "measure" or (not ent_l and kind != "column" and (prop_l in measure_key_by_low or prop_l in rep_meas_names)):
+                    m_key = (measure_by_qual_low.get((ent_l, prop_l)) if ent_l else None) or measure_key_by_low.get(prop_l)
+                    if m_key:
+                        rep_used_m_pages[m_key].add(scope_page)
+                        rep_used_m_vis_cnt[m_key] += 1
+                        return True
+                    if prop_l in rep_meas_names:
+                        return True
+                    return False
+                if (ent_l, prop_l) in col_canon_by_low:
+                    filter_ref_counts[(ent_l, prop_l)] += 1
+                    col_report_names[(ent_l, prop_l)].add(rep_label)
+                    return True
+                if (ent_l, prop_l) in hierarchy_levels_by_low:
+                    for h_col_l in hierarchy_levels_by_low[(ent_l, prop_l)]:
+                        if (ent_l, h_col_l) in col_canon_by_low:
+                            filter_ref_counts[(ent_l, h_col_l)] += 1
+                            col_report_names[(ent_l, h_col_l)].add(rep_label)
+                    return True
+                if (ent_l, prop_l) in level_alias_to_col_low:
+                    real_cl = level_alias_to_col_low[(ent_l, prop_l)]
+                    if (ent_l, real_cl) in col_canon_by_low:
+                        filter_ref_counts[(ent_l, real_cl)] += 1
+                        col_report_names[(ent_l, real_cl)].add(rep_label)
+                    return True
+                if (ent_l, prop_l) in measure_by_qual_low:
+                    m_key = measure_by_qual_low[(ent_l, prop_l)]
+                    rep_used_m_pages[m_key].add(scope_page)
+                    rep_used_m_vis_cnt[m_key] += 1
+                    return True
+                if (
+                    (ent_l, prop_l) in valid_cols
+                    or (not ent_l and (prop_l in valid_col_names or prop_l in measure_key_by_low or prop_l in rep_meas_names))
+                    or ent_l.startswith(("localdatetable_", "datetabletemplate_"))
+                    or (kind == "hierarchy" and bool(ref_dict.get("level")) and prop_l in auto_date_levels and not ent_l)
+                ):
+                    return True
+                return False
+
             def _find_broken_bookmark_refs(bm_fields: list[dict]) -> list[str]:
                 bm_broken_out: list[str] = []
                 for bf in bm_fields or []:
-                    if not isinstance(bf, dict):
+                    if not isinstance(bf, dict) or not (bf.get("property") or "").strip():
+                        continue
+                    if _record_valid_non_visual_usage(bf, "Bookmarks"):
                         continue
                     ent = (bf.get("entity") or "").strip()
                     prop = (bf.get("property") or "").strip()
                     kind = (bf.get("kind") or "column").lower()
-                    if not prop:
-                        continue
-                    ent_l = ent.lower()
-                    prop_l = prop.lower()
-                    if kind == "measure" or (not ent_l and kind != "column" and (prop_l in measure_key_by_low or prop_l in rep_meas_names)):
-                        m_key = (measure_by_qual_low.get((ent_l, prop_l)) if ent_l else None) or measure_key_by_low.get(prop_l)
-                        if m_key or prop_l in rep_meas_names:
-                            continue
-                        b_txt = bf.get("ref") or (f"{ent}[{prop}]" if ent else f"[{prop}]")
-                        if b_txt not in bm_broken_out:
-                            bm_broken_out.append(b_txt)
-                        continue
-                    is_ok = (
-                        (ent_l, prop_l) in col_canon_by_low
-                        or (ent_l, prop_l) in hierarchy_levels_by_low
-                        or (ent_l, prop_l) in level_alias_to_col_low
-                        or (ent_l, prop_l) in measure_by_qual_low
-                        or (ent_l, prop_l) in valid_cols
-                        or (not ent_l and (prop_l in valid_col_names or prop_l in measure_key_by_low or prop_l in rep_meas_names))
-                        or ent_l.startswith(("localdatetable_", "datetabletemplate_"))
-                        or (kind == "hierarchy" and bool(bf.get("level")) and prop_l in auto_date_levels and not ent_l)
-                    )
-                    if not is_ok:
-                        b_txt = bf.get("ref") or (f"{ent}[{prop}]" if ent else prop)
-                        if b_txt not in bm_broken_out:
-                            bm_broken_out.append(b_txt)
+                    b_txt = bf.get("ref") or (f"{ent}[{prop}]" if ent else (f"[{prop}]" if kind == "measure" else prop))
+                    if b_txt not in bm_broken_out:
+                        bm_broken_out.append(b_txt)
                 return bm_broken_out
 
             # Report-level measures can reference both model measures and model columns
@@ -1685,7 +1879,7 @@ def analyze_full_model(
                 )
                 rm["broken_refs"] = rm_broken
                 if rm_broken:
-                    broken_rep_meas_map[rm_name.lower()] = rm_broken
+                    broken_rep_meas_map[rm_name.lower()] = (rm_name, rm_broken)
                 for cand_m in rm_meas:
                     rep_used_m_pages[cand_m].add("Report Measure")
                     rep_used_m_vis_cnt[cand_m] += 1
@@ -1698,79 +1892,15 @@ def analyze_full_model(
                             dax_ref_counts[col_pair] += 1
                             col_report_names[col_pair].add(rep_label)
 
-            def _validate_and_record_filter(
-                fcand: dict[str, str],
-                scope_page: str,
-                scope_vis_label: str,
-                vis_broken_out: list[str] | None = None,
-            ) -> None:
-                ent = (fcand.get("entity") or "").strip()
-                prop = (fcand.get("property") or "").strip()
-                kind = (fcand.get("kind") or "column").lower()
-                if not prop:
-                    return
-                ent_l = ent.lower()
-                prop_l = prop.lower()
-                if kind == "measure" or (not ent_l and prop_l in measure_key_by_low):
-                    m_key = measure_by_qual_low.get((ent_l, prop_l)) or measure_key_by_low.get(prop_l)
-                    if m_key:
-                        rep_used_m_pages[m_key].add(scope_page)
-                        rep_used_m_vis_cnt[m_key] += 1
-                        return
-                    if prop_l in rep_meas_names:
-                        return
-                    b_ref = fcand.get("ref") or f"{ent}[{prop}]"
-                    if vis_broken_out is not None:
-                        if b_ref not in vis_broken_out:
-                            vis_broken_out.append(b_ref)
-                    else:
-                        rep_broken.append({"page": scope_page, "visual": scope_vis_label, "ref": b_ref})
-                    return
-
-                if (ent_l, prop_l) in col_canon_by_low:
-                    filter_ref_counts[(ent_l, prop_l)] += 1
-                    col_report_names[(ent_l, prop_l)].add(rep_label)
-                    return
-                if (ent_l, prop_l) in hierarchy_levels_by_low:
-                    for h_col_l in hierarchy_levels_by_low[(ent_l, prop_l)]:
-                        if (ent_l, h_col_l) in col_canon_by_low:
-                            filter_ref_counts[(ent_l, h_col_l)] += 1
-                            col_report_names[(ent_l, h_col_l)].add(rep_label)
-                    return
-                if (ent_l, prop_l) in measure_by_qual_low:
-                    m_key = measure_by_qual_low[(ent_l, prop_l)]
-                    rep_used_m_pages[m_key].add(scope_page)
-                    rep_used_m_vis_cnt[m_key] += 1
-                    return
-                if (
-                    (ent_l, prop_l) in valid_cols
-                    or ent_l.startswith(("localdatetable_", "datetabletemplate_"))
-                    or (fcand.get("level") and (ent_l, prop_l) in valid_cols)
-                ):
-                    return
-                # Flag broken filter reference when table or structured AST filter came from report metadata
-                if ent_l in table_name_by_low or fcand in (layout.get("report_filter_fields") or []) or vis_broken_out is not None or scope_vis_label in ("Page Filter", "Report Filter"):
-                    b_ref = fcand.get("ref") or (f"{ent}[{prop}]" if ent else prop)
-                    if vis_broken_out is not None:
-                        if b_ref not in vis_broken_out:
-                            vis_broken_out.append(b_ref)
-                    else:
-                        rep_broken.append({"page": scope_page, "visual": scope_vis_label, "ref": b_ref})
-
-            for rf in _extract_filter_candidates(layout.get("report_filter_fields"), layout.get("report_filters")):
-                _validate_and_record_filter(rf, "Report Filters", "Report Filter")
-
-            report_lvl_hidden_filters: list[dict] = []
-            for rfi in layout.get("report_filter_items") or []:
-                if _is_hidden_hardcoded(rfi):
-                    rec = _make_hidden_filter_rec(rfi, "report", "Report Filters", "Report Filter")
-                    report_lvl_hidden_filters.append(rec)
-                    rep_hidden_filters.append(rec)
-            layout["hidden_hardcoded_filters"] = report_lvl_hidden_filters
-
+            # Parse bookmarks first so existing bookmark fields are marked used and cached v3 bookmark
+            # refs mixed into report_filter_fields are never double-counted as report filter findings.
+            bookmark_ref_sigs: set[tuple[str, str]] = set()
             for bm in layout.get("bookmarks") or []:
                 if not isinstance(bm, dict):
                     continue
+                for bf in bm.get("referenced_fields") or []:
+                    if isinstance(bf, dict) and bf.get("property"):
+                        bookmark_ref_sigs.add(((bf.get("entity") or "").strip().lower(), (bf.get("property") or "").strip().lower()))
                 bm_broken = _find_broken_bookmark_refs(bm.get("referenced_fields") or [])
                 has_bm_hc = bool(bm.get("has_hardcoded_filters"))
                 bm["broken_refs"] = bm_broken
@@ -1789,10 +1919,138 @@ def analyze_full_model(
                     )
                     stale_bookmark_labels.append(f"{rep_label}: {bm_disp}")
 
+            rep_filter_item_sigs: set[tuple[str, str]] = set()
+            for rfi_sig in layout.get("report_filter_items") or []:
+                if not isinstance(rfi_sig, dict):
+                    continue
+                for fr_sig in ([rfi_sig.get("field")] if isinstance(rfi_sig.get("field"), dict) else []) + list(rfi_sig.get("field_refs") or []):
+                    if isinstance(fr_sig, dict) and fr_sig.get("property"):
+                        rep_filter_item_sigs.add(((fr_sig.get("entity") or "").strip().lower(), (fr_sig.get("property") or "").strip().lower()))
+
+            def _validate_and_record_filter(
+                fcand: dict,
+                scope_page: str,
+                scope_vis_label: str,
+                level: str,
+                filter_items: list[dict] | None = None,
+                has_filter_items_key: bool = False,
+                vis_active_filters_out: list[dict] | None = None,
+                vis_leftover_out: list[dict] | None = None,
+            ) -> None:
+                ent = (fcand.get("entity") or "").strip()
+                prop = (fcand.get("property") or "").strip()
+                if not prop:
+                    return
+                origin = str(fcand.get("origin") or "").strip().lower()
+                ent_l = ent.lower()
+                prop_l = prop.lower()
+                if _record_valid_non_visual_usage(fcand, scope_page):
+                    return
+                # Bookmarks are tracked exclusively in the bookmark finding (never double-counted here).
+                if origin == "bookmark":
+                    return
+                if (
+                    level == "report"
+                    and not origin
+                    and has_filter_items_key
+                    and (ent_l, prop_l) in bookmark_ref_sigs
+                    and (ent_l, prop_l) not in rep_filter_item_sigs
+                ):
+                    return
+                # Missing field in filter: classify strictly by whether the filter carries an active condition.
+                b_ref = fcand.get("ref") or (f"{ent}[{prop}]" if ent else prop)
+                has_cond = filter_field_has_condition(
+                    fcand,
+                    filter_items=filter_items,
+                    has_filter_items_key=has_filter_items_key,
+                    level=level,
+                )
+                if has_cond:
+                    cond_txt = str(fcand.get("condition") or "").strip()
+                    if not cond_txt and filter_items:
+                        for fi in filter_items:
+                            if not isinstance(fi, dict):
+                                continue
+                            cand_refs = ([fi.get("field")] if isinstance(fi.get("field"), dict) else []) + list(fi.get("field_refs") or [])
+                            if any(
+                                isinstance(cr, dict)
+                                and (cr.get("entity") or "").strip().lower() == ent_l
+                                and (cr.get("property") or "").strip().lower() == prop_l
+                                for cr in cand_refs
+                            ):
+                                cond_txt = str(fi.get("condition") or "").strip()
+                                if cond_txt:
+                                    break
+                    af_sig = (level, scope_page.lower(), scope_vis_label.lower(), b_ref.lower())
+                    af_rec = {
+                        "level": level,
+                        "page": scope_page,
+                        "visual": scope_vis_label,
+                        "ref": b_ref,
+                        "condition": cond_txt,
+                        "kind": f"{level}_filter",
+                    }
+                    if af_sig not in seen_rep_active_filters:
+                        seen_rep_active_filters.add(af_sig)
+                        rep_broken_active_filters.append(af_rec)
+                        _add_unique(unique_broken_filter_fields, seen_broken_filter_fields, b_ref)
+                    if vis_active_filters_out is not None and not any(x.get("ref", "").lower() == b_ref.lower() for x in vis_active_filters_out):
+                        vis_active_filters_out.append(af_rec)
+                else:
+                    lo_kind = "drillthrough" if origin == "drillthrough" else f"{level}_filter_empty"
+                    lo_role = "Drillthrough" if origin == "drillthrough" else f"{level.capitalize()} Filter (no condition)"
+                    lo_sig = (lo_kind, scope_page.lower(), scope_vis_label.lower(), b_ref.lower())
+                    lo_rec = {
+                        "level": level,
+                        "page": scope_page,
+                        "visual": scope_vis_label,
+                        "ref": b_ref,
+                        "kind": lo_kind,
+                        "role": lo_role,
+                    }
+                    if lo_sig not in seen_rep_leftover:
+                        seen_rep_leftover.add(lo_sig)
+                        rep_leftover.append(lo_rec)
+                        _add_unique(unique_leftover_fields, seen_leftover_fields, b_ref)
+                    if vis_leftover_out is not None and not any(
+                        x.get("ref", "").lower() == b_ref.lower() and x.get("kind") == lo_kind for x in vis_leftover_out
+                    ):
+                        vis_leftover_out.append(lo_rec)
+
+            rep_has_fi_key = "report_filter_items" in layout
+            for rf in _extract_filter_candidates(layout.get("report_filter_fields"), layout.get("report_filters")):
+                _validate_and_record_filter(
+                    rf,
+                    "Report Filters",
+                    "Report Filter",
+                    level="report",
+                    filter_items=layout.get("report_filter_items"),
+                    has_filter_items_key=rep_has_fi_key,
+                )
+
+            report_lvl_hidden_filters: list[dict] = []
+            for rfi in layout.get("report_filter_items") or []:
+                if _is_hidden_hardcoded(rfi):
+                    rec = _make_hidden_filter_rec(rfi, "report", "Report Filters", "Report Filter")
+                    report_lvl_hidden_filters.append(rec)
+                    rep_hidden_filters.append(rec)
+            layout["hidden_hardcoded_filters"] = report_lvl_hidden_filters
+
             for pg in layout.get("pages", []):
                 pg_name = pg.get("name", "Page")
+                pg_type = str(pg.get("page_type") or "Default")
+                # Tooltip and Drillthrough pages are normally hidden in view mode but ARE actively used.
+                pg_is_plain_hidden = bool(pg.get("hidden")) and pg_type not in ("Tooltip", "Drillthrough")
+                pg_has_fi_key = "filter_items" in pg
                 for pf in _extract_filter_candidates(pg.get("filter_fields"), pg.get("filters")):
-                    _validate_and_record_filter(pf, pg_name, "Page Filter")
+                    _validate_and_record_filter(
+                        pf,
+                        pg_name,
+                        "Page Filter",
+                        level="page",
+                        filter_items=pg.get("filter_items"),
+                        has_filter_items_key=pg_has_fi_key,
+                    )
 
                 pg_hidden_filters: list[dict] = []
                 for pfi in pg.get("filter_items") or []:
@@ -1804,6 +2062,8 @@ def analyze_full_model(
                 pg_data_visuals_count = 0
                 for vis in pg.get("visuals", []):
                     vis_broken: list[str] = []
+                    vis_active_filters: list[dict] = []
+                    vis_leftover: list[dict] = []
                     vis_implicit_cnt = 0
                     vtype = str(vis.get("type") or "")
                     is_cv = bool(vis.get("is_custom_visual")) if "is_custom_visual" in vis else is_custom_visual_type(vtype)
@@ -1838,13 +2098,43 @@ def analyze_full_model(
                     vis["hidden_hardcoded_filters"] = vis_hidden_filters
                     vis["hidden_hardcoded_filters_count"] = len(vis_hidden_filters)
 
+                    def _record_missing_visual_field(fld_obj: dict, b_kind_val: str, b_txt_val: str) -> None:
+                        if b_kind_val == "data":
+                            fld_obj["broken"] = True
+                            fld_obj["leftover"] = False
+                            if b_txt_val not in vis_broken:
+                                vis_broken.append(b_txt_val)
+                                _add_unique(unique_broken_visual_fields, seen_broken_visual_fields, b_txt_val)
+                        else:
+                            fld_obj["broken"] = False
+                            fld_obj["leftover"] = True
+                            lo_role = str(fld_obj.get("role") or ("Sort By" if b_kind_val == "sort" else "Conditional Formatting"))
+                            lo_sig = (b_kind_val, pg_name.lower(), vis_label.lower(), b_txt_val.lower())
+                            lo_rec = {
+                                "level": "visual",
+                                "page": pg_name,
+                                "visual": vis_label,
+                                "ref": b_txt_val,
+                                "kind": b_kind_val,
+                                "role": lo_role,
+                            }
+                            if not any(x.get("ref", "").lower() == b_txt_val.lower() and x.get("kind") == b_kind_val for x in vis_leftover):
+                                vis_leftover.append(lo_rec)
+                            if lo_sig not in seen_rep_leftover:
+                                seen_rep_leftover.add(lo_sig)
+                                rep_leftover.append(lo_rec)
+                                _add_unique(unique_leftover_fields, seen_leftover_fields, b_txt_val)
+
                     for fld in vis.get("fields", []):
                         ent = (fld.get("entity") or "").strip()
                         prop = (fld.get("property") or "").strip()
                         kind = (fld.get("kind") or "column").lower()
                         if not prop:
                             continue
-                        if bool(fld.get("is_implicit_measure")) or (kind == "column" and bool(fld.get("agg"))):
+                        b_kind = field_binding_kind(fld)
+                        fld["binding_kind"] = b_kind
+                        fld["leftover"] = False
+                        if b_kind == "data" and (bool(fld.get("is_implicit_measure")) or (kind == "column" and bool(fld.get("agg")))):
                             fld["is_implicit_measure"] = True
                             vis_implicit_cnt += 1
                         ent_l = ent.lower()
@@ -1859,20 +2149,27 @@ def analyze_full_model(
                                 fld["measure_key"] = m_key
                                 continue
                             if prop_l in rep_meas_names:
-                                projected_rep_meas.add(prop_l)
                                 fld["is_report_measure"] = True
-                                rm_errs = broken_rep_meas_map.get(prop_l)
-                                if rm_errs:
-                                    fld["broken"] = True
-                                    for r_err in rm_errs:
-                                        msg = f"[{prop}] -> {r_err}"
-                                        if msg not in vis_broken:
-                                            vis_broken.append(msg)
+                                rm_entry = broken_rep_meas_map.get(prop_l)
+                                rm_errs = rm_entry[1] if rm_entry else None
+                                if b_kind == "data":
+                                    projected_data_rep_meas.add(prop_l)
+                                    if rm_errs:
+                                        fld["broken"] = True
+                                        for r_err in rm_errs:
+                                            msg = f"[{prop}] -> {r_err}"
+                                            if msg not in vis_broken:
+                                                vis_broken.append(msg)
+                                            _add_unique(unique_broken_visual_fields, seen_broken_visual_fields, r_err)
+                                    else:
+                                        fld["broken"] = False
                                 else:
+                                    # Sort By / Conditional Formatting using a broken report measure does not break the visual;
+                                    # if the report measure is nowhere in a data role, Rule 4 flags it as a Warning.
                                     fld["broken"] = False
+                                    fld["leftover"] = bool(rm_errs)
                                 continue
-                            fld["broken"] = True
-                            vis_broken.append(fld.get("ref") or prop)
+                            _record_missing_visual_field(fld, b_kind, fld.get("ref") or prop)
                             continue
 
                         # Also support legacy/demo bindings where kind defaulted to 'column' on a measure or report measure ONLY if no column exists with that (ent_l, prop_l)
@@ -1885,17 +2182,23 @@ def analyze_full_model(
                                 fld["measure_key"] = m_qual
                                 continue
                             if prop_l in rep_meas_names and (not ent_l or ent_l in table_name_by_low or ent_l == "report measures"):
-                                projected_rep_meas.add(prop_l)
                                 fld["is_report_measure"] = True
-                                rm_errs = broken_rep_meas_map.get(prop_l)
-                                if rm_errs:
-                                    fld["broken"] = True
-                                    for r_err in rm_errs:
-                                        msg = f"[{prop}] -> {r_err}"
-                                        if msg not in vis_broken:
-                                            vis_broken.append(msg)
+                                rm_entry = broken_rep_meas_map.get(prop_l)
+                                rm_errs = rm_entry[1] if rm_entry else None
+                                if b_kind == "data":
+                                    projected_data_rep_meas.add(prop_l)
+                                    if rm_errs:
+                                        fld["broken"] = True
+                                        for r_err in rm_errs:
+                                            msg = f"[{prop}] -> {r_err}"
+                                            if msg not in vis_broken:
+                                                vis_broken.append(msg)
+                                            _add_unique(unique_broken_visual_fields, seen_broken_visual_fields, r_err)
+                                    else:
+                                        fld["broken"] = False
                                 else:
                                     fld["broken"] = False
+                                    fld["leftover"] = bool(rm_errs)
                                 continue
 
                         if (ent_l, prop_l) in col_canon_by_low:
@@ -1927,20 +2230,34 @@ def analyze_full_model(
                             or ent_l.startswith("datetabletemplate_")
                             or (kind == "hierarchy" and bool(fld.get("level")) and prop_l in auto_date_levels and not ent_l)
                         )
-                        fld["broken"] = not is_valid_col
-                        if not is_valid_col:
-                            b_txt = fld.get("ref") or prop
-                            if b_txt not in vis_broken:
-                                vis_broken.append(b_txt)
+                        if is_valid_col:
+                            fld["broken"] = False
+                        else:
+                            _record_missing_visual_field(fld, b_kind, fld.get("ref") or prop)
 
+                    vis_has_fi_key = "filter_items" in vis
                     for vf in _extract_filter_candidates(vis.get("filter_fields"), vis.get("filters")):
-                        _validate_and_record_filter(vf, pg_name, vis_label, vis_broken_out=vis_broken)
+                        _validate_and_record_filter(
+                            vf,
+                            pg_name,
+                            vis_label,
+                            level="visual",
+                            filter_items=vis.get("filter_items"),
+                            has_filter_items_key=vis_has_fi_key,
+                            vis_active_filters_out=vis_active_filters,
+                            vis_leftover_out=vis_leftover,
+                        )
 
                     vis["implicit_measures_count"] = vis_implicit_cnt
                     rep_implicit_measures += vis_implicit_cnt
                     vis["broken_refs"] = vis_broken
+                    vis["is_broken_visual"] = bool(vis_broken)
+                    vis["broken_active_filters"] = vis_active_filters
+                    vis["leftover_refs"] = vis_leftover
+                    if vis_broken:
+                        rep_broken_visuals_count += 1
                     for br in vis_broken:
-                        rep_broken.append({"page": pg_name, "visual": vis_label, "ref": br})
+                        rep_broken.append({"page": pg_name, "visual": vis_label, "ref": br, "kind": "visual"})
 
                 pg["hidden_hardcoded_filters"] = pg_hidden_filters
                 pg["hidden_hardcoded_filters_count"] = len(pg_hidden_filters)
@@ -1949,12 +2266,35 @@ def analyze_full_model(
                 if pg["is_overloaded"]:
                     rep_overloaded_pages += 1
                     overloaded_pages.append({"report": rep_label, "page": pg_name, "visual_count": pg_data_visuals_count})
+                    rid_ov = rep_copy.get("id", "")
+                    if rid_ov and rid_ov not in overloaded_report_targets_by_id:
+                        overloaded_report_targets_by_id[rid_ov] = {
+                            "report_id": rid_ov,
+                            "report_name": rep_label,
+                            "workspace_id": rep_copy.get("workspace_id", ""),
+                            "workspace": rep_copy.get("workspace", ""),
+                            "broken_visuals": 0,
+                            "broken_other": 0,
+                        }
 
-            # Surface broken unprojected report-level DAX measures too
-            for rm_low, rm_errs in broken_rep_meas_map.items():
-                if rm_low not in projected_rep_meas:
+            # Mark projection status on report measures and emit Warning for unprojected broken report DAX (Rule 4)
+            for rm in rep_meas:
+                rm_low = (rm.get("name") or "").lower()
+                rm["is_projected_in_data_role"] = rm_low in projected_data_rep_meas
+            for rm_low, (rm_orig_name, rm_errs) in broken_rep_meas_map.items():
+                if rm_low not in projected_data_rep_meas:
+                    rep_broken_report_dax_count += 1
                     for r_err in rm_errs:
-                        rep_broken.append({"page": "Report Measures", "visual": f"Report DAX [{rm_low}]", "ref": r_err})
+                        rep_broken_report_dax.append(
+                            {
+                                "page": "Report Measures",
+                                "visual": f"Report DAX [{rm_orig_name}]",
+                                "measure": rm_orig_name,
+                                "ref": r_err,
+                                "kind": "report_dax",
+                            }
+                        )
+                        _add_unique(unique_broken_dax_fields, seen_broken_dax_fields, r_err)
 
             for m_key, pg_set in rep_used_m_pages.items():
                 measure_report_usage[m_key].append(
@@ -1967,6 +2307,15 @@ def analyze_full_model(
                     }
                 )
             rep_copy["broken_refs"] = rep_broken
+            rep_copy["broken_visuals_count"] = rep_broken_visuals_count
+            rep_copy["broken_active_filters"] = rep_broken_active_filters
+            rep_copy["broken_active_filters_count"] = len(rep_broken_active_filters)
+            rep_copy["broken_report_dax"] = rep_broken_report_dax
+            rep_copy["broken_report_dax_count"] = rep_broken_report_dax_count
+            rep_copy["broken_other_count"] = len(rep_broken_active_filters) + rep_broken_report_dax_count
+            rep_copy["leftover_refs"] = rep_leftover
+            rep_copy["leftover_refs_count"] = len(rep_leftover)
+            rep_copy["broken_summary"] = summarize_report_broken_state(rep_copy)
             rep_copy["pages_count"] = len(layout.get("pages", []))
             rep_copy["visuals_count"] = sum(len(pg.get("visuals", [])) for pg in layout.get("pages", []))
             rep_copy["report_measures_count"] = len(rep_meas)
@@ -1977,20 +2326,70 @@ def analyze_full_model(
             rep_copy["implicit_measures_count"] = rep_implicit_measures
             rep_copy["overloaded_pages_count"] = rep_overloaded_pages
             rep_copy["custom_visuals_count"] = rep_custom_visuals_count
-            if rep_broken:
-                total_broken_refs += len(rep_broken)
+            _base_rep_target = {
+                "report_id": rep_copy.get("id", ""),
+                "report_name": rep_label,
+                "workspace_id": rep_copy.get("workspace_id", ""),
+                "workspace": rep_copy.get("workspace", ""),
+                "broken_visuals": rep_broken_visuals_count,
+                "broken_active_filters": len(rep_broken_active_filters),
+                "broken_report_dax": rep_broken_report_dax_count,
+                "broken_other": len(rep_broken_active_filters) + rep_broken_report_dax_count,
+                "leftover_refs": len(rep_leftover),
+            }
+            if rep_broken_visuals_count > 0:
+                total_broken_visuals += rep_broken_visuals_count
                 broken_report_names.append(rep_label)
+                broken_report_targets.append(dict(_base_rep_target))
+            if rep_broken_active_filters:
+                total_broken_active_filters += len(rep_broken_active_filters)
+                broken_filter_report_names.append(rep_label)
+                broken_filter_report_targets.append(dict(_base_rep_target))
+            if rep_broken_report_dax_count > 0:
+                total_broken_report_dax += rep_broken_report_dax_count
+                broken_dax_report_names.append(rep_label)
+                broken_dax_report_targets.append(dict(_base_rep_target))
+            if rep_leftover:
+                total_leftover_refs += len(rep_leftover)
+                leftover_report_names.append(rep_label)
+                leftover_report_targets.append(dict(_base_rep_target))
             if rep_hidden_filters:
                 total_hidden_hardcoded_filters += len(rep_hidden_filters)
                 hidden_filter_report_names.append(rep_label)
+                hidden_filter_report_targets.append(dict(_base_rep_target))
             if rep_stale_bookmarks:
                 total_stale_bookmarks += len(rep_stale_bookmarks)
                 stale_bookmark_report_names.append(rep_label)
+                stale_bookmark_report_targets.append(dict(_base_rep_target))
+            # Track visible/special-page vs plain-hidden-page column references for label-only tagging
+            for pg in layout.get("pages", []):
+                pg_type = str(pg.get("page_type") or "Default")
+                pg_is_plain_hidden = bool(pg.get("hidden")) and pg_type not in ("Tooltip", "Drillthrough")
+                for vis in pg.get("visuals", []):
+                    for fld in vis.get("fields", []):
+                        ent_l = (fld.get("entity") or "").strip().lower()
+                        prop_l = (fld.get("property") or "").strip().lower()
+                        if (ent_l, prop_l) in col_canon_by_low:
+                            if pg_is_plain_hidden:
+                                hidden_plain_page_col_refs.add((ent_l, prop_l))
+                            else:
+                                visible_page_col_refs.add((ent_l, prop_l))
+
             if rep_implicit_measures > 0:
                 total_implicit_measures += rep_implicit_measures
                 implicit_measure_report_names.append(rep_label)
+                implicit_measure_report_targets.append(dict(_base_rep_target))
         else:
             rep_copy.setdefault("broken_refs", [])
+            rep_copy.setdefault("broken_visuals_count", 0)
+            rep_copy.setdefault("broken_active_filters", [])
+            rep_copy.setdefault("broken_active_filters_count", 0)
+            rep_copy.setdefault("broken_report_dax", [])
+            rep_copy.setdefault("broken_report_dax_count", 0)
+            rep_copy.setdefault("broken_other_count", 0)
+            rep_copy.setdefault("leftover_refs", [])
+            rep_copy.setdefault("leftover_refs_count", 0)
+            rep_copy["broken_summary"] = summarize_report_broken_state(rep_copy)
             rep_copy.setdefault("hidden_hardcoded_filters", [])
             rep_copy.setdefault("hidden_hardcoded_filters_count", 0)
             rep_copy.setdefault("stale_bookmarks", [])
@@ -2071,6 +2470,17 @@ def analyze_full_model(
             report_used = bool(vis_cnt > 0 or flt_cnt > 0)
             is_ref_any = model_used or report_used
 
+            is_hidden_page_only = bool(
+                has_parsed_layouts
+                and not model_used
+                and report_used
+                and pair in hidden_plain_page_col_refs
+                and pair not in visible_page_col_refs
+                and flt_cnt == 0
+            )
+            if is_hidden_page_only:
+                badges.append({"label": "Hidden page only", "tone": "dim"})
+
             if has_parsed_layouts:
                 status_val = "used" if is_ref_any else "unused"
                 if not is_ref_any:
@@ -2086,6 +2496,7 @@ def analyze_full_model(
                 "is_referenced": is_ref_any,
                 "model_used": model_used,
                 "report_used": report_used,
+                "hidden_page_only": is_hidden_page_only,
                 "key": is_key,
                 "sort_by": is_sort_by,
                 "field_param": is_fp,
@@ -2107,13 +2518,88 @@ def analyze_full_model(
 
     used_columns_count = (columns_total - unused_columns_count) if has_parsed_layouts else columns_total
 
-    if total_broken_refs > 0:
+    broken_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    broken_filter_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    broken_dax_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    leftover_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    hidden_filter_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    stale_bookmark_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    implicit_measure_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    shadow_report_targets.sort(key=lambda t: (t.get("report_name") or "").lower())
+    overloaded_report_targets = sorted(
+        overloaded_report_targets_by_id.values(), key=lambda t: (t.get("report_name") or "").lower()
+    )
+
+    def _fmt_unique_fields(fields_list: list[str], limit: int = 6) -> str:
+        if not fields_list:
+            return ""
+        shown = ", ".join(fields_list[:limit])
+        extra = f" (+{len(fields_list) - limit} more)" if len(fields_list) > limit else ""
+        return f" Missing fields ({len(fields_list)} unique): {shown}{extra}."
+
+    if total_broken_visuals > 0:
+        b_names_sorted = [t["report_name"] for t in broken_report_targets] or broken_report_names
+        v_word = "broken visual" if total_broken_visuals == 1 else "broken visuals"
+        r_word = "report" if len(b_names_sorted) == 1 else "reports"
         findings.append(
             {
                 "severity": "bad",
                 "category": "broken_refs",
-                "title": f"{total_broken_refs} broken visual field reference(s) in {len(broken_report_names)} bound report(s)",
-                "detail": f"Reports ({', '.join(broken_report_names[:4])}) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.",
+                "title": f"{total_broken_visuals} {v_word} in {len(b_names_sorted)} {r_word}",
+                "detail": (
+                    f"Reports ({', '.join(b_names_sorted[:4])}) have visuals missing a field in a data role."
+                    + _fmt_unique_fields(unique_broken_visual_fields)
+                ),
+                "report_targets": broken_report_targets,
+            }
+        )
+    if total_broken_active_filters > 0:
+        bf_names_sorted = [t["report_name"] for t in broken_filter_report_targets] or broken_filter_report_names
+        f_word = "active filter" if total_broken_active_filters == 1 else "active filters"
+        fld_word = "a missing field" if len(unique_broken_filter_fields) == 1 else "missing fields"
+        r_word = "report" if len(bf_names_sorted) == 1 else "reports"
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "broken_filters",
+                "title": f"{total_broken_active_filters} {f_word} on {fld_word} in {len(bf_names_sorted)} {r_word}",
+                "detail": (
+                    f"Reports ({', '.join(bf_names_sorted[:4])}) apply visual, page, or report filters with conditions on missing model fields."
+                    + _fmt_unique_fields(unique_broken_filter_fields)
+                ),
+                "report_targets": broken_filter_report_targets,
+            }
+        )
+    if total_broken_report_dax > 0:
+        bd_names_sorted = [t["report_name"] for t in broken_dax_report_targets] or broken_dax_report_names
+        m_word = "report DAX measure" if total_broken_report_dax == 1 else "report DAX measures"
+        r_word = "report" if len(bd_names_sorted) == 1 else "reports"
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "broken_report_dax",
+                "title": f"{total_broken_report_dax} {m_word} on missing fields in {len(bd_names_sorted)} {r_word}",
+                "detail": (
+                    f"Reports ({', '.join(bd_names_sorted[:4])}) define report-level DAX measures (not placed in a visual data role) that reference missing model fields."
+                    + _fmt_unique_fields(unique_broken_dax_fields)
+                ),
+                "report_targets": broken_dax_report_targets,
+            }
+        )
+    if total_leftover_refs > 0:
+        lo_names_sorted = [t["report_name"] for t in leftover_report_targets] or leftover_report_names
+        l_word = "leftover reference" if total_leftover_refs == 1 else "leftover references"
+        r_word = "report" if len(lo_names_sorted) == 1 else "reports"
+        findings.append(
+            {
+                "severity": "info",
+                "category": "leftover_refs",
+                "title": f"{total_leftover_refs} {l_word} to missing fields in {len(lo_names_sorted)} {r_word}",
+                "detail": (
+                    f"Reports ({', '.join(lo_names_sorted[:4])}) reference missing fields only in Sort By, Conditional Formatting, or filters without a condition."
+                    + _fmt_unique_fields(unique_leftover_fields)
+                ),
+                "report_targets": leftover_report_targets,
             }
         )
     if total_hidden_hardcoded_filters > 0:
@@ -2123,6 +2609,7 @@ def analyze_full_model(
                 "category": "hidden_filters",
                 "title": f"{total_hidden_hardcoded_filters} hidden or locked hardcoded filter(s) in {len(hidden_filter_report_names)} bound report(s)",
                 "detail": f"Reports ({', '.join(hidden_filter_report_names[:4])}) apply hidden or locked filters with hardcoded literal values that silently restrict figures for viewers.",
+                "report_targets": hidden_filter_report_targets,
             }
         )
     if total_stale_bookmarks > 0:
@@ -2132,6 +2619,7 @@ def analyze_full_model(
                 "category": "hidden_filters",
                 "title": f"{total_stale_bookmarks} filter-restoring or stale bookmark(s) in {len(stale_bookmark_report_names)} bound report(s)",
                 "detail": f"Bookmarks ({', '.join(stale_bookmark_labels[:5])}) capture hardcoded filter states or reference missing model fields and can silently override viewer selections.",
+                "report_targets": stale_bookmark_report_targets,
             }
         )
     if total_implicit_measures > 0:
@@ -2141,6 +2629,7 @@ def analyze_full_model(
                 "category": "visual_perf",
                 "title": f"{total_implicit_measures} implicit measure(s) across {len(implicit_measure_report_names)} bound report(s)",
                 "detail": f"Visuals in {', '.join(implicit_measure_report_names[:4])} aggregate raw columns directly instead of referencing explicit DAX measures. Define explicit measures for consistent formatting, Calculation Groups, and Analyze in Excel.",
+                "report_targets": implicit_measure_report_targets,
             }
         )
     if overloaded_pages:
@@ -2151,6 +2640,7 @@ def analyze_full_model(
                 "category": "visual_perf",
                 "title": f"{len(overloaded_pages)} overloaded report page(s) exceeding 15 data visuals",
                 "detail": f"Pages with >15 data visuals issue excessive concurrent DAX queries and slow rendering: {ov_sample}.",
+                "report_targets": overloaded_report_targets,
             }
         )
     if total_report_measures > 0:
@@ -2160,6 +2650,7 @@ def analyze_full_model(
                 "category": "architecture",
                 "title": f"{total_report_measures} report-level DAX measure(s) defined outside the semantic model",
                 "detail": f"Thin report(s) ({', '.join(shadow_report_names[:4])}) contain local DAX extensions that cannot be shared across other reports.",
+                "report_targets": shadow_report_targets,
             }
         )
     if has_parsed_layouts and measures_total >= 6 and unused_measures_count > 0:
@@ -2168,7 +2659,7 @@ def analyze_full_model(
                 "severity": "warn",
                 "category": "architecture",
                 "title": f"{unused_measures_count} of {measures_total} DAX measure(s) unused in model & scanned reports",
-                "detail": "Review the 'Unused' filter in Section 4 before removing measures (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).",
+                "detail": "Review the Unused filter in DAX Measure Catalog or open Cleanup & Maintenance before hiding or removing measures.",
             }
         )
     if has_parsed_layouts and columns_total >= 8 and unused_columns_count > 0:
@@ -2177,7 +2668,7 @@ def analyze_full_model(
                 "severity": "warn",
                 "category": "architecture",
                 "title": f"{unused_columns_count} of {columns_total} column(s) unused in model & scanned reports",
-                "detail": "Review the 'Unused' filter in Section 3 before removing columns to reduce VertiPaq memory (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).",
+                "detail": "Review the Unused filter in Sources & Tables or open Cleanup & Maintenance before hiding or removing columns.",
             }
         )
 
@@ -2258,6 +2749,164 @@ def analyze_full_model(
                 }
             )
 
+    # --- v1.3: VertiPaq (.vpax) & PBIX Storage Metrics Enrichment (strict source separation) ---
+    from .bpa_rules import run_bpa_rules
+    from .governance_extras import analyze_refresh_telemetry
+    from .vpax_parser import bytes_to_mb, table_supports_ram_savings
+
+    vpax_summary: dict | None = None
+    reclaimable_ram_bytes = 0
+    reclaimable_ram_eligible_tables = 0
+    if isinstance(vpax_metrics, dict) and vpax_metrics.get("source") in ("vpax", "pbix_storage", "service"):
+        v_src = vpax_metrics["source"]
+        v_is_ram = bool(vpax_metrics.get("is_ram", v_src in ("vpax", "service")))
+        v_tables_low = {(k or "").lower(): v for k, v in (vpax_metrics.get("tables") or {}).items() if isinstance(v, dict)}
+        v_cols_low = {
+            ((v.get("table") or "").lower(), (v.get("column") or "").lower()): v
+            for v in (vpax_metrics.get("columns") or {}).values()
+            if isinstance(v, dict)
+        }
+        for tbl in data_tables:
+            tl = tbl["name"].lower()
+            ts_entry = ts_by_name.get(tbl["name"])
+            vt = v_tables_low.get(tl)
+            if ts_entry is not None and vt is not None:
+                ts_entry["vpax"] = vt
+            tbl_can_reclaim = v_is_ram and table_supports_ram_savings(
+                (ts_entry or {}).get("mode") or (ts_entry or {}).get("storage_mode", "")
+            )
+            if tbl_can_reclaim:
+                reclaimable_ram_eligible_tables += 1
+            tbl_reclaim_bytes = 0
+            for c in tbl["columns"]:
+                vc = v_cols_low.get((tl, c["name"].lower()))
+                if vc is not None:
+                    c["vpax"] = vc
+                    if tbl_can_reclaim and (c.get("usage") or {}).get("status") == "unused":
+                        sz = int(vc.get("total_size_bytes") or 0)
+                        tbl_reclaim_bytes += sz
+                        reclaimable_ram_bytes += sz
+            if ts_entry is not None and tbl_can_reclaim and vt is not None:
+                ts_entry["reclaimable_ram_bytes"] = tbl_reclaim_bytes
+                ts_entry["reclaimable_ram_mb"] = bytes_to_mb(tbl_reclaim_bytes)
+
+        v_mdl = vpax_metrics.get("model") or {}
+        ri_cnt = v_mdl.get("ri_violations_count")
+        ri_rels = [
+            r for r in (vpax_metrics.get("relationships") or [])
+            if isinstance(r, dict) and ((r.get("missing_keys") or 0) > 0 or (r.get("invalid_rows") or 0) > 0)
+        ]
+        # Only advertise RAM savings for Import/Dual models with genuine .vpax data (never Direct Lake / DirectQuery / pbix_storage)
+        ram_savings_applicable = bool(v_is_ram and reclaimable_ram_eligible_tables > 0 and has_parsed_layouts)
+        _default_src_labels = {
+            "vpax": "VertiPaq Analyzer (.vpax)",
+            "service": "Model size (Power BI Service)",
+            "pbix_storage": "Estimated from .pbix storage",
+        }
+        vpax_summary = {
+            "source": v_src,
+            "source_label": vpax_metrics.get("source_label") or _default_src_labels.get(v_src, "Model Size Metrics"),
+            "is_ram": v_is_ram,
+            "file_name": vpax_metrics.get("file_name") or "",
+            "imported_at": vpax_metrics.get("imported_at") or "",
+            "total_size_bytes": v_mdl.get("total_size_bytes", 0),
+            "total_size_mb": v_mdl.get("total_size_mb", 0.0),
+            "data_size_bytes": v_mdl.get("data_size_bytes", 0),
+            "dictionary_size_bytes": v_mdl.get("dictionary_size_bytes", 0),
+            "hierarchy_size_bytes": v_mdl.get("hierarchy_size_bytes"),
+            "hash_index_size_bytes": v_mdl.get("hash_index_size_bytes"),
+            "max_table_rows": v_mdl.get("max_table_rows"),
+            "ri_violations_count": ri_cnt,
+            "ri_violation_relationships": ri_rels,
+            "ram_savings_applicable": ram_savings_applicable,
+            "reclaimable_ram_bytes": reclaimable_ram_bytes if ram_savings_applicable else None,
+            "reclaimable_ram_mb": bytes_to_mb(reclaimable_ram_bytes) if ram_savings_applicable else None,
+            "reclaimable_ram_pct": (
+                round((reclaimable_ram_bytes / v_mdl["total_size_bytes"]) * 100.0, 1)
+                if (ram_savings_applicable and (v_mdl.get("total_size_bytes") or 0) > 0)
+                else None
+            ),
+            "top_tables": sorted(
+                [
+                    {
+                        "table": t["name"],
+                        "total_size_bytes": (t.get("vpax") or {}).get("total_size_bytes", 0),
+                        "total_size_mb": (t.get("vpax") or {}).get("total_size_mb", 0.0),
+                        "pct_of_model": (t.get("vpax") or {}).get("pct_of_model", 0.0),
+                        "row_count": (t.get("vpax") or {}).get("row_count"),
+                    }
+                    for t in table_summaries
+                    if t.get("vpax")
+                ],
+                key=lambda x: -int(x.get("total_size_bytes") or 0),
+            )[:10],
+        }
+        if ri_cnt is not None and int(ri_cnt) > 0:
+            rel_hint = ", ".join(f"{r['from_table']}[{r['from_column']}]->{r['to_table']}[{r['to_column']}]" for r in ri_rels[:3])
+            findings.append(
+                {
+                    "severity": "warn",
+                    "category": "vertipaq",
+                    "title": f"{ri_cnt} Referential Integrity (RI) violation(s) detected in VertiPaq metrics",
+                    "detail": (
+                        "Missing dimension keys cause VertiPaq to inject Blank rows into visuals and filters"
+                        + (f" ({rel_hint})." if rel_hint else ".")
+                    ),
+                }
+            )
+
+    # --- v1.3: Refresh Reliability & Upstream Dataflow Clash (text-only) ---
+    refresh_telemetry = analyze_refresh_telemetry(
+        model_meta.get("refresh_history") or ([refresh_info] if refresh_info and refresh_info.get("status") not in ("", "Local") else []),
+        refresh_schedule=model_meta.get("refresh_schedule"),
+        refresh_access=str(model_meta.get("refresh_access") or ""),
+        upstream_dataflows=upstream_dataflows,
+    )
+    for clash_msg in refresh_telemetry.get("dataflow_clash_warnings") or []:
+        findings.append(
+            {
+                "severity": "warn",
+                "category": "refresh",
+                "title": "Upstream Dataflow refresh overlap / timing clash",
+                "detail": clash_msg,
+            }
+        )
+
+    # --- v1.3: Unused-Audit Visibility Caveats (Paginated Reports, Downstream Composite Models, Excel/XMLA) ---
+    all_ws_reps = list(workspace_reports or []) + list(enriched_reports)
+    paginated_names = sorted(
+        {
+            str(r.get("name") or r.get("id") or "Paginated Report")
+            for r in all_ws_reps
+            if "paginated" in str(r.get("report_type") or "").lower()
+        }
+    )
+    unused_audit_caveats: list[str] = [
+        "Analyze in Excel, live Excel PivotTables, Paginated Reports (.rdl), external XMLA clients, and downstream composite models that connect to this model cannot be observed statically."
+    ]
+    if paginated_names:
+        unused_audit_caveats.append(
+            f"This workspace contains {len(paginated_names)} Paginated Report(s) ({', '.join(paginated_names[:5])}) whose internal .rdl field bindings are not inspected statically."
+        )
+
+    # --- v1.3: Focused 14-Rule Best Practice Analyzer (BPA) ---
+    st_mode_low = (model_meta.get("target_storage_mode") or "").lower()
+    is_partial_tmdl = bool(
+        "pbix" in st_mode_low
+        or "excel" in st_mode_low
+        or model_meta.get("definition_source") == "pro_pbix_export"
+    )
+    pre_bpa_bad = sum(1 for f in findings if f.get("severity") == "bad")
+    pre_bpa_warn = sum(1 for f in findings if f.get("severity") == "warn")
+    bpa_result = run_bpa_rules(
+        parsed,
+        vpax_metrics=vpax_metrics if isinstance(vpax_metrics, dict) else None,
+        is_partial_tmdl=is_partial_tmdl,
+        existing_critical_count=pre_bpa_bad,
+        existing_warn_count=pre_bpa_warn,
+    )
+    findings.extend(bpa_result["findings"])
+
     return {
         "dataset_id": model_meta.get("id", ""),
         "name": model_meta.get("name", "Model"),
@@ -2267,6 +2916,15 @@ def analyze_full_model(
         "storage_mode": model_meta.get("target_storage_mode", "") or "Power BI Service",
         "created_date": model_meta.get("created_date", ""),
         "last_refresh": refresh_info,
+        "refresh_telemetry": refresh_telemetry,
+        "vpax": vpax_summary,
+        "model_size_status": str(model_meta.get("model_size_status") or ""),
+        "model_size_error": str(model_meta.get("model_size_error") or ""),
+        "bpa": bpa_result,
+        "unused_audit_caveats": unused_audit_caveats,
+        "paginated_reports_in_workspace": paginated_names,
+        "parameters": model_meta.get("parameters") or [],
+        "gateways": model_meta.get("gateways") or [],
         "age_days": age_days,
         "reports": enriched_reports,
         "upstream_dataflows": upstream_dataflows,
@@ -2288,7 +2946,12 @@ def analyze_full_model(
             "used_measures": len(transitively_used_measures) if has_parsed_layouts else measures_total,
             "unused_measures": unused_measures_count,
             "report_measures": total_report_measures,
-            "broken_report_refs": total_broken_refs,
+            "broken_visuals": total_broken_visuals,
+            "broken_reports": len(broken_report_targets),
+            "broken_report_refs": total_broken_visuals,
+            "broken_active_filters": total_broken_active_filters,
+            "broken_report_dax": total_broken_report_dax,
+            "leftover_report_refs": total_leftover_refs,
             "rls_bypass_count": len(rls_bypass_principals),
             "rls_bypass_breakdown": rls_bypass_breakdown,
             "hidden_hardcoded_filters": total_hidden_hardcoded_filters,
@@ -2305,6 +2968,12 @@ def analyze_full_model(
             "merges": total_merges,
             "appends": total_appends,
             "native_queries": native_query_count,
+            "bpa_p1_rules": bpa_result["p1_count"],
+            "bpa_p2_rules": bpa_result["p2_count"],
+            "bpa_verdict": bpa_result["verdict"],
+            "vpax_size_mb": vpax_summary["total_size_mb"] if vpax_summary else None,
+            "vpax_source": vpax_summary["source"] if vpax_summary else None,
+            "reclaimable_ram_mb": vpax_summary["reclaimable_ram_mb"] if vpax_summary else None,
         },
         "source_types": sorted(all_source_types),
         "source_endpoints": source_endpoints,

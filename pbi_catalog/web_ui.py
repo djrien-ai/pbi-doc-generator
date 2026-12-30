@@ -20,10 +20,13 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
+from . import __version__
 from .api import PowerBiReadOnlyClient
 from .auth import TokenProvider
 from .export_bundle import build_single_model_export, build_site_export
-from .portal import generate_portal
+from .help_content import render_guide_html, render_help_data_js, render_intro_strip_html
+from .portal import PORTAL_CSS, generate_portal
+from .portal_widgets import V11_WIDGETS_CSS
 from .scanner import WorkspaceScanner
 from .security import mask_secrets
 from .sharepoint_publisher import publish_file_to_sharepoint
@@ -90,6 +93,85 @@ STUDIO_HTML = r"""<!DOCTYPE html>
     .theme-icon-btn .icon-sun { display: none; }
     [data-theme="dark"] .theme-icon-btn .icon-moon { display: none; }
     [data-theme="dark"] .theme-icon-btn .icon-sun { display: block; }
+    .studio-help-btn {
+      height: 34px;
+      padding: 0 13px;
+      border-radius: 9px;
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.26);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .studio-help-btn:hover { background: rgba(255,255,255,0.26); }
+    .help-intro-strip {
+      margin: 0 0 16px 0;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: var(--accent-soft);
+      color: var(--fg);
+      font-size: 13px;
+    }
+    .help-intro-strip > summary {
+      padding: 10px 15px;
+      font-weight: 650;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .help-intro-strip > summary::-webkit-details-marker { display: none; }
+    .help-intro-strip .acc-chev { display: inline-block; transition: transform 0.15s ease; }
+    .help-intro-strip[open] > summary .acc-chev { transform: rotate(90deg); }
+    .help-intro-body { padding: 0 15px 12px 15px; color: var(--fg-muted); line-height: 1.5; }
+    #studioHelpBackdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15,23,42,0.44);
+      z-index: 9960;
+      display: none;
+      justify-content: flex-end;
+    }
+    #studioHelpBackdrop.is-open { display: flex; }
+    .studio-help-drawer {
+      width: min(460px, 100vw);
+      height: 100%;
+      background: var(--surface);
+      color: var(--fg);
+      border-left: 1px solid var(--border);
+      box-shadow: -12px 0 36px rgba(15,23,42,0.24);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .studio-help-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .studio-help-hdr h3 { margin: 0; font-size: 16px; }
+    .studio-help-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 14px 18px 28px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .studio-help-sec {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: var(--surface-alt);
+    }
+    .studio-help-sec h4 { margin: 0 0 6px 0; font-size: 13.5px; }
+    .studio-help-sec p { margin: 0 0 8px 0; font-size: 12.5px; color: var(--fg-muted); }
+    .studio-help-sec ul { margin: 0; padding-left: 18px; font-size: 12.5px; display: grid; gap: 5px; }
+    @media print { .studio-help-btn, .help-intro-strip, #studioHelpBackdrop { display: none !important; } }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -529,8 +611,10 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   </style>
   <script>
     (function() {
-      var saved = localStorage.getItem("pbidoc-v1-theme");
-      if (saved) document.documentElement.setAttribute("data-theme", saved);
+      try {
+        var saved = localStorage.getItem("pbidoc-v1-theme");
+        if (saved) document.documentElement.setAttribute("data-theme", saved);
+      } catch (e) {}
     })();
   </script>
 </head>
@@ -546,6 +630,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
         <span style="padding:7px 13px;border-radius:8px;background:#fff;color:#072854;font-weight:700;font-size:12.5px">1. Scanner &amp; Setup</span>
         <a href="/portal/index.html" id="topOpenPortalBtn" title="Scan at least one workspace or import a local file first" style="padding:7px 13px;border-radius:8px;color:rgba(255,255,255,0.5);text-decoration:none;font-weight:650;font-size:12.5px;pointer-events:none;cursor:default">2. Documentation Portal (scan first)</a>
       </div>
+      <button type="button" class="studio-help-btn" id="btnStudioHelp" onclick="openStudioHelp(this)" aria-label="Open Help">Help</button>
       <button type="button" class="theme-icon-btn" onclick="toggleStudioTheme()" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
         <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -564,6 +649,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
 
   <!-- MODE 1: POWER BI SERVICE -->
   <section class="pane active" id="pane-service">
+    {{STUDIO_INTRO_STRIP}}
     <div class="step-card" id="stepCard1">
       <div class="step-hdr">
         <h2 class="step-title"><span class="step-num" id="stepNum1">1</span> Sign in to Power BI</h2>
@@ -572,7 +658,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
 
       <div id="authDisconnectedWrap">
         <p style="margin:0 0 14px 0;color:var(--fg-muted);font-size:13px">
-          Sign in with your Microsoft work account in your default browser. Read-only metadata access; credentials are never stored on disk.
+          Sign in with your Microsoft work account in your default browser. Read-only access. The access token stays in memory and is not written to disk.
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
           <button type="button" class="btn btn-primary" id="btnAuthOauth" onclick="connectAuth('oauth')">Sign in with Microsoft</button>
@@ -580,9 +666,14 @@ STUDIO_HTML = r"""<!DOCTYPE html>
 
         <details class="subtle" id="altAuthDetails">
           <summary>Corporate tenant restricts standard OAuth apps? Alternative sign-in options</summary>
-          <div style="margin-top:10px;padding:12px;background:var(--surface-alt);border-radius:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-            <button type="button" class="btn btn-secondary" id="btnAuthBrowser" onclick="connectAuth('browser')">Sign in via Power BI Web Window (Edge/Chrome)</button>
-            <button type="button" class="btn btn-secondary" id="btnAuthAz" onclick="connectAuth('az')">Use Azure CLI (az login)</button>
+          <div style="margin-top:10px;padding:12px;background:var(--surface-alt);border-radius:10px;display:grid;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <button type="button" class="btn btn-secondary" id="btnAuthBrowser" onclick="connectAuth('browser')">Sign in via Power BI Web Window (Edge/Chrome)</button>
+              <button type="button" class="btn btn-secondary" id="btnAuthAz" onclick="connectAuth('az')">Use Azure CLI (az login)</button>
+            </div>
+            <div style="font-size:12px;color:var(--fg-muted)">
+              <b>Power BI Web Window note:</b> This option keeps a local browser profile in <code>%LOCALAPPDATA%\PbiDocGenerator\browser_profile</code>, so your Microsoft session can remain on this computer.
+            </div>
           </div>
         </details>
       </div>
@@ -659,11 +750,15 @@ STUDIO_HTML = r"""<!DOCTYPE html>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkAccess" style="margin-top:3px">
-            <span><b>Include user permissions &amp; refresh history</b> <span style="color:var(--fg-muted)">- also fetches who has Admin/Member/Viewer access on each workspace &amp; dataset plus latest refresh status (slower on large tenants).</span></span>
+            <span><b>Include user permissions</b> <span style="color:var(--fg-muted)">- also fetches who has Admin/Member/Viewer access on each workspace &amp; dataset (slower on large tenants).</span></span>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkProExportFallback" style="margin-top:3px">
             <span><b>Enable Pro-workspace .pbix export fallback (when Fabric API is blocked)</b> <span style="color:var(--fg-muted)">- opt-in fallback for shared Power BI Pro workspaces where Fabric TMDL API is unavailable; temporarily exports a bound .pbix and deletes it immediately after parsing.</span></span>
+          </label>
+          <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
+            <input type="checkbox" id="chkModelSize" style="margin-top:3px">
+            <span><b>Include model size</b> <span style="color:var(--fg-muted)">- runs 2 read-only metadata queries per model against Power BI Service capacity to measure table and column memory footprint (off by default).</span></span>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkAnon" style="margin-top:3px">
@@ -839,6 +934,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
   <span>Created by <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Rien Scheerlinck</a> (<a href="https://github.com/djrien-ai" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">GitHub</a>) &bull; <a href="mailto:dj.rien@gmail.com?subject=Power%20BI%20Enterprise%20%26%20Architecture%20Inquiry" style="color:var(--accent);text-decoration:none;font-weight:600">Contact</a> &bull; <a href="https://ko-fi.com/rienscheerlinck" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Support on Ko-fi</a></span>
 </footer>
 
+<script>{{HELP_DATA_JS}}</script>
 <script>
 var uiConnecting = false;
 var wsLoadedOnce = false;
@@ -854,18 +950,95 @@ var _lastLegacyBannerKey = "";
 function toggleStudioTheme() {
   var cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", cur);
-  localStorage.setItem("pbidoc-v1-theme", cur);
+  try { localStorage.setItem("pbidoc-v1-theme", cur); } catch (e) {}
+}
+
+(function initStudioIntroStrip() {
+  var det = document.getElementById("studioIntroStrip");
+  if (!det) return;
+  var k = det.getAttribute("data-intro-key") || "pbidoc-v13-intro-studio";
+  try { if (localStorage.getItem(k) === "closed") det.open = false; } catch (e) {}
+  det.addEventListener("toggle", function() {
+    try { localStorage.setItem(k, det.open ? "open" : "closed"); } catch (e) {}
+  });
+})();
+
+function openStudioHelp(triggerEl) {
+  var hData = window.PBI_HELP_DATA;
+  if (!hData) return;
+  var retEl = triggerEl || document.activeElement;
+  var viewObj = (hData.views && hData.views.studio) || { title: "Studio Help", summary: "", bullets: [], guide_links: [] };
+  var bd = document.getElementById("studioHelpBackdrop");
+  if (!bd) {
+    bd = document.createElement("div");
+    bd.id = "studioHelpBackdrop";
+    document.body.appendChild(bd);
+  }
+  var bulletsHtml = (viewObj.bullets || []).map(function(b) { return "<li>" + escHtml(b) + "</li>"; }).join("");
+  var gLinks = (viewObj.guide_links || []).map(function(gl) {
+    return '<a class="btn btn-secondary" style="padding:5px 11px;font-size:12px" href="/guide.html#' + escHtml(gl.anchor) + '">' + escHtml(gl.label) + ' &rarr;</a>';
+  });
+  gLinks.push('<a class="btn btn-primary" style="padding:5px 11px;font-size:12px" href="/guide.html">Open full guide &rarr;</a>');
+
+  var legHtml = "";
+  if (hData.legends) {
+    ["star_schema", "lineage", "xray"].forEach(function(lk) {
+      var lg = hData.legends[lk];
+      if (!lg) return;
+      var items = (lg.items || []).map(function(it) { return "<li><b>" + escHtml(it.label) + ":</b> " + escHtml(it.desc) + "</li>"; }).join("");
+      legHtml += '<div style="margin-bottom:8px"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px">' + escHtml(lg.title) + '</div><ul style="list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:12px">' + items + '</ul></div>';
+    });
+  }
+  var glossHtml = (hData.glossary || []).map(function(g) { return "<li><b>" + escHtml(g.term) + ":</b> " + escHtml(g.def) + "</li>"; }).join("");
+
+  bd.innerHTML =
+    '<div class="studio-help-drawer" role="dialog" aria-modal="true" aria-labelledby="studioHelpTitle">' +
+      '<div class="studio-help-hdr"><h3 id="studioHelpTitle">Help: ' + escHtml(viewObj.title) + '</h3>' +
+        '<button type="button" class="btn btn-secondary" style="padding:5px 11px;font-size:12px" id="studioHelpCloseBtn">&times; Close</button>' +
+      '</div>' +
+      '<div class="studio-help-body" id="studioHelpBody">' +
+        '<section class="studio-help-sec"><h4>This view</h4><p>' + escHtml(viewObj.summary) + '</p><ul>' + bulletsHtml + '</ul>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' + gLinks.join("") + '</div></section>' +
+        '<section class="studio-help-sec"><h4>Legend</h4>' + legHtml + '</section>' +
+        '<section class="studio-help-sec"><h4>Glossary</h4><ul style="list-style:none;padding:0;margin:0;display:grid;gap:5px;font-size:12px">' + glossHtml + '</ul></section>' +
+      '</div>' +
+    '</div>';
+
+  function closeStHelp() {
+    bd.classList.remove("is-open");
+    document.removeEventListener("keydown", onStHelpKey, true);
+    if (retEl && typeof retEl.focus === "function") { try { retEl.focus(); } catch (e) {} }
+  }
+  function onStHelpKey(ev) {
+    if (!bd.classList.contains("is-open")) return;
+    if (ev.key === "Escape") { ev.preventDefault(); closeStHelp(); return; }
+    if (ev.key === "Tab") {
+      var dr = bd.querySelector(".studio-help-drawer");
+      if (!dr) return;
+      var fcs = Array.from(dr.querySelectorAll("button:not([disabled]), a[href]")).filter(function(el) { return el.offsetParent !== null; });
+      if (!fcs.length) return;
+      if (ev.shiftKey) { if (document.activeElement === fcs[0] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[fcs.length - 1].focus(); } }
+      else { if (document.activeElement === fcs[fcs.length - 1] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[0].focus(); } }
+    }
+  }
+  bd.classList.add("is-open");
+  document.addEventListener("keydown", onStHelpKey, true);
+  var bodyEl = bd.querySelector("#studioHelpBody");
+  if (bodyEl) bodyEl.scrollTop = 0;
+  var cb = bd.querySelector("#studioHelpCloseBtn");
+  if (cb) { try { cb.focus({ preventScroll: true }); } catch (e) { cb.focus(); } }
+  bd.onclick = function(ev) {
+    if (ev.target === bd || ev.target.closest("#studioHelpCloseBtn")) closeStHelp();
+  };
 }
 
 function switchStudioPane(target) {
-  if (latestBusy) return;
   document.querySelectorAll(".mode-tab").forEach(function(b) { b.classList.toggle("active", b.getAttribute("data-pane") === target); });
   document.querySelectorAll(".pane").forEach(function(p) { p.classList.toggle("active", p.id === target); });
 }
 
 document.querySelectorAll(".mode-tab").forEach(function(btn) {
   btn.addEventListener("click", function() {
-    if (latestBusy) return;
     var target = btn.getAttribute("data-pane");
     switchStudioPane(target);
   });
@@ -1187,7 +1360,6 @@ async function refreshStatus() {
 
     if (step2) step2.classList.toggle("is-locked", !isAuth || !!st.busy);
     if (step3) step3.classList.toggle("is-locked", (!isAuth && !hasModels && !portalReady && !isLegacy));
-    document.querySelectorAll(".mode-tab").forEach(function(b) { b.disabled = !!st.busy; });
 
     var existingModeWrap = document.getElementById("existingCatalogModeWrap");
     if (existingModeWrap) existingModeWrap.style.display = (hasModels || isLegacy) ? "" : "none";
@@ -1551,6 +1723,7 @@ async function runScanAndBuild() {
     follow_outside: document.getElementById("chkFollowOutside") ? document.getElementById("chkFollowOutside").checked : false,
     include_access: document.getElementById("chkAccess").checked,
     pro_export_fallback: document.getElementById("chkProExportFallback") ? document.getElementById("chkProExportFallback").checked : false,
+    include_model_size: document.getElementById("chkModelSize") ? document.getElementById("chkModelSize").checked : false,
     anonymous: document.getElementById("chkAnon").checked
   });
   if (!res.ok) {
@@ -1778,7 +1951,7 @@ async function importLocalPath() {
 </script>
 </body>
 </html>
-"""
+""".replace("PBI Doc Generator v1.2", f"PBI Doc Generator v{__version__}")
 
 
 def _locate_local_pbip_on_disk(filename: str, raw_bytes: bytes, timeout_sec: float = 3.0) -> Path | None:
@@ -1907,7 +2080,7 @@ def _render_portal_state_html(busy: bool, logs: list[str], models_count: int, re
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} - PBI Doc Generator v1.2</title>
+  <title>{title} - PBI Doc Generator v{__version__}</title>
   <style>
     :root {{
       --bg:#f4f7fb; --surface:#ffffff; --fg:#0f172a; --muted:#526077;
@@ -1985,6 +2158,8 @@ _PHASE_META = {
     "reports": ("Report Layouts", "Reading Report Visual Layouts & Thin-Report DAX", 1.00),
     "dataflows": ("Dataflows", "Reading Dataflow Gen1/Gen2 M Definitions", 1.00),
     "fabric": ("Fabric Items", "Reading Fabric Notebooks & Lakehouse Tables", 0.60),
+    "refresh": ("Refresh History", "Reading Refresh History & Schedules", 0.35),
+    "model_size": ("Model Size", "Reading Model Size (Power BI Service)", 0.50),
     "portal": ("Build Portal", "Building Interactive Documentation & Lineage Portal", 0.08),
 }
 
@@ -2003,12 +2178,22 @@ class StudioState:
         self._reports_count_cache: int = 0
         self._prog: dict = {}
 
-    def start_scan_progress(self, workspaces_count: int, include_reports: bool, include_dataflows: bool) -> None:
+    def start_scan_progress(
+        self,
+        workspaces_count: int,
+        include_reports: bool,
+        include_dataflows: bool,
+        include_model_size: bool = False,
+    ) -> None:
         order = ["inventory", "models"]
         if include_reports:
             order.append("reports")
         if include_dataflows:
             order.append("dataflows")
+        order.append("fabric")
+        order.append("refresh")
+        if include_model_size:
+            order.append("model_size")
         order.append("portal")
         with self._prog_lock:
             self._prog = {
@@ -2052,6 +2237,10 @@ class StudioState:
                     phases["reports"]["total"] = r_tot
                 if "dataflows" in phases and phases["dataflows"]["status"] == "pending":
                     phases["dataflows"]["total"] = df_tot
+                if "refresh" in phases and phases["refresh"]["status"] == "pending":
+                    phases["refresh"]["total"] = m_tot
+                if "model_size" in phases and phases["model_size"]["status"] == "pending":
+                    phases["model_size"]["total"] = m_tot
                 if "portal" in phases and phases["portal"]["status"] == "pending":
                     phases["portal"]["total"] = max(1, m_tot * 2)
 
@@ -2374,6 +2563,8 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                     STUDIO_HTML.replace("{{CATALOG_DIR}}", str(state.store.root))
                     .replace("{{MCP_JSON}}", mcp_cfg)
                     .replace("{{MCP_CLIENTS_JSON}}", mcp_clients_json)
+                    .replace("{{STUDIO_INTRO_STRIP}}", render_intro_strip_html("studio"))
+                    .replace("{{HELP_DATA_JS}}", render_help_data_js())
                 )
                 raw = html.encode("utf-8")
                 self.send_response(200)
@@ -2382,6 +2573,26 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+                return
+
+            if parsed.path == "/guide.html":
+                raw_g = render_guide_html(__version__, home_href="/", css_href="/assets/portal.css").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(raw_g)))
+                self.end_headers()
+                self.wfile.write(raw_g)
+                return
+
+            if parsed.path == "/assets/portal.css":
+                raw_css = (PORTAL_CSS + "\n" + V11_WIDGETS_CSS).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/css; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(raw_css)))
+                self.end_headers()
+                self.wfile.write(raw_css)
                 return
 
             if parsed.path == "/api/mcp-selftest":
@@ -2817,6 +3028,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                 ws_ids = body.get("workspace_ids") or None
                 inc_rep = bool(body.get("include_reports", True))
                 inc_df = bool(body.get("include_dataflows", True))
+                inc_model_size = bool(body.get("include_model_size", False))
                 with state._op_lock:
                     if state.busy:
                         self._json({"ok": False, "error": "A scan is already running."})
@@ -2827,6 +3039,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                         workspaces_count=len(ws_ids) if ws_ids else 1,
                         include_reports=inc_rep,
                         include_dataflows=inc_df,
+                        include_model_size=inc_model_size,
                     )
 
                 def _worker() -> None:
@@ -2874,6 +3087,19 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                             )
                         except Exception as fab_exc:
                             state.log(f"Fabric notebooks/tables scan skipped: {mask_secrets(str(fab_exc))[:160]}")
+                        try:
+                            scanner.scan_refresh_telemetry(
+                                workspace_ids=ws_ids,
+                            )
+                        except Exception as ref_exc:
+                            state.log(f"Refresh telemetry scan skipped: {mask_secrets(str(ref_exc))[:160]}")
+                        if inc_model_size:
+                            try:
+                                scanner.scan_service_model_sizes(
+                                    workspace_ids=ws_ids,
+                                )
+                            except Exception as sz_exc:
+                                state.log(f"Service model size scan skipped: {mask_secrets(str(sz_exc))[:160]}")
                         state.invalidate_cache()
                         state.log("Building interactive HTML documentation & lineage portal...")
                         state.update_scan_progress({"phase": "portal", "done": 0, "item": "Analyzing semantic models..."})

@@ -15,9 +15,18 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
-from .analyzer import analyze_model, split_qualified_ref
+from . import __version__
+from .analyzer import analyze_model, split_qualified_ref, summarize_report_broken_state
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import build_e2e_graph
+from .governance_extras import format_duration_short
+from .help_content import (
+    render_guide_html,
+    render_help_data_js,
+    render_info_popover_btn,
+    render_inline_legend_html,
+    render_intro_strip_html,
+)
 from .portal_widgets import (
     STAR_SCHEMA_WIDGET_JS,
     V11_WIDGETS_CSS,
@@ -427,7 +436,150 @@ code, pre {
 .catalog-wrap {
   max-width: 1560px;
   margin: 0 auto;
-  padding: 24px 32px 56px 32px;
+  padding: 20px 32px 56px 32px;
+}
+.scope-bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 9px 32px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  font-size: 12.5px;
+}
+.scope-bar-left, .scope-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.scope-bar-label {
+  font-weight: 650;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.scope-link-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.scope-link-btn:hover { border-color: var(--accent); color: var(--accent); }
+.scope-link-btn.has-alert { border-color: rgba(185,28,28,0.35); background: var(--bad-bg); color: var(--bad); }
+.scope-lineage-note {
+  display: none;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.scope-lineage-note.is-visible { display: inline-flex; align-items: center; }
+.toc-group-label {
+  font-size: 10.5px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+  padding: 10px 10px 3px 10px;
+  list-style: none;
+}
+.toc-group-label:first-child { padding-top: 2px; }
+.sidebar-filter-count {
+  font-size: 11px;
+  color: var(--fg-muted);
+  margin: -8px 2px 2px 2px;
+  display: none;
+}
+.sidebar-filter-count.is-visible { display: block; }
+.overview-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.status-pill:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.status-pill.is-ok { background: var(--ok-bg); border-color: rgba(21,128,61,0.3); color: var(--ok); }
+.status-pill.is-warn { background: var(--warn-bg); border-color: rgba(180,83,9,0.3); color: var(--warn); }
+.status-pill.is-bad { background: var(--bad-bg); border-color: rgba(185,28,28,0.35); color: var(--bad); }
+.overview-critical-box {
+  background: var(--bad-bg);
+  border: 1px solid rgba(185,28,28,0.28);
+  border-radius: var(--radius);
+  padding: 12px 15px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.overview-critical-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 12.5px;
+}
+.finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+  align-items: center;
+}
+.model-card-title {
+  color: var(--fg);
+  text-decoration: none;
+}
+.model-card-title:hover { color: var(--accent); text-decoration: underline; }
+.kpi-card.is-link {
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  text-align: left;
+  width: 100%;
+  font-family: inherit;
+}
+.kpi-card.is-link:hover {
+  border-color: var(--accent);
+  box-shadow: 0 3px 10px rgba(11,99,206,0.1);
+}
+.lin-not-found-note {
+  display: none;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.lin-not-found-note.is-visible { display: block; }
+@media print {
+  .scope-bar, .finding-actions, .overview-critical-box button { display: none !important; }
 }
 .tab-pane { display: none; }
 .tab-pane.active { display: block; }
@@ -617,8 +769,447 @@ code, pre {
 .finding.bad { border-left: 4px solid var(--bad); background: var(--bad-bg); }
 .finding.warn { border-left: 4px solid var(--warn); background: var(--warn-bg); }
 .finding.ok { border-left: 4px solid var(--ok); background: var(--ok-bg); }
+.finding.info { border-left: 4px solid var(--fg-muted); background: var(--surface-alt); }
 .finding strong { display: block; font-size: 13.5px; }
 .finding span { font-size: 12.5px; color: var(--fg-muted); }
+.size-summary-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 12.5px;
+}
+.size-summary-banner.is-muted {
+  color: var(--fg-muted);
+  background: var(--surface);
+}
+.refresh-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.refresh-kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 15px;
+  box-shadow: var(--shadow);
+}
+.refresh-kpi-card .rval { font-size: 18px; font-weight: 750; color: var(--fg); line-height: 1.2; }
+.refresh-kpi-card .rval.is-ok { color: var(--ok); }
+.refresh-kpi-card .rval.is-bad { color: var(--bad); }
+.refresh-kpi-card .rval.is-warn { color: var(--warn); }
+.refresh-kpi-card .rval.is-muted { font-size: 13px; font-weight: 600; color: var(--fg-muted); }
+.refresh-kpi-card .rlbl { font-size: 11.5px; color: var(--fg-muted); margin-top: 4px; }
+.caveat-list {
+  margin: 8px 0 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  display: grid;
+  gap: 4px;
+}
+.is-unavailable {
+  color: var(--fg-muted) !important;
+  opacity: 0.72;
+  border-style: dashed !important;
+  cursor: help !important;
+}
+.is-unavailable:hover {
+  border-color: var(--fg-muted) !important;
+  color: var(--fg) !important;
+}
+.is-unavailable:focus-visible,
+.cleanup-modal button:focus-visible,
+.cleanup-modal input:focus-visible,
+.cleanup-modal textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cleanup-modal {
+  max-width: 720px;
+}
+.cleanup-section {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+.cleanup-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin: 0 0 8px 0;
+  color: var(--fg);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cleanup-field-list {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.cleanup-field-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cleanup-field-item label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cleanup-ram-line {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cleanup-choice-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+.cleanup-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.cleanup-choice-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cleanup-choice-card.is-danger.is-selected {
+  border-color: var(--bad);
+  background: var(--bad-bg);
+}
+.cleanup-delete-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  background: var(--bad-bg);
+  color: var(--fg);
+  font-size: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cleanup-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  display: grid;
+  gap: 4px;
+}
+.cleanup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pbi-modal-ftr {
+  flex-shrink: 0;
+  padding: 10px 18px 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.pbi-modal-hdr .xray-close-btn,
+.pbi-modal-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pbi-modal-hdr .xray-close-btn:hover,
+.pbi-modal-close-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#pbiPublishModal button:disabled,
+.pbi-modal button:disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  pointer-events: auto;
+  filter: grayscale(0.45);
+  background: var(--surface-alt) !important;
+  color: var(--fg-muted) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+}
+.pub-anon-note {
+  margin-top: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.cleanup-dep-warn {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  background: var(--bad-bg);
+  color: var(--fg);
+  font-size: 12px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.cleanup-dep-warn.is-visible { display: flex; }
+.cleanup-status {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  display: none;
+}
+.cleanup-status.is-visible { display: block; }
+.cleanup-status.is-ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.cleanup-status.is-warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.cleanup-fallback-wrap {
+  margin-top: 10px;
+  display: none;
+}
+.cleanup-fallback-wrap.is-visible { display: block; }
+.cleanup-fallback-area {
+  width: 100%;
+  min-height: 150px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  resize: vertical;
+}
+@media print {
+  #pbiCleanupModal, .cleanup-modal,
+  #pbiHelpBackdrop, .help-drawer,
+  .help-top-btn, .info-pop-btn, .info-popover-card, .help-intro-strip { display: none !important; }
+}
+/* Step D: Built-in Help Drawer, 4 Info Popovers, 2 Intro Strips, 3 Inline Legends */
+.help-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.28);
+  background: rgba(255,255,255,0.14);
+  color: #fff;
+  white-space: nowrap;
+}
+.help-top-btn:hover { background: rgba(255,255,255,0.24); }
+.help-top-btn.surface-btn {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--border);
+}
+.help-top-btn.surface-btn:hover { border-color: var(--accent); color: var(--accent); }
+#pbiHelpBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.44);
+  z-index: 9960;
+  display: none;
+  justify-content: flex-end;
+}
+#pbiHelpBackdrop.is-open { display: flex; }
+.help-drawer {
+  width: min(460px, 100vw);
+  height: 100%;
+  background: var(--surface);
+  color: var(--fg);
+  border-left: 1px solid var(--border);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.help-drawer-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.help-drawer-hdr h3 { margin: 0; font-size: 16px; }
+.help-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 18px 28px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.help-sec {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--surface-alt);
+}
+.help-sec h4 { margin: 0 0 6px 0; font-size: 13.5px; color: var(--fg); }
+.help-sec p { margin: 0 0 8px 0; font-size: 12.5px; color: var(--fg-muted); }
+.help-sec ul { margin: 0; padding-left: 18px; font-size: 12.5px; display: grid; gap: 5px; }
+.help-guide-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+[data-standalone-model="1"] .help-guide-link,
+[data-standalone-model="1"] .help-guide-link-row { display: none !important; }
+.info-pop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 750;
+  font-style: italic;
+  font-family: Georgia, serif;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 6px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.info-pop-btn:hover, .info-pop-btn:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.info-popover-card {
+  position: fixed;
+  z-index: 9970;
+  max-width: min(340px, calc(100vw - 24px));
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 11px 13px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: none;
+}
+.info-popover-card.is-open { display: block; }
+.info-popover-card h5 { margin: 0 0 5px 0; font-size: 13px; color: var(--fg); }
+.info-popover-card p { margin: 0; color: var(--fg-muted); }
+.help-intro-strip {
+  margin: 0 0 14px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 12.5px;
+}
+.help-intro-strip > summary {
+  padding: 9px 14px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.help-intro-strip > summary::-webkit-details-marker { display: none; }
+.help-intro-strip[open] > summary .acc-chev { transform: rotate(90deg); }
+.help-intro-body {
+  padding: 0 14px 11px 14px;
+  color: var(--fg-muted);
+  line-height: 1.5;
+}
+.inline-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 7px 12px;
+  margin: 0 0 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.inline-legend-title { font-weight: 700; color: var(--fg); }
+.inline-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.inline-legend-item b { font-weight: 600; color: var(--fg); }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+.legend-dot.is-fact { background: #0b63ce; }
+.legend-dot.is-dim { background: #0f766e; }
+.legend-dot.is-single { width: 18px; height: 2.5px; border-radius: 2px; background: #0b63ce; }
+.legend-dot.is-bidi { width: 18px; height: 2.5px; border-radius: 2px; background: #d97706; }
+.legend-dot.is-inactive { width: 18px; height: 0; border-radius: 0; border-top: 2.5px dashed #0b63ce; background: transparent; }
+.legend-dot.is-focus { background: #0b63ce; }
+.legend-dot.is-upstream { background: #0f766e; }
+.legend-dot.is-downstream { background: #7c3aed; }
+.legend-dot.is-ok { background: var(--ok); }
+.legend-dot.is-bad { background: var(--bad); }
+.legend-dot.is-warn { background: var(--warn); }
 
 /* Filter Bar & Cards */
 .filter-bar {
@@ -896,6 +1487,44 @@ table.data-table td .badge {
 }
 table.data-table tr:last-child td { border-bottom: none; }
 table.data-table tr:hover td { background: rgba(11, 99, 206, 0.03); }
+table.data-table th.col-size,
+table.data-table td.col-size,
+table.data-table td.col-share,
+table.data-table th.col-num,
+table.data-table td.col-num,
+table.data-table td.col-mode {
+  white-space: nowrap;
+}
+table.data-table th.col-size,
+table.data-table td.col-size,
+table.data-table th.col-share,
+table.data-table td.col-share,
+table.data-table th.col-num,
+table.data-table td.col-num {
+  text-align: right;
+}
+table.data-table th.col-share {
+  white-space: normal;
+  min-width: 64px;
+}
+table.data-table td.col-table,
+table.data-table td.col-table a,
+table.data-table td.col-table b {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table.data-table td.col-table {
+  min-width: 118px;
+}
+table.data-table td.col-endpoint {
+  min-width: 175px;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+table.tables-summary-table th,
+table.tables-summary-table td {
+  padding: 8px 9px;
+}
 
 /* Visual Power Query Pipeline Ribbon */
 .pq-pipeline {
@@ -2063,7 +2692,7 @@ LINEAGE_WIDGET_JS = r"""
                 rightEl.innerHTML = insp;
             } else {
                 var hintScope = isPortfolio
-                    ? "Portfolio Architecture view hides intermediate DAX KPIs by default so cross-workspace Source &rarr; Dataflow &rarr; Semantic Model &rarr; Report chains stay clean. Click any model or toggle <b>+ Show Core KPIs</b> to drill deeper."
+                    ? "Cross-workspace Lineage hides intermediate DAX KPIs by default so Source &rarr; Dataflow &rarr; Semantic Model &rarr; Report chains stay clean. Click any model or toggle <b>+ Show Core KPIs</b> to drill deeper."
                     : "Click any source, SQL query, dataflow Gen1/Gen2 entity, table, column, DAX measure, or thin report to trace its upstream origins and downstream impact in real time.";
                 rightEl.innerHTML = '<h4>Interactive Live Lineage</h4><div class="lin-kv">' + hintScope + '</div>';
             }
@@ -2210,16 +2839,18 @@ LINEAGE_WIDGET_JS = r"""
         });
     };
     window.PbiFocusLineage = function (targetId) {
-        if (!targetId) return;
+        if (!targetId) return false;
         var tabBtn = document.querySelector('.top-tab[data-tab="tab-lineage"]');
         if (tabBtn && !tabBtn.classList.contains("active")) {
             tabBtn.click();
         }
         var secLin = document.getElementById("sec-lineage");
+        var noteEl = document.getElementById("lineageNotFoundNote");
+        if (noteEl) noteEl.classList.remove("is-visible");
         var matched = false;
         document.querySelectorAll(".lineage-app").forEach(function (el) {
             if (!matched && typeof el._focusNode === "function") {
-                matched = el._focusNode(targetId);
+                matched = !!el._focusNode(targetId);
                 if (matched) {
                     setTimeout(function () {
                         (secLin || el).scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2227,6 +2858,14 @@ LINEAGE_WIDGET_JS = r"""
                 }
             }
         });
+        if (!matched && noteEl) {
+            noteEl.textContent = "This field is not in the lineage of this model";
+            noteEl.classList.add("is-visible");
+            if (secLin) {
+                setTimeout(function () { secLin.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40);
+            }
+        }
+        return matched;
     };
 })();
 """
@@ -2250,6 +2889,56 @@ PORTAL_COMMON_JS = r"""
             return;
         }
         window.location.href = href;
+    };
+
+    window.PbiHash = {
+        raw: function () {
+            var h = "";
+            try { h = String(window.location.hash || "").replace(/^#/, ""); } catch (e) {}
+            if (!h && window.PBIDOC_SHELL && window.PBIDOC_SHELL.hash) {
+                h = String(window.PBIDOC_SHELL.hash || "").replace(/^#/, "");
+            }
+            return h;
+        },
+        parse: function (overrideRaw) {
+            var s = (overrideRaw !== undefined ? String(overrideRaw || "") : window.PbiHash.raw()).replace(/^#/, "");
+            var out = { base: "", params: {} };
+            if (!s) return out;
+            var parts = s.split("&");
+            out.base = parts[0] || "";
+            for (var i = 1; i < parts.length; i++) {
+                var seg = parts[i];
+                if (!seg) continue;
+                var eq = seg.indexOf("=");
+                if (eq > 0) {
+                    var k = decodeURIComponent(seg.slice(0, eq));
+                    var v = decodeURIComponent(seg.slice(eq + 1));
+                    out.params[k] = v;
+                }
+            }
+            return out;
+        },
+        build: function (base, params) {
+            var out = String(base || "");
+            if (params && typeof params === "object") {
+                Object.keys(params).forEach(function (k) {
+                    var v = params[k];
+                    if (v !== undefined && v !== null && String(v) !== "" && String(v) !== "all") {
+                        out += "&" + encodeURIComponent(k) + "=" + encodeURIComponent(String(v));
+                    }
+                });
+            }
+            return out;
+        },
+        set: function (hashStr) {
+            var clean = String(hashStr || "").replace(/^#/, "");
+            if (window.PBIDOC_SHELL) window.PBIDOC_SHELL.hash = clean;
+            try {
+                if (window.history && typeof window.history.replaceState === "function") {
+                    window.history.replaceState(null, "", clean ? ("#" + clean) : (location.pathname + location.search));
+                }
+            } catch (e) {}
+        }
     };
 
     var saved = safeGet("pbidoc-v1-theme");
@@ -2433,7 +3122,8 @@ PORTAL_COMMON_JS = r"""
 
     function isStudioServer() {
         return (location.protocol === "http:" || location.protocol === "https:") &&
-            (location.hostname === "127.0.0.1" || location.hostname === "localhost");
+            (location.hostname === "127.0.0.1" || location.hostname === "localhost") &&
+            /^\/portal(\/|$)/.test(location.pathname || "");
     }
 
     function buildModelSpecFromGraph(modelId, modelName, modelWs) {
@@ -2595,6 +3285,7 @@ PORTAL_COMMON_JS = r"""
     function exportGovernanceCsv() {
         var rows = ["SemanticModel,Workspace,Severity,Finding,RecommendedAction"];
         document.querySelectorAll("#tab-health tbody tr[data-health-sev]").forEach(function (tr) {
+            if (tr.style.display === "none") return;
             var tds = tr.querySelectorAll("td");
             if (tds.length >= 5) {
                 rows.push([tds[0].textContent, tds[1].textContent, tds[2].textContent, tds[3].textContent, tds[4].textContent].map(csvEscape).join(","));
@@ -2688,6 +3379,7 @@ PORTAL_COMMON_JS = r"""
             meta.name = models[0].name || "";
         }
         var savedSpUrl = safeGet("pbidoc-v11-sp-url") || "";
+        var anonChecked = false;
 
         function renderModalBody() {
             var curSlug = meta.slug || (models[0] && models[0].slug) || "";
@@ -2705,19 +3397,29 @@ PORTAL_COMMON_JS = r"""
 
             var chaptersHtml = "";
             if (scope === "model" && meta.isModelPage && curSlug === getPageModelMeta().slug) {
-                chaptersHtml =
-                    '<div class="print-chap-pills">' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-overview" checked> 1. Overview</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-schema" checked> 2. Star Schema</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-tables" checked> 3. Tables &amp; SQL</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-dax" checked> 4. DAX Catalog</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-lineage"> 5. Lineage</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-security" checked> 6. RLS &amp; Reports</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-health" checked> 7. Health Checks</label>' +
-                    '</div>';
+                var chapDefs = [
+                    ["sec-overview", "Overview", true],
+                    ["sec-schema", "Star Schema", true],
+                    ["sec-tables", "Sources & Tables", true],
+                    ["sec-dax", "DAX Measures", true],
+                    ["sec-lineage", "Model Lineage", false],
+                    ["sec-reports", "Bound Reports", true],
+                    ["sec-security", "RLS & Access", true],
+                    ["sec-health", "Health & Governance", true],
+                    ["sec-refresh", "Refresh Reliability", true],
+                    ["sec-cleanup", "Cleanup & Maintenance", true]
+                ];
+                var pillsArr = [];
+                chapDefs.forEach(function (cd) {
+                    if (document.getElementById(cd[0])) {
+                        pillsArr.push('<label><input type="checkbox" class="pub-ch-chk" value="' + cd[0] + '"' + (cd[2] ? " checked" : "") + '> ' + cd[1] + '</label>');
+                    }
+                });
+                chaptersHtml = '<div class="print-chap-pills">' + pillsArr.join("") + '</div>';
             }
 
             var validInitialSp = /^https:\/\//i.test((savedSpUrl || "").trim());
+            var studioReqMsg = "Open this portal from Studio to create this export.";
             var spCardBody = studio
                 ? ('<input type="url" id="pubSpUrlInput" value="' + savedSpUrl.replace(/"/g, "&quot;") + '" placeholder="https://contoso.sharepoint.com/sites/BI/Shared%20Documents/Portal" style="width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--fg);font-size:12px">' +
                    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
@@ -2728,9 +3430,9 @@ PORTAL_COMMON_JS = r"""
                      '<button type="button" class="publish-top-btn" id="btnDirectPublishSp"' + (validInitialSp ? '' : ' disabled title="Paste a https:// SharePoint Document Library URL above first"') + '>Publish Directly to SharePoint &rarr;</button>' +
                      '<button type="button" class="lin-btn" id="btnDownloadSpFile">Download SharePoint File</button>' +
                    '</div>')
-                : ('<p>Downloads a SharePoint-hardened single file (sandboxed storage safe, zero external assets). Upload to any SharePoint Document Library, or run <code>pbi-doc-generator studio</code> for 1-click direct URL publishing.</p>' +
+                : ('<p>' + studioReqMsg + ' (Run <code>pbi-doc-generator studio</code> to package a self-contained SharePoint file or publish directly.)</p>' +
                    '<div class="publish-card-actions">' +
-                     '<button type="button" class="publish-top-btn" id="btnDownloadSpFile">Download SharePoint File (.html)</button>' +
+                     '<button type="button" class="lin-btn" id="btnDownloadSpFile" disabled title="' + studioReqMsg + '">Download SharePoint File (.html)</button>' +
                    '</div>');
 
             modal.innerHTML =
@@ -2751,15 +3453,17 @@ PORTAL_COMMON_JS = r"""
                       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
                         '<div class="view-toggle" role="group" aria-label="Export scope">' +
                           (models.length > 0 || meta.isModelPage
-                            ? '<button type="button" class="view-btn ' + (scope === "model" ? "active" : "") + '" data-pub-scope="model">This Semantic Model</button>'
+                            ? '<button type="button" class="view-btn ' + (scope === "model" ? "active" : "") + '" data-pub-scope="model">' + (meta.isModelPage ? "This Semantic Model" : "Selected Semantic Model") + '</button>'
                             : '') +
                           '<button type="button" class="view-btn ' + (scope === "catalog" ? "active" : "") + '" data-pub-scope="catalog">Entire Catalog (' + (models.length || 1) + ')</button>' +
                         '</div>' +
                         modelPickerHtml +
                       '</div>' +
-                      '<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
-                        '<input type="checkbox" id="pubAnonChk"> Anonymize owners &amp; emails' +
-                      '</label>' +
+                      (studio
+                        ? ('<label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
+                           '<input type="checkbox" id="pubAnonChk"' + (anonChecked ? ' checked' : '') + '> Anonymize owners &amp; emails' +
+                           '</label>')
+                        : '') +
                     '</div>' +
 
                     '<div class="publish-grid">' +
@@ -2769,23 +3473,28 @@ PORTAL_COMMON_JS = r"""
                           ? "A4 print-optimized layout (hides navigation chrome, switches to crisp light ink, prevents split code/tables)."
                           : "Prints the active catalog view cleanly as an executive PDF inventory.") + '</p>' +
                         chaptersHtml +
+                        (studio && anonChecked
+                          ? '<div class="pub-anon-note" id="pubPrintAnonNote" role="status">Print does not anonymize. Download the anonymized HTML first, then print that file.</div>'
+                          : '') +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
-                            ? ('<button type="button" class="publish-top-btn" data-pub-print="exec">Print Executive Summary PDF</button>' +
-                               '<button type="button" class="lin-btn" data-pub-print="full">Print Full Technical Blueprint</button>')
-                            : '<button type="button" class="publish-top-btn" data-pub-print="catalog">Print Current Catalog View</button>') +
+                            ? ('<button type="button" class="publish-top-btn" data-pub-print="exec"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Executive Summary PDF</button>' +
+                               '<button type="button" class="lin-btn" data-pub-print="full"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Full Technical Blueprint</button>')
+                            : '<button type="button" class="publish-top-btn" data-pub-print="catalog"' + (studio && anonChecked ? ' disabled title="Print does not anonymize. Download the anonymized HTML first, then print that file."' : '') + '>Print Current Catalog View</button>') +
                         '</div>' +
                       '</div>' +
 
                       '<div class="publish-card">' +
                         '<h4>2. Standalone HTML or Offline .zip</h4>' +
-                        '<p>' + (scope === "model"
-                          ? "Self-contained interactive HTML file for <b>" + curModelLabel.replace(/</g, "&lt;") + "</b> (Star Schema, formatted DAX, SQL &amp; Report X-Ray wireframes in 1 file)."
-                          : "Share the complete multi-model portal by email, network drive, or static web server.") + '</p>' +
+                        '<p>' + (studio
+                          ? (scope === "model"
+                              ? "Self-contained interactive HTML file for <b>" + curModelLabel.replace(/</g, "&lt;") + "</b> (Star Schema, formatted DAX, SQL &amp; Report X-Ray wireframes in 1 file)."
+                              : "Share the complete multi-model portal by email, network drive, or static web server.")
+                          : studioReqMsg) + '</p>' +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
-                            ? '<button type="button" class="publish-top-btn" data-pub-html="model-single">Download Standalone Model (.html)</button>'
-                            : ('<button type="button" class="publish-top-btn" data-pub-html="catalog-single">Single-File Portal (.html)</button>' +
+                            ? '<button type="button" class="' + (studio ? 'publish-top-btn' : 'lin-btn') + '" data-pub-html="model-single"' + (studio ? '' : (' disabled title="' + studioReqMsg + '"')) + '>Download Standalone Model (.html)</button>'
+                            : ('<button type="button" class="' + (studio ? 'publish-top-btn' : 'lin-btn') + '" data-pub-html="catalog-single"' + (studio ? '' : (' disabled title="' + studioReqMsg + '"')) + '>Single-File Portal (.html)</button>' +
                                (studio ? '<button type="button" class="lin-btn" data-pub-html="catalog-zip">Offline Site Bundle (.zip)</button>' : ''))) +
                         '</div>' +
                       '</div>' +
@@ -2797,17 +3506,20 @@ PORTAL_COMMON_JS = r"""
                       '</div>' +
 
                       '<div class="publish-card">' +
-                        '<h4>' + (scope === "model" ? "4. Editable Spec &amp; Data Dictionary" : "4. Portfolio Inventory &amp; Governance Backlog") + '</h4>' +
+                        '<h4>' + (scope === "model" ? "4. Editable Spec &amp; Data Dictionary" : "4. Catalog Inventory &amp; Governance Backlog") + '</h4>' +
                         '<p>' + (scope === "model"
                           ? "Generate handover files for Confluence, Word, Git, or Excel governance reviews."
-                          : "Export portfolio inventory &amp; prioritized governance findings.") + '</p>' +
+                          : "Export catalog inventory &amp; prioritized governance findings.") + '</p>' +
+                        (studio && anonChecked && scope === "catalog"
+                          ? '<div class="pub-anon-note" id="pubCsvAnonNote" role="status">Governance Backlog (.csv) does not anonymize. Download the anonymized HTML first, then export from that file.</div>'
+                          : '') +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
                             ? ('<button type="button" class="lin-btn" data-pub-spec="doc">Word Spec (.doc)</button>' +
                                '<button type="button" class="lin-btn" data-pub-spec="md">Markdown (.md)</button>' +
                                '<button type="button" class="lin-btn" data-pub-spec="csv">Data Dictionary (.csv)</button>')
                             : ('<button type="button" class="lin-btn" data-export-catalog-md="1">Catalog Inventory (.md)</button>' +
-                               '<button type="button" class="lin-btn" data-pub-gov-csv="1">Governance Backlog (.csv)</button>')) +
+                               '<button type="button" class="lin-btn" data-pub-gov-csv="1"' + (studio && anonChecked ? ' disabled title="Governance Backlog (.csv) does not anonymize. Download the anonymized HTML first, then export from that file."' : '') + '>Governance Backlog (.csv)</button>')) +
                         '</div>' +
                       '</div>' +
                     '</div>' +
@@ -2821,6 +3533,15 @@ PORTAL_COMMON_JS = r"""
                     var mFound = models.find(function (m) { return m.slug === meta.slug; });
                     if (mFound) meta.name = mFound.name;
                     renderModalBody();
+                });
+            }
+            var anonEl = modal.querySelector("#pubAnonChk");
+            if (anonEl) {
+                anonEl.addEventListener("change", function () {
+                    anonChecked = !!anonEl.checked;
+                    renderModalBody();
+                    var nextAnon = modal.querySelector("#pubAnonChk");
+                    if (nextAnon) { try { nextAnon.focus(); } catch (e) {} }
                 });
             }
             var spInpEl = modal.querySelector("#pubSpUrlInput");
@@ -2857,6 +3578,7 @@ PORTAL_COMMON_JS = r"""
 
             var prBtn = ev.target.closest("[data-pub-print]");
             if (prBtn) {
+                if (prBtn.disabled || (studio && anonFlag === "1")) return;
                 var pMode = prBtn.getAttribute("data-pub-print");
                 if (pMode === "catalog") {
                     runCleanPrint("exec");
@@ -2884,39 +3606,24 @@ PORTAL_COMMON_JS = r"""
 
             var htmlBtn = ev.target.closest("[data-pub-html]");
             if (htmlBtn) {
+                if (!studio || htmlBtn.disabled) return;
                 var hKind = htmlBtn.getAttribute("data-pub-html");
-                if (studio) {
-                    if (hKind === "model-single") {
-                        window.location.href = "/api/export-site?format=single&model=" + encodeURIComponent(curSlug) + "&anonymous=" + anonFlag;
-                    } else if (hKind === "catalog-zip") {
-                        window.location.href = "/api/export-site?format=zip&anonymous=" + anonFlag;
-                    } else {
-                        window.location.href = "/api/export-site?format=single&anonymous=" + anonFlag;
-                    }
+                if (hKind === "model-single") {
+                    window.location.href = "/api/export-site?format=single&model=" + encodeURIComponent(curSlug) + "&anonymous=" + anonFlag;
+                } else if (hKind === "catalog-zip") {
+                    window.location.href = "/api/export-site?format=zip&anonymous=" + anonFlag;
                 } else {
-                    var clone = document.documentElement.cloneNode(true);
-                    var mRem = clone.querySelector("#pbiPublishModal");
-                    if (mRem) mRem.remove();
-                    if (hKind === "model-single") clone.setAttribute("data-standalone-model", "1");
-                    triggerDownload(slugFile(hKind === "model-single" ? (curSlug + "_Documentation") : "PBI_Portal") + ".html", "text/html;charset=utf-8", "<!DOCTYPE html>\n" + clone.outerHTML);
+                    window.location.href = "/api/export-site?format=single&anonymous=" + anonFlag;
                 }
                 return;
             }
 
             var dlSpBtn = ev.target.closest("#btnDownloadSpFile");
             if (dlSpBtn) {
+                if (!studio || dlSpBtn.disabled) return;
                 var useAspx = (modal.querySelector("#pubSpAspxChk") && modal.querySelector("#pubSpAspxChk").checked) ? "1" : "0";
-                if (studio) {
-                    var qModel = (scope === "model" && curSlug) ? ("&model=" + encodeURIComponent(curSlug)) : "";
-                    window.location.href = "/api/export-site?format=single&aspx=" + useAspx + "&anonymous=" + anonFlag + qModel;
-                } else {
-                    var cloneSp = document.documentElement.cloneNode(true);
-                    var mRem2 = cloneSp.querySelector("#pbiPublishModal");
-                    if (mRem2) mRem2.remove();
-                    if (scope === "model") cloneSp.setAttribute("data-standalone-model", "1");
-                    var ext = useAspx === "1" ? ".aspx" : ".html";
-                    triggerDownload(slugFile(scope === "model" ? (curSlug + "_SharePoint") : "PBI_Portal_SharePoint") + ext, "text/html;charset=utf-8", "<!DOCTYPE html>\n" + cloneSp.outerHTML);
-                }
+                var qModel = (scope === "model" && curSlug) ? ("&model=" + encodeURIComponent(curSlug)) : "";
+                window.location.href = "/api/export-site?format=single&aspx=" + useAspx + "&anonymous=" + anonFlag + qModel;
                 return;
             }
 
@@ -2980,6 +3687,7 @@ PORTAL_COMMON_JS = r"""
 
             var govCsvBtn = ev.target.closest("[data-pub-gov-csv]");
             if (govCsvBtn) {
+                if (govCsvBtn.disabled || (studio && anonFlag === "1")) return;
                 exportGovernanceCsv();
                 return;
             }
@@ -3007,6 +3715,815 @@ PORTAL_COMMON_JS = r"""
         } catch (e) {}
     });
 
+    function _csCommentJs(val) {
+        var s = String(val || "");
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c < 0x20 || c === 0x7F || c === 0x0085 || c === 0x2028 || c === 0x2029) {
+                out += " ";
+            } else {
+                out += s.charAt(i);
+            }
+        }
+        return out;
+    }
+
+    function _csEscapeJs(val) {
+        var s = String(val || "");
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var ch = s.charAt(i);
+            var c = s.charCodeAt(i);
+            if (ch === "\\") out += "\\\\";
+            else if (ch === '"') out += '\\"';
+            else if (c === 0x0D) out += "\\r";
+            else if (c === 0x0A) out += "\\n";
+            else if (c === 0x09) out += "\\t";
+            else if (c === 0x00) out += "\\0";
+            else if (c < 0x20 || c === 0x7F || c === 0x0085 || c === 0x2028 || c === 0x2029) {
+                var hx = c.toString(16);
+                while (hx.length < 4) hx = "0" + hx;
+                out += "\\u" + hx;
+            } else {
+                out += ch;
+            }
+        }
+        return out;
+    }
+    window.PbiCsEscape = _csEscapeJs;
+    window.PbiCsCommentSanitize = _csCommentJs;
+
+    function _escHtmlJs(val) {
+        return String(val || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function _fmtBytesJs(b) {
+        var n = Number(b || 0);
+        if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MB";
+        if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+        return n + " B";
+    }
+
+    function buildCleanupCsxScript(data, selCols, selMeas, action) {
+        var act = action === "delete" ? "delete" : "hide";
+        var modelName = _csCommentJs(data.model || "Model");
+        var wsName = _csCommentJs(data.workspace || "");
+        var depTag = "[Deprecated by pbi-doc-generator audit]";
+        var lines = [
+            "// ============================================================================",
+            "// pbi-doc-generator Tabular Editor 2/3 Cleanup Script (.csx)",
+            "// Model:           " + modelName,
+            "// Workspace:       " + wsName,
+            "// Action:          " + act.toUpperCase(),
+            "// Scanned Reports: " + (data.scanned_reports || 0) + " of " + (data.total_reports || 0) + " bound report(s)",
+            "// Target Measures: " + selMeas.length + " (ordered leaf-first for dependency safety)",
+            "// Target Columns:  " + selCols.length,
+            "// ============================================================================",
+            "// SAFETY CHECKLIST BEFORE EXECUTION:",
+            "// 1. Verify unscanned workspaces, Analyze in Excel workbooks, Paginated Reports, and downstream composite models.",
+            "// 2. Back up your semantic model (.bim / .pbip) or commit to Git first.",
+            "// 3. Prefer Hide before permanently deleting fields.",
+            "// ============================================================================",
+            "",
+            "int affectedMeasures = 0;",
+            "int affectedColumns = 0;",
+            'string deprecationTag = "' + _csEscapeJs(depTag) + '";',
+            ""
+        ];
+
+        if (selMeas.length) {
+            lines.push("// --- Unused DAX Measures (leaf-first dependency order) ---");
+            selMeas.forEach(function (m) {
+                var tEsc = _csEscapeJs(m.table);
+                var nEsc = _csEscapeJs(m.name);
+                lines.push('if (Model.Tables.Contains("' + tEsc + '") && Model.Tables["' + tEsc + '"].Measures.Contains("' + nEsc + '"))');
+                lines.push("{");
+                lines.push('    var m = Model.Tables["' + tEsc + '"].Measures["' + nEsc + '"];');
+                if (act === "hide") {
+                    lines.push("    m.IsHidden = true;");
+                    lines.push("    if (string.IsNullOrEmpty(m.Description) || !m.Description.Contains(deprecationTag))");
+                    lines.push("    {");
+                    lines.push('        m.Description = string.IsNullOrEmpty(m.Description) ? deprecationTag : m.Description + "\\n" + deprecationTag;');
+                    lines.push("    }");
+                } else {
+                    lines.push("    m.Delete();");
+                }
+                lines.push("    affectedMeasures++;");
+                lines.push("}");
+                lines.push("");
+            });
+        }
+
+        if (selCols.length) {
+            lines.push("// --- Unused Columns ---");
+            selCols.forEach(function (c) {
+                var tEsc = _csEscapeJs(c.table);
+                var nEsc = _csEscapeJs(c.name);
+                lines.push('if (Model.Tables.Contains("' + tEsc + '") && Model.Tables["' + tEsc + '"].Columns.Contains("' + nEsc + '"))');
+                lines.push("{");
+                lines.push('    var c = Model.Tables["' + tEsc + '"].Columns["' + nEsc + '"];');
+                if (act === "hide") {
+                    lines.push("    c.IsHidden = true;");
+                    lines.push("    if (string.IsNullOrEmpty(c.Description) || !c.Description.Contains(deprecationTag))");
+                    lines.push("    {");
+                    lines.push('        c.Description = string.IsNullOrEmpty(c.Description) ? deprecationTag : c.Description + "\\n" + deprecationTag;');
+                    lines.push("    }");
+                } else {
+                    lines.push("    c.Delete();");
+                }
+                lines.push("    affectedColumns++;");
+                lines.push("}");
+                lines.push("");
+            });
+        }
+
+        lines.push('Info("Cleanup (" + "' + act.toUpperCase() + '" + ") complete: " + affectedMeasures + " measure(s) and " + affectedColumns + " column(s) updated.");');
+        return lines.join("\n") + "\n";
+    }
+
+    function openCleanupDialog(initialScope, triggerEl) {
+        var tag = document.getElementById("cleanupDialogData");
+        if (!tag) return;
+        var data;
+        try { data = JSON.parse(tag.textContent || "{}"); } catch (e) { return; }
+        var cols = Array.isArray(data.columns) ? data.columns : [];
+        var meas = Array.isArray(data.measures) ? data.measures : [];
+        if (!cols.length && !meas.length) return;
+
+        var returnFocusEl = triggerEl || document.activeElement;
+        var modal = document.getElementById("pbiCleanupModal");
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.id = "pbiCleanupModal";
+            modal.className = "pbi-modal-backdrop";
+            modal.setAttribute("data-print-hide", "1");
+            document.body.appendChild(modal);
+        }
+
+        var selectedCols = new Set();
+        var selectedMeas = new Set();
+        var action = "hide";
+        var deleteConfirmed = false;
+        var statusMsg = "";
+        var statusTone = "";
+        var fallbackScript = "";
+
+        function applyPreset(scopeKey) {
+            selectedCols.clear();
+            selectedMeas.clear();
+            if (scopeKey === "columns") {
+                cols.forEach(function (_, i) { selectedCols.add(i); });
+                if (!cols.length) meas.forEach(function (_, i) { selectedMeas.add(i); });
+            } else if (scopeKey === "measures") {
+                meas.forEach(function (_, i) { selectedMeas.add(i); });
+                if (!meas.length) cols.forEach(function (_, i) { selectedCols.add(i); });
+            } else {
+                cols.forEach(function (_, i) { selectedCols.add(i); });
+                meas.forEach(function (_, i) { selectedMeas.add(i); });
+            }
+            deleteConfirmed = false;
+            statusMsg = "";
+            fallbackScript = "";
+        }
+
+        applyPreset(initialScope || "both");
+
+        function getSelectedLists() {
+            var sCols = [];
+            cols.forEach(function (c, i) { if (selectedCols.has(i)) sCols.push(c); });
+            var sMeas = [];
+            meas.forEach(function (m, i) { if (selectedMeas.has(i)) sMeas.push(m); });
+            return { cols: sCols, meas: sMeas };
+        }
+
+        function getMissingDependents(lists) {
+            var selRefs = new Set();
+            lists.cols.forEach(function (c) { if (c.ref) selRefs.add(c.ref); });
+            lists.meas.forEach(function (m) { if (m.ref) selRefs.add(m.ref); });
+            var missing = [];
+            var seenMiss = new Set();
+            lists.cols.concat(lists.meas).forEach(function (item) {
+                (item.dependents || []).forEach(function (depRef) {
+                    if (depRef && !selRefs.has(depRef) && !seenMiss.has(depRef)) {
+                        seenMiss.add(depRef);
+                        missing.push(depRef);
+                    }
+                });
+            });
+            return missing;
+        }
+
+        function selectMissingDependents() {
+            var lists = getSelectedLists();
+            var missing = new Set(getMissingDependents(lists));
+            cols.forEach(function (c, i) { if (missing.has(c.ref)) selectedCols.add(i); });
+            meas.forEach(function (m, i) { if (missing.has(m.ref)) selectedMeas.add(i); });
+            deleteConfirmed = false;
+            statusMsg = "";
+            fallbackScript = "";
+            syncCheckboxesFromSets();
+        }
+
+        function currentScript() {
+            var lists = getSelectedLists();
+            return buildCleanupCsxScript(data, lists.cols, lists.meas, action);
+        }
+
+        function currentFilename() {
+            return "cleanup_" + slugFile(data.slug || data.model || "model") + "_" + action + ".csx";
+        }
+
+        function closeDialog() {
+            modal.classList.remove("is-open");
+            document.removeEventListener("keydown", onKeyDown, true);
+            if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+                try { returnFocusEl.focus(); } catch (e) {}
+            }
+        }
+
+        function onKeyDown(ev) {
+            if (!modal.classList.contains("is-open")) return;
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeDialog();
+                return;
+            }
+            if (ev.key === "Tab") {
+                var dlg = modal.querySelector(".pbi-modal");
+                if (!dlg) return;
+                var focusables = Array.from(
+                    dlg.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+                ).filter(function (el) { return el.offsetParent !== null; });
+                if (!focusables.length) return;
+                var first = focusables[0];
+                var last = focusables[focusables.length - 1];
+                if (ev.shiftKey) {
+                    if (document.activeElement === first || !dlg.contains(document.activeElement)) {
+                        ev.preventDefault();
+                        last.focus();
+                    }
+                } else {
+                    if (document.activeElement === last || !dlg.contains(document.activeElement)) {
+                        ev.preventDefault();
+                        first.focus();
+                    }
+                }
+            }
+        }
+
+        function updateDynamicParts() {
+            var lists = getSelectedLists();
+            var totalSel = lists.cols.length + lists.meas.length;
+            var cntEl = modal.querySelector("#cleanupSelSummary");
+            if (cntEl) {
+                cntEl.textContent = "Selected: " + lists.cols.length + " column" + (lists.cols.length === 1 ? "" : "s") +
+                    ", " + lists.meas.length + " measure" + (lists.meas.length === 1 ? "" : "s");
+            }
+            var ramEl = modal.querySelector("#cleanupRamLine");
+            if (ramEl) {
+                if (data.ram_savings_applicable) {
+                    var sumBytes = 0;
+                    lists.cols.forEach(function (c) { if (c.ram_eligible && c.size_bytes) sumBytes += Number(c.size_bytes); });
+                    if (sumBytes > 0) {
+                        var mbTxt = (sumBytes / (1024 * 1024)).toFixed(2);
+                        ramEl.style.display = "";
+                        ramEl.textContent = "Estimated Import/Dual RAM savings for selected columns: up to " + mbTxt + " MB (upper bound; actual savings depend on dictionary overlap).";
+                    } else {
+                        ramEl.style.display = "none";
+                        ramEl.textContent = "";
+                    }
+                } else {
+                    ramEl.style.display = "none";
+                }
+            }
+            var missingDeps = (action === "delete") ? getMissingDependents(lists) : [];
+            var depWarnEl = modal.querySelector("#cleanupDepWarn");
+            var depListEl = modal.querySelector("#cleanupDepList");
+            if (depWarnEl && depListEl) {
+                if (missingDeps.length > 0) {
+                    depListEl.textContent = missingDeps.join(", ");
+                    depWarnEl.classList.add("is-visible");
+                } else {
+                    depListEl.textContent = "";
+                    depWarnEl.classList.remove("is-visible");
+                }
+            }
+
+            var delBox = modal.querySelector("#cleanupDeleteConfirmWrap");
+            var delChk = modal.querySelector("#cleanupDeleteConfirmChk");
+            if (delBox) delBox.style.display = (action === "delete") ? "flex" : "none";
+            if (delChk) delChk.checked = deleteConfirmed;
+
+            modal.querySelectorAll(".cleanup-choice-card").forEach(function (card) {
+                card.classList.toggle("is-selected", card.getAttribute("data-choice-val") === action);
+            });
+            modal.querySelectorAll('input[name="cleanupActionRadio"]').forEach(function (r) {
+                r.checked = (r.value === action);
+            });
+
+            var canRun = totalSel > 0 && (action === "hide" || (deleteConfirmed && missingDeps.length === 0));
+            var copyBtn = modal.querySelector("#cleanupCopyBtn");
+            var dlBtn = modal.querySelector("#cleanupDownloadBtn");
+            if (copyBtn) copyBtn.disabled = !canRun;
+            if (dlBtn) dlBtn.disabled = !canRun;
+
+            var stEl = modal.querySelector("#cleanupStatus");
+            if (stEl) {
+                stEl.className = "cleanup-status" + (statusMsg ? (" is-visible" + (statusTone ? (" is-" + statusTone) : "")) : "");
+                stEl.textContent = statusMsg;
+            }
+            var fbWrap = modal.querySelector("#cleanupFallbackWrap");
+            var fbTxt = modal.querySelector("#cleanupFallbackText");
+            if (fbWrap && fbTxt) {
+                if (fallbackScript) {
+                    fbWrap.classList.add("is-visible");
+                    fbTxt.value = fallbackScript;
+                } else {
+                    fbWrap.classList.remove("is-visible");
+                    fbTxt.value = "";
+                }
+            }
+        }
+
+        function syncCheckboxesFromSets() {
+            modal.querySelectorAll('input[data-cl-col]').forEach(function (inp) {
+                inp.checked = selectedCols.has(parseInt(inp.getAttribute("data-cl-col"), 10));
+            });
+            modal.querySelectorAll('input[data-cl-meas]').forEach(function (inp) {
+                inp.checked = selectedMeas.has(parseInt(inp.getAttribute("data-cl-meas"), 10));
+            });
+            updateDynamicParts();
+        }
+
+        var colRowsHtml = [];
+        cols.forEach(function (c, i) {
+            var szBadge = (data.ram_savings_applicable && c.ram_eligible && c.size_bytes > 0)
+                ? ('<span class="badge">' + _escHtmlJs(_fmtBytesJs(c.size_bytes)) + '</span>')
+                : "";
+            colRowsHtml.push(
+                '<div class="cleanup-field-item">' +
+                  '<label><input type="checkbox" data-cl-col="' + i + '"' + (selectedCols.has(i) ? " checked" : "") + '> ' +
+                  '<span class="badge badge-dim">Column</span> <code>' + _escHtmlJs(c.ref || (c.table + "[" + c.name + "]")) + '</code></label>' +
+                  szBadge +
+                '</div>'
+            );
+        });
+        var measRowsHtml = [];
+        meas.forEach(function (m, i) {
+            measRowsHtml.push(
+                '<div class="cleanup-field-item">' +
+                  '<label><input type="checkbox" data-cl-meas="' + i + '"' + (selectedMeas.has(i) ? " checked" : "") + '> ' +
+                  '<span class="badge badge-accent">Measure</span> <code>' + _escHtmlJs(m.ref || (m.table + "[" + m.name + "]")) + '</code></label>' +
+                '</div>'
+            );
+        });
+        // Show the preselected type first in the list
+        var fieldRowsHtml = (initialScope === "measures")
+            ? measRowsHtml.concat(colRowsHtml)
+            : colRowsHtml.concat(measRowsHtml);
+
+        var caveatsHtml = (data.caveats || []).map(function (cv) {
+            return "<li>" + _escHtmlJs(cv) + "</li>";
+        }).join("");
+
+        var presetBtns = [];
+        if (cols.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="columns">Columns (' + cols.length + ')</button>');
+        if (meas.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="measures">Measures (' + meas.length + ')</button>');
+        if (cols.length && meas.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="both">Both (' + (cols.length + meas.length) + ')</button>');
+        presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="none">Clear</button>');
+
+        modal.innerHTML =
+            '<div class="pbi-modal cleanup-modal" role="dialog" aria-modal="true" aria-labelledby="cleanupModalTitle">' +
+              '<div class="pbi-modal-hdr">' +
+                '<div>' +
+                  '<h3 id="cleanupModalTitle">Clean up unused fields</h3>' +
+                  '<div style="font-size:12px;color:var(--fg-muted);margin-top:2px">' + _escHtmlJs(data.model || "Model") + ' &bull; Tabular Editor 2/3 (.csx) script generator</div>' +
+                '</div>' +
+                '<button type="button" class="pbi-modal-close-btn" id="cleanupCloseBtn" aria-label="Close dialog">&times; Close</button>' +
+              '</div>' +
+              '<div class="pbi-modal-body" id="cleanupModalBody">' +
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title">' +
+                    '<span>1. Fields to include</span>' +
+                    '<span id="cleanupSelSummary" style="font-weight:600;color:var(--accent);font-size:12px"></span>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap">' + presetBtns.join("") + '</div>' +
+                  '<div id="cleanupRamLine" class="cleanup-ram-line" style="display:none"></div>' +
+                  '<div class="cleanup-field-list">' + fieldRowsHtml.join("") + '</div>' +
+                '</div>' +
+
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title"><span>2. What this scan cannot see</span></div>' +
+                  '<ul class="caveat-list">' + caveatsHtml + '</ul>' +
+                '</div>' +
+
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title"><span>3. Action: Hide or Delete</span></div>' +
+                  '<div class="cleanup-choice-group">' +
+                    '<label class="cleanup-choice-card is-selected" data-choice-val="hide">' +
+                      '<input type="radio" name="cleanupActionRadio" value="hide" checked style="margin-top:2px">' +
+                      '<span><b>Hide (Recommended)</b><br><span style="color:var(--fg-muted);font-size:11.5px">Sets IsHidden = true and marks Description as deprecated. Easy to reverse if a user reports a hidden dependency.</span></span>' +
+                    '</label>' +
+                    '<label class="cleanup-choice-card is-danger" data-choice-val="delete">' +
+                      '<input type="radio" name="cleanupActionRadio" value="delete" style="margin-top:2px">' +
+                      '<span><b>Delete (Permanent)</b><br><span style="color:var(--fg-muted);font-size:11.5px">Permanently removes selected fields from the model. Measures are ordered leaf-first.</span></span>' +
+                    '</label>' +
+                  '</div>' +
+                  '<div id="cleanupDepWarn" class="cleanup-dep-warn" role="alert">' +
+                    '<div><b>Delete blocked:</b> these dependent field(s) would break if left in the model: <code id="cleanupDepList"></code></div>' +
+                    '<div><button type="button" class="lin-btn" id="cleanupSelectDepsBtn">Also select dependent fields</button></div>' +
+                  '</div>' +
+                  '<label id="cleanupDeleteConfirmWrap" class="cleanup-delete-confirm" style="display:none">' +
+                    '<input type="checkbox" id="cleanupDeleteConfirmChk" style="margin-top:2px">' +
+                    '<span>I understand that permanent deletion cannot be undone and I have verified Analyze in Excel, Paginated Reports, and downstream composite models.</span>' +
+                  '</label>' +
+                '</div>' +
+
+                '<div class="cleanup-section" style="margin-bottom:0">' +
+                  '<div class="cleanup-section-title"><span>4. How to run in Tabular Editor</span></div>' +
+                  '<ol class="cleanup-steps">' +
+                    '<li>Back up your semantic model (<code>.pbip</code> / <code>.bim</code>) or commit to Git first.</li>' +
+                    '<li>Open the model in Tabular Editor 2 or 3 and open the <b>C# Script</b> tab.</li>' +
+                    '<li>Load the downloaded <code>.csx</code> file or paste the copied script, review the target list, and click <b>Run</b> (F5).</li>' +
+                  '</ol>' +
+                '</div>' +
+              '</div>' +
+              '<div class="pbi-modal-ftr">' +
+                '<div class="cleanup-footer">' +
+                  '<button type="button" class="lin-btn" id="cleanupCancelBtn">Cancel</button>' +
+                  '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+                    '<button type="button" class="lin-btn" id="cleanupCopyBtn">Copy script</button>' +
+                    '<button type="button" class="publish-top-btn" id="cleanupDownloadBtn">Download script</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div id="cleanupStatus" class="cleanup-status" role="status" aria-live="polite"></div>' +
+                '<div id="cleanupFallbackWrap" class="cleanup-fallback-wrap">' +
+                  '<label for="cleanupFallbackText" style="display:block;font-size:12px;font-weight:650;margin-bottom:4px">Select all and copy (Ctrl+A, Ctrl+C):</label>' +
+                  '<textarea id="cleanupFallbackText" class="cleanup-fallback-area" readonly></textarea>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+
+        updateDynamicParts();
+        modal.classList.add("is-open");
+        document.addEventListener("keydown", onKeyDown, true);
+
+        var bodyScrollEl = modal.querySelector("#cleanupModalBody");
+        if (bodyScrollEl) bodyScrollEl.scrollTop = 0;
+        var cancelBtn = modal.querySelector("#cleanupCancelBtn");
+        if (cancelBtn) {
+            try { cancelBtn.focus({ preventScroll: true }); } catch (e) {
+                try { cancelBtn.focus(); } catch (e2) {}
+            }
+        }
+        if (bodyScrollEl) bodyScrollEl.scrollTop = 0;
+
+        modal.onchange = function (ev) {
+            var colChk = ev.target.closest("input[data-cl-col]");
+            if (colChk) {
+                var ci = parseInt(colChk.getAttribute("data-cl-col"), 10);
+                if (colChk.checked) selectedCols.add(ci); else selectedCols.delete(ci);
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            var measChk = ev.target.closest("input[data-cl-meas]");
+            if (measChk) {
+                var mi = parseInt(measChk.getAttribute("data-cl-meas"), 10);
+                if (measChk.checked) selectedMeas.add(mi); else selectedMeas.delete(mi);
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            var actRad = ev.target.closest('input[name="cleanupActionRadio"]');
+            if (actRad) {
+                action = actRad.value === "delete" ? "delete" : "hide";
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            if (ev.target && ev.target.id === "cleanupDeleteConfirmChk") {
+                deleteConfirmed = !!ev.target.checked;
+                updateDynamicParts();
+            }
+        };
+
+        modal.onclick = function (ev) {
+            if (ev.target === modal || ev.target.closest("#cleanupCloseBtn") || ev.target.closest("#cleanupCancelBtn")) {
+                closeDialog();
+                return;
+            }
+            if (ev.target.closest("#cleanupSelectDepsBtn")) {
+                selectMissingDependents();
+                return;
+            }
+            var pBtn = ev.target.closest("[data-cl-preset]");
+            if (pBtn) {
+                var pk = pBtn.getAttribute("data-cl-preset");
+                if (pk === "none") {
+                    selectedCols.clear();
+                    selectedMeas.clear();
+                    deleteConfirmed = false;
+                    statusMsg = "";
+                    fallbackScript = "";
+                } else {
+                    applyPreset(pk);
+                }
+                syncCheckboxesFromSets();
+                return;
+            }
+            if (ev.target.closest("#cleanupCopyBtn")) {
+                var scriptTxt = currentScript();
+                var lists = getSelectedLists();
+                var nTotal = lists.cols.length + lists.meas.length;
+                var showCopyFallback = function () {
+                    statusMsg = "Clipboard access is blocked in this browser context. Select and copy the script below.";
+                    statusTone = "warn";
+                    fallbackScript = scriptTxt;
+                    updateDynamicParts();
+                    var ta = modal.querySelector("#cleanupFallbackText");
+                    if (ta) { try { ta.focus(); ta.select(); } catch (e) {} }
+                };
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    navigator.clipboard.writeText(scriptTxt).then(function () {
+                        statusMsg = "Copied " + action.toUpperCase() + " script to clipboard (" + nTotal + " field" + (nTotal === 1 ? "" : "s") + ").";
+                        statusTone = "ok";
+                        fallbackScript = "";
+                        updateDynamicParts();
+                    }).catch(showCopyFallback);
+                } else {
+                    showCopyFallback();
+                }
+                return;
+            }
+            if (ev.target.closest("#cleanupDownloadBtn")) {
+                var dlScript = currentScript();
+                var dlName = currentFilename();
+                var dlLists = getSelectedLists();
+                var dlN = dlLists.cols.length + dlLists.meas.length;
+                try {
+                    if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+                        throw new Error("Download API unavailable");
+                    }
+                    triggerDownload(dlName, "text/plain;charset=utf-8", dlScript);
+                    statusMsg = "Downloaded " + dlName + " (" + dlN + " field" + (dlN === 1 ? "" : "s") + "). If your browser blocked the download, use Copy script.";
+                    statusTone = "ok";
+                    fallbackScript = "";
+                    updateDynamicParts();
+                } catch (dlErr) {
+                    statusMsg = "File download is blocked in this browser context. Select and copy the script below.";
+                    statusTone = "warn";
+                    fallbackScript = dlScript;
+                    updateDynamicParts();
+                    var ta2 = modal.querySelector("#cleanupFallbackText");
+                    if (ta2) { try { ta2.focus(); ta2.select(); } catch (e) {} }
+                }
+            }
+        };
+    }
+
+    function getActiveHelpViewKey() {
+        var meta = getPageModelMeta();
+        if (meta.isModelPage) return "model";
+        var actTab = document.querySelector(".top-tab.active");
+        if (actTab) {
+            var tid = actTab.getAttribute("data-tab") || "tab-portfolio";
+            return tid;
+        }
+        return "tab-portfolio";
+    }
+
+    function openHelpDrawer(triggerEl) {
+        var hData = window.PBI_HELP_DATA;
+        if (!hData) return;
+        var returnFocusEl = triggerEl || document.activeElement;
+        var isStandalone = document.documentElement.getAttribute("data-standalone-model") === "1";
+        var meta = getPageModelMeta();
+        var guideBase = meta.isModelPage ? "../guide.html" : "guide.html";
+        var viewKey = getActiveHelpViewKey();
+        var viewObj = (hData.views && hData.views[viewKey]) || (hData.views && hData.views["tab-portfolio"]) || { title: "Help", summary: "", bullets: [], guide_links: [] };
+
+        var backdrop = document.getElementById("pbiHelpBackdrop");
+        if (!backdrop) {
+            backdrop = document.createElement("div");
+            backdrop.id = "pbiHelpBackdrop";
+            backdrop.setAttribute("data-print-hide", "1");
+            document.body.appendChild(backdrop);
+        }
+
+        var bulletsHtml = (viewObj.bullets || []).map(function (b) { return "<li>" + _escHtmlJs(b) + "</li>"; }).join("");
+        var gLinksHtml = "";
+        if (!isStandalone) {
+            var lnks = (viewObj.guide_links || []).map(function (gl) {
+                return '<a class="lin-btn help-guide-link" href="' + _escHtmlJs(guideBase + "#" + gl.anchor) + '" style="text-decoration:none">' + _escHtmlJs(gl.label) + ' &rarr;</a>';
+            });
+            lnks.push('<a class="publish-top-btn help-guide-link" href="' + _escHtmlJs(guideBase) + '" style="text-decoration:none">Open full guide &rarr;</a>');
+            gLinksHtml = '<div class="help-guide-link-row">' + lnks.join("") + '</div>';
+        }
+
+        var legendsHtml = "";
+        if (hData.legends) {
+            ["star_schema", "lineage", "xray"].forEach(function (lk) {
+                var lg = hData.legends[lk];
+                if (!lg) return;
+                var items = (lg.items || []).map(function (it) {
+                    var dot = it.swatch
+                        ? ('<span class="legend-dot is-' + _escHtmlJs(it.swatch) + '" style="margin-right:6px;vertical-align:middle"></span>')
+                        : "";
+                    return '<li>' + dot + '<b>' + _escHtmlJs(it.label) + ':</b> ' + _escHtmlJs(it.desc) + '</li>';
+                }).join("");
+                legendsHtml += '<div style="margin-bottom:10px"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px">' + _escHtmlJs(lg.title) + '</div><ul style="list-style:none;padding:0;margin:0;display:grid;gap:4px;font-size:12px">' + items + '</ul></div>';
+            });
+        }
+
+        var glossHtml = (hData.glossary || []).map(function (g) {
+            return '<li><b>' + _escHtmlJs(g.term) + ':</b> ' + _escHtmlJs(g.def) + '</li>';
+        }).join("");
+
+        backdrop.innerHTML =
+            '<div class="help-drawer" role="dialog" aria-modal="true" aria-labelledby="helpDrawerTitle">' +
+              '<div class="help-drawer-hdr">' +
+                '<h3 id="helpDrawerTitle">Help: ' + _escHtmlJs(viewObj.title) + '</h3>' +
+                '<button type="button" class="pbi-modal-close-btn" id="helpDrawerCloseBtn" aria-label="Close help">&times; Close</button>' +
+              '</div>' +
+              '<div class="help-drawer-body" id="helpDrawerBody">' +
+                '<section class="help-sec">' +
+                  '<h4>This view</h4>' +
+                  '<p>' + _escHtmlJs(viewObj.summary || "") + '</p>' +
+                  '<ul>' + bulletsHtml + '</ul>' +
+                  gLinksHtml +
+                '</section>' +
+                '<section class="help-sec">' +
+                  '<h4>Legend</h4>' +
+                  legendsHtml +
+                '</section>' +
+                '<section class="help-sec">' +
+                  '<h4>Glossary</h4>' +
+                  '<ul style="list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:12px">' + glossHtml + '</ul>' +
+                '</section>' +
+              '</div>' +
+            '</div>';
+
+        function closeHelp() {
+            backdrop.classList.remove("is-open");
+            document.removeEventListener("keydown", onHelpKey, true);
+            if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+                try { returnFocusEl.focus(); } catch (e) {}
+            }
+        }
+
+        function onHelpKey(ev) {
+            if (!backdrop.classList.contains("is-open")) return;
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeHelp();
+                return;
+            }
+            if (ev.key === "Tab") {
+                var dr = backdrop.querySelector(".help-drawer");
+                if (!dr) return;
+                var fcs = Array.from(dr.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')).filter(function (el) { return el.offsetParent !== null; });
+                if (!fcs.length) return;
+                if (ev.shiftKey) {
+                    if (document.activeElement === fcs[0] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[fcs.length - 1].focus(); }
+                } else {
+                    if (document.activeElement === fcs[fcs.length - 1] || !dr.contains(document.activeElement)) { ev.preventDefault(); fcs[0].focus(); }
+                }
+            }
+        }
+
+        backdrop.classList.add("is-open");
+        document.addEventListener("keydown", onHelpKey, true);
+        var bBody = backdrop.querySelector("#helpDrawerBody");
+        if (bBody) bBody.scrollTop = 0;
+        var closeBtn = backdrop.querySelector("#helpDrawerCloseBtn");
+        if (closeBtn) {
+            try { closeBtn.focus({ preventScroll: true }); } catch (e) { try { closeBtn.focus(); } catch (e2) {} }
+        }
+
+        backdrop.onclick = function (ev) {
+            if (ev.target === backdrop || ev.target.closest("#helpDrawerCloseBtn")) {
+                closeHelp();
+                return;
+            }
+            var gA = ev.target.closest("a.help-guide-link");
+            if (gA && window.PBIDOC_SHELL && typeof window.PBIDOC_SHELL.nav === "function") {
+                ev.preventDefault();
+                var href = gA.getAttribute("href") || "";
+                closeHelp();
+                window.PbiNavigate(href);
+            }
+        };
+    }
+
+    // 4 Info Popovers (open on click / Enter / Space; close on Escape, outside click, or focus elsewhere)
+    (function initInfoPopoversAndIntros() {
+        var popCard = null;
+        var activeTrigger = null;
+
+        function closePopover(restoreFocus) {
+            if (popCard) popCard.classList.remove("is-open");
+            if (activeTrigger) {
+                activeTrigger.setAttribute("aria-expanded", "false");
+                if (restoreFocus) { try { activeTrigger.focus(); } catch (e) {} }
+                activeTrigger = null;
+            }
+        }
+
+        function showPopover(btn) {
+            var hData = window.PBI_HELP_DATA;
+            if (!hData || !hData.popovers) return;
+            var key = btn.getAttribute("data-info-pop");
+            var info = hData.popovers[key];
+            if (!info) return;
+            if (!popCard) {
+                popCard = document.createElement("div");
+                popCard.id = "pbiInfoPopover";
+                popCard.className = "info-popover-card";
+                popCard.setAttribute("role", "tooltip");
+                popCard.setAttribute("data-print-hide", "1");
+                document.body.appendChild(popCard);
+            }
+            if (activeTrigger && activeTrigger !== btn) activeTrigger.setAttribute("aria-expanded", "false");
+            activeTrigger = btn;
+            btn.setAttribute("aria-expanded", "true");
+            popCard.innerHTML = "<h5>" + _escHtmlJs(info.title) + "</h5><p>" + _escHtmlJs(info.body) + "</p>";
+            popCard.style.visibility = "hidden";
+            popCard.classList.add("is-open");
+            var r = btn.getBoundingClientRect();
+            var popRect = popCard.getBoundingClientRect();
+            var popH = popRect.height || popCard.offsetHeight || 120;
+            var popW = popRect.width || popCard.offsetWidth || 320;
+            var pad = 8;
+            var top;
+            if (r.bottom + pad + popH <= window.innerHeight - pad) {
+                top = r.bottom + pad;
+            } else if (r.top - pad - popH >= pad) {
+                top = r.top - pad - popH;
+            } else {
+                top = Math.max(pad, Math.min(window.innerHeight - popH - pad, r.bottom + pad));
+            }
+            var left = Math.max(pad, Math.min(window.innerWidth - popW - pad, r.left - 12));
+            popCard.style.top = Math.round(top) + "px";
+            popCard.style.left = Math.round(left) + "px";
+            popCard.style.visibility = "";
+        }
+
+        document.addEventListener("click", function (ev) {
+            var btn = ev.target.closest("[data-info-pop]");
+            if (btn) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (activeTrigger === btn && popCard && popCard.classList.contains("is-open")) {
+                    closePopover(false);
+                } else {
+                    showPopover(btn);
+                }
+                return;
+            }
+            if (popCard && popCard.classList.contains("is-open") && !popCard.contains(ev.target)) {
+                closePopover(false);
+            }
+        });
+        document.addEventListener("focusin", function (ev) {
+            if (!popCard || !popCard.classList.contains("is-open")) return;
+            var t = ev.target;
+            if (t && activeTrigger && t !== activeTrigger && !popCard.contains(t)) {
+                closePopover(false);
+            }
+        });
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && popCard && popCard.classList.contains("is-open")) {
+                ev.preventDefault();
+                closePopover(true);
+            }
+        });
+
+        // Collapsible intro strips with blocked-localStorage-safe persistence
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("details.help-intro-strip[data-intro-key]").forEach(function (det) {
+                var k = det.getAttribute("data-intro-key");
+                if (safeGet(k) === "closed") det.open = false;
+                det.addEventListener("toggle", function () {
+                    safeSet(k, det.open ? "open" : "closed");
+                });
+            });
+        });
+    })();
+
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape") {
             var m = document.getElementById("pbiPublishModal");
@@ -3021,7 +4538,238 @@ PORTAL_COMMON_JS = r"""
         }
     });
 
+    window.PbiApplyModelFilters = function () {
+        var input = document.getElementById("modelQuickFilter");
+        var q = input ? (input.value || "").toLowerCase().trim() : "";
+        var activeColBtn = document.querySelector("[data-col-usage].active");
+        var cMode = activeColBtn ? (activeColBtn.getAttribute("data-col-usage") || "all") : "all";
+        var activeDaxBtn = document.querySelector("[data-dax-usage].active");
+        var dMode = activeDaxBtn ? (activeDaxBtn.getAttribute("data-dax-usage") || "all") : "all";
+
+        var colNote = document.getElementById("colUnusedScopeNote");
+        if (colNote) colNote.classList.toggle("is-visible", cMode === "unused");
+        var daxNote = document.getElementById("daxUnusedScopeNote");
+        if (daxNote) daxNote.classList.toggle("is-visible", dMode === "unused");
+
+        document.querySelectorAll("tr[data-column-usage]").forEach(function (row) {
+            var cu = row.getAttribute("data-column-usage");
+            var usageOk = (cMode === "all") || (cu === cMode);
+            var textOk = !q || (row.getAttribute("data-searchable") || row.textContent || "").toLowerCase().indexOf(q) !== -1;
+            row.style.display = (usageOk && textOk) ? "" : "none";
+        });
+
+        document.querySelectorAll("details.table-blueprint").forEach(function (det) {
+            var colRows = Array.from(det.querySelectorAll("tr[data-column-usage]"));
+            var tableTextMatch = !q || (det.getAttribute("data-searchable") || "").toLowerCase().indexOf(q) !== -1;
+            if (q && tableTextMatch && colRows.length) {
+                colRows.forEach(function (row) {
+                    var cu = row.getAttribute("data-column-usage");
+                    if ((cMode === "all") || (cu === cMode)) row.style.display = "";
+                });
+            }
+            var anyColVis = colRows.some(function (r) { return r.style.display !== "none"; });
+            var showDet = colRows.length
+                ? ((cMode === "all" && !q) || anyColVis || (cMode === "all" && tableTextMatch))
+                : (cMode === "all" && tableTextMatch);
+            det.style.display = showDet ? "" : "none";
+            if ((cMode !== "all" || q) && showDet) det.open = true;
+        });
+
+        document.querySelectorAll("[data-measure-usage]").forEach(function (el) {
+            var u = el.getAttribute("data-measure-usage");
+            var usageOk = (dMode === "all") || (u === dMode);
+            var textOk = !q || (el.getAttribute("data-searchable") || el.textContent || "").toLowerCase().indexOf(q) !== -1;
+            el.style.display = (usageOk && textOk) ? "" : "none";
+        });
+        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {
+            var anyVis = Array.from(f.querySelectorAll(".measure-card[data-measure-usage]")).some(function (c) { return c.style.display !== "none"; });
+            f.style.display = ((dMode === "all" && !q) || anyVis) ? "" : "none";
+            if ((dMode !== "all" || q) && anyVis) f.open = true;
+        });
+        document.querySelectorAll("details.dax-table-group").forEach(function (grp) {
+            var anyFolderVis = Array.from(grp.querySelectorAll("details.dax-folder-details")).some(function (f) { return f.style.display !== "none"; });
+            grp.style.display = ((dMode === "all" && !q) || anyFolderVis) ? "" : "none";
+            if ((dMode !== "all" || q) && anyFolderVis) grp.open = true;
+        });
+
+        document.querySelectorAll("[data-searchable]").forEach(function (el) {
+            if (el.matches("details.table-blueprint, tr[data-column-usage], [data-measure-usage]")) return;
+            var match = !q || (el.getAttribute("data-searchable") || "").toLowerCase().indexOf(q) !== -1;
+            el.style.display = match ? "" : "none";
+            if (q && match && el.tagName === "DETAILS") el.open = true;
+        });
+
+        var cntEl = document.getElementById("modelFilterCount");
+        if (cntEl) {
+            if (q) {
+                var visTbls = Array.from(document.querySelectorAll("details.table-blueprint")).filter(function (d) { return d.style.display !== "none"; }).length;
+                var visMeas = Array.from(document.querySelectorAll("#daxListContainer tr[data-measure-usage]")).filter(function (r) { return r.style.display !== "none"; }).length;
+                cntEl.textContent = visTbls + " table(s), " + visMeas + " measure(s) matched";
+                cntEl.classList.add("is-visible");
+            } else {
+                cntEl.textContent = "";
+                cntEl.classList.remove("is-visible");
+            }
+        }
+    };
+
+    function activateTopTab(target, syncHash) {
+        var btn = document.querySelector('.top-tab[data-tab="' + target + '"]');
+        if (!btn) return;
+        document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
+        document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
+        var linNote = document.getElementById("scopeLineageNote");
+        if (linNote) linNote.classList.toggle("is-visible", target === "tab-lineage");
+        if (syncHash) {
+            var curWsVal = (typeof window.PbiGetScopeWs === "function") ? window.PbiGetScopeWs() : "";
+            window.PbiHash.set(window.PbiHash.build(target, { ws: curWsVal }));
+        }
+        try { window.scrollTo(0, 0); } catch (e) {}
+        if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
+    }
+    window.PbiActivateTopTab = activateTopTab;
+
+    (function initHashAndModelScrollspy() {
+        var parsedInit = window.PbiHash.parse();
+        var isIndexPage = !!document.querySelector(".top-tab[data-tab]");
+        if (isIndexPage) {
+            if (parsedInit.base && document.querySelector('.top-tab[data-tab="' + parsedInit.base + '"]')) {
+                activateTopTab(parsedInit.base, false);
+            }
+            window.addEventListener("hashchange", function () {
+                var ph = window.PbiHash.parse();
+                if (ph.base && document.querySelector('.top-tab[data-tab="' + ph.base + '"]')) {
+                    activateTopTab(ph.base, false);
+                }
+                if (typeof window.PbiApplyHashScope === "function") {
+                    window.PbiApplyHashScope(ph.params.ws || "");
+                }
+            });
+            return;
+        }
+
+        // Model page: remember originating tab & workspace in memory once at load
+        var returnTab = parsedInit.params.from || "";
+        var returnWs = parsedInit.params.ws || "";
+        var modelWsKey = (document.querySelector('meta[name="pbi-model-ws-key"]') || {}).content || "";
+        var homeHash = window.PbiHash.build(returnTab || "tab-portfolio", { ws: returnWs });
+        var homeHref = "../index.html" + (homeHash && homeHash !== "tab-portfolio" ? ("#" + homeHash) : "");
+        var wsHash = window.PbiHash.build("tab-portfolio", { ws: modelWsKey || returnWs });
+        var wsHref = "../index.html#" + wsHash;
+
+        document.querySelectorAll('a[data-crumb-home="1"]').forEach(function (a) { a.setAttribute("href", homeHref); });
+        document.querySelectorAll('a[data-crumb-ws="1"]').forEach(function (a) { a.setAttribute("href", wsHref); });
+
+        function setActiveToc(secId) {
+            document.querySelectorAll(".toc-list a[href^='#']").forEach(function (a) {
+                a.classList.toggle("active", a.getAttribute("href") === ("#" + secId));
+            });
+        }
+
+        // Scrollspy via IntersectionObserver with explicit pin on click/hash (keeps short bottom sections active)
+        var secEls = Array.from(document.querySelectorAll('main.doc-main section[id^="sec-"]'));
+        var pinnedSecId = null;
+        var pinClearTimer = null;
+        function pinActiveToc(secId) {
+            pinnedSecId = secId;
+            setActiveToc(secId);
+            if (pinClearTimer) { clearTimeout(pinClearTimer); pinClearTimer = null; }
+        }
+        function releasePinnedToc() {
+            pinnedSecId = null;
+        }
+        window.addEventListener("wheel", releasePinnedToc, { passive: true });
+        window.addEventListener("touchmove", releasePinnedToc, { passive: true });
+        window.addEventListener("keydown", function (ke) {
+            var tag = (ke.target && ke.target.tagName) ? ke.target.tagName.toUpperCase() : "";
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].indexOf(ke.key) !== -1) {
+                releasePinnedToc();
+            }
+        });
+
+        function updateScrollspyFromViewport(visibleMap) {
+            if (pinnedSecId) return;
+            if (!secEls.length) return;
+            var docEl = document.documentElement;
+            var atBottom = (window.innerHeight + window.scrollY) >= ((docEl.scrollHeight || document.body.scrollHeight) - 8);
+            if (atBottom) {
+                setActiveToc(secEls[secEls.length - 1].id);
+                return;
+            }
+            var bestId = null;
+            for (var i = 0; i < secEls.length; i++) {
+                if (visibleMap[secEls[i].id] > 0) { bestId = secEls[i].id; break; }
+            }
+            if (bestId) setActiveToc(bestId);
+        }
+
+        if (secEls.length) {
+            var initSecId = (parsedInit.base && document.getElementById(parsedInit.base)) ? parsedInit.base : secEls[0].id;
+            if (parsedInit.base && document.getElementById(parsedInit.base)) {
+                pinActiveToc(initSecId);
+            } else {
+                setActiveToc(initSecId);
+            }
+            var visibleMap = {};
+            if (typeof IntersectionObserver === "function") {
+                var obs = new IntersectionObserver(function (entries) {
+                    entries.forEach(function (en) {
+                        visibleMap[en.target.id] = en.isIntersecting ? en.intersectionRatio : 0;
+                    });
+                    updateScrollspyFromViewport(visibleMap);
+                }, { rootMargin: "-12% 0px -65% 0px", threshold: [0, 0.1, 0.5] });
+                secEls.forEach(function (s) { obs.observe(s); });
+            }
+            window.addEventListener("scroll", function () {
+                updateScrollspyFromViewport(visibleMap);
+            }, { passive: true });
+        }
+
+        document.addEventListener("click", function (ev) {
+            var tocA = ev.target.closest('.toc-list a[href^="#sec-"], a.status-pill[href^="#sec-"], button[data-jump-sec]');
+            if (!tocA) return;
+            var targetId = tocA.getAttribute("data-jump-sec") || (tocA.getAttribute("href") || "").replace(/^#/, "");
+            var targetEl = targetId ? document.getElementById(targetId) : null;
+            if (!targetEl) return;
+            ev.preventDefault();
+            pinActiveToc(targetId);
+            window.PbiHash.set(targetId);
+            targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        function applyModelHash(ph) {
+            if (!ph || !ph.base) return;
+            if (ph.base === "sec-lineage" && ph.params && ph.params.focus) {
+                pinActiveToc("sec-lineage");
+                setTimeout(function () {
+                    pinActiveToc("sec-lineage");
+                    if (window.PbiFocusLineage) window.PbiFocusLineage(ph.params.focus);
+                }, 80);
+                return;
+            }
+            var targetEl = document.getElementById(ph.base);
+            if (targetEl) {
+                pinActiveToc(ph.base);
+                setTimeout(function () { targetEl.scrollIntoView({ behavior: "auto", block: "start" }); }, 40);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            applyModelHash(window.PbiHash.parse());
+        });
+        window.addEventListener("hashchange", function () {
+            applyModelHash(window.PbiHash.parse());
+        });
+    })();
+
     document.addEventListener("click", function (e) {
+        var openHelp = e.target.closest("[data-open-help]");
+        if (openHelp) {
+            e.preventDefault();
+            openHelpDrawer(openHelp);
+            return;
+        }
         var openPub = e.target.closest("[data-open-publish-modal]");
         if (openPub) {
             e.preventDefault();
@@ -3049,19 +4797,27 @@ PORTAL_COMMON_JS = r"""
             if (window.PbiFocusLineage) window.PbiFocusLineage(traceBtn.getAttribute("data-trace-e2e"));
             return;
         }
-        var csxBtn = e.target.closest("[data-export-csx]");
-        if (csxBtn) {
+        var cleanupBtn = e.target.closest("[data-open-cleanup-dialog]");
+        if (cleanupBtn) {
             e.preventDefault();
-            var csxKind = csxBtn.getAttribute("data-export-csx") || "all";
-            var csxTag = document.getElementById("csxCleanupData");
-            if (csxTag) {
-                try {
-                    var csxMap = JSON.parse(csxTag.textContent || "{}");
-                    var entry = csxMap[csxKind] || csxMap.all;
-                    if (entry && entry.script) {
-                        triggerDownload(entry.filename || ("cleanup_" + csxKind + ".csx"), "text/plain;charset=utf-8", entry.script);
-                    }
-                } catch (csxErr) {}
+            if (cleanupBtn.getAttribute("aria-disabled") === "true") {
+                var noteId = cleanupBtn.getAttribute("data-unavailable-note");
+                if (noteId) {
+                    var noteEl = document.getElementById(noteId);
+                    if (noteEl) noteEl.classList.add("is-visible");
+                }
+                return;
+            }
+            openCleanupDialog(cleanupBtn.getAttribute("data-open-cleanup-dialog") || "both", cleanupBtn);
+            return;
+        }
+        var unavailBtn = e.target.closest('[aria-disabled="true"][data-unavailable-note]');
+        if (unavailBtn) {
+            e.preventDefault();
+            var uNoteId = unavailBtn.getAttribute("data-unavailable-note");
+            if (uNoteId) {
+                var uNoteEl = document.getElementById(uNoteId);
+                if (uNoteEl) uNoteEl.classList.toggle("is-visible");
             }
             return;
         }
@@ -3154,48 +4910,16 @@ PORTAL_COMMON_JS = r"""
         }
         var colUsageBtn = e.target.closest("[data-col-usage]");
         if (colUsageBtn) {
-            var cMode = colUsageBtn.getAttribute("data-col-usage");
+            if (colUsageBtn.getAttribute("aria-disabled") === "true") return;
             document.querySelectorAll("[data-col-usage]").forEach(function (b) { b.classList.toggle("active", b === colUsageBtn); });
-            var colNote = document.getElementById("colUnusedScopeNote");
-            if (colNote) colNote.classList.toggle("is-visible", cMode === "unused");
-            document.querySelectorAll("tr[data-column-usage]").forEach(function (row) {
-                var cu = row.getAttribute("data-column-usage");
-                var showRow = (cMode === "all") || (cu === cMode);
-                row.style.display = showRow ? "" : "none";
-            });
-            document.querySelectorAll("details.table-blueprint").forEach(function (det) {
-                var colRows = Array.from(det.querySelectorAll("tr[data-column-usage]"));
-                if (!colRows.length) {
-                    det.style.display = (cMode === "all") ? "" : "none";
-                    return;
-                }
-                var anyColVis = colRows.some(function (r) { return r.style.display !== "none"; });
-                det.style.display = (cMode === "all" || anyColVis) ? "" : "none";
-                if (cMode !== "all" && anyColVis) det.open = true;
-            });
+            window.PbiApplyModelFilters();
             return;
         }
         var daxUsageBtn = e.target.closest("[data-dax-usage]");
         if (daxUsageBtn) {
-            var mode = daxUsageBtn.getAttribute("data-dax-usage");
+            if (daxUsageBtn.getAttribute("aria-disabled") === "true") return;
             document.querySelectorAll("[data-dax-usage]").forEach(function (b) { b.classList.toggle("active", b === daxUsageBtn); });
-            var daxNote = document.getElementById("daxUnusedScopeNote");
-            if (daxNote) daxNote.classList.toggle("is-visible", mode === "unused");
-            document.querySelectorAll("[data-measure-usage]").forEach(function (el) {
-                var u = el.getAttribute("data-measure-usage");
-                var show = (mode === "all") || (u === mode);
-                el.style.display = show ? "" : "none";
-            });
-            document.querySelectorAll("details.dax-folder-details").forEach(function (f) {
-                var anyVis = Array.from(f.querySelectorAll(".measure-card[data-measure-usage]")).some(function (c) { return c.style.display !== "none"; });
-                f.style.display = (mode === "all" || anyVis) ? "" : "none";
-                if (mode !== "all" && anyVis) f.open = true;
-            });
-            document.querySelectorAll("details.dax-table-group").forEach(function (grp) {
-                var anyFolderVis = Array.from(grp.querySelectorAll("details.dax-folder-details")).some(function (f) { return f.style.display !== "none"; });
-                grp.style.display = (mode === "all" || anyFolderVis) ? "" : "none";
-                if (mode !== "all" && anyFolderVis) grp.open = true;
-            });
+            window.PbiApplyModelFilters();
             return;
         }
         var themeBtn = e.target.closest("[data-toggle-theme]");
@@ -3219,9 +4943,7 @@ PORTAL_COMMON_JS = r"""
         var tabBtn = e.target.closest(".top-tab[data-tab]");
         if (tabBtn) {
             var target = tabBtn.getAttribute("data-tab");
-            document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
-            document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
-            if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
+            activateTopTab(target, true);
         }
     });
 
@@ -4077,6 +5799,82 @@ def _build_workspace_lineage_json(
     }
 
 
+def _ws_scope_key(ws_id: str | None, ws_name: str | None, anonymous: bool = False) -> str:
+    """Return a stable workspace scope key for URL hashes (never leaks raw tenant GUIDs when anonymous)."""
+    if anonymous:
+        return slugify(ws_name or "workspace")
+    wid = str(ws_id or "").strip()
+    if wid:
+        return wid
+    return str(ws_name or "").strip()
+
+
+def _render_finding_action_buttons(f: dict[str, Any], slug: str = "", from_index: bool = False) -> str:
+    """Render direct Report X-Ray action buttons for a governance finding (Claude Decision 3)."""
+    targets = f.get("report_targets") or []
+    if not targets:
+        return ""
+    f_cat = str(f.get("category") or "")
+    is_broken_vis = f_cat == "broken_refs"
+    is_broken_ref_warn = f_cat in ("broken_filters", "broken_report_dax")
+    btns: list[str] = []
+    if is_broken_vis:
+        shown = targets[:3]
+        multi = len(targets) > 1
+        for t in shown:
+            rid = str(t.get("report_id") or "")
+            if not rid:
+                continue
+            rname = str(t.get("report_name") or "Report")
+            has_vis = int(t.get("broken_visuals") or 0) > 0
+            base_lbl = "Inspect broken visual" if has_vis else "Inspect broken reference"
+            lbl = f"{base_lbl}: {middle_truncate(rname, 28)}" if multi else base_lbl
+            btns.append(
+                f'<button type="button" class="badge-bad-btn" data-open-xray="rep:{esc(rid)}" '
+                f'data-xray-jump-broken="0" title="{esc(base_lbl + " in " + rname)}">{esc(lbl)}</button>'
+            )
+        if len(targets) > 3:
+            all_href = f"models/{slug}.html#sec-reports" if (from_index and slug) else "#sec-reports"
+            btns.append(
+                f'<a class="lin-btn" href="{esc(all_href)}" style="text-decoration:none">Show all broken reports ({len(targets)})</a>'
+            )
+    elif is_broken_ref_warn:
+        shown = targets[:3]
+        multi = len(targets) > 1
+        for t in shown:
+            rid = str(t.get("report_id") or "")
+            if not rid:
+                continue
+            rname = str(t.get("report_name") or "Report")
+            base_lbl = "Inspect broken reference"
+            lbl = f"{base_lbl}: {middle_truncate(rname, 28)}" if multi else base_lbl
+            btns.append(
+                f'<button type="button" class="badge-warn-btn" data-open-xray="rep:{esc(rid)}" '
+                f'title="{esc(base_lbl + " in " + rname)}">{esc(lbl)}</button>'
+            )
+        if len(targets) > 3:
+            all_href = f"models/{slug}.html#sec-reports" if (from_index and slug) else "#sec-reports"
+            btns.append(
+                f'<a class="lin-btn" href="{esc(all_href)}" style="text-decoration:none">Show all affected reports ({len(targets)})</a>'
+            )
+    else:
+        shown = targets[:2]
+        multi = len(targets) > 1
+        for t in shown:
+            rid = str(t.get("report_id") or "")
+            if not rid:
+                continue
+            rname = str(t.get("report_name") or "Report")
+            lbl = f"Open Report X-Ray: {middle_truncate(rname, 28)}" if multi else "Open Report X-Ray"
+            btns.append(
+                f'<button type="button" class="lin-btn" data-open-xray="rep:{esc(rid)}" '
+                f'title="Open Report X-Ray for {esc(rname)}">{esc(lbl)}</button>'
+            )
+    if not btns:
+        return ""
+    return f'<div class="finding-actions">{"".join(btns)}</div>'
+
+
 def render_model_html(
     analysis: dict,
     slug: str,
@@ -4092,6 +5890,7 @@ def render_model_html(
     ref = analysis.get("last_refresh") or {}
     ref_status = ref.get("status") or "Unknown"
     ref_badge = "badge-ok" if ref_status in ("Completed", "Local") else ("badge-bad" if ref_status == "Failed" else "badge-warn")
+    model_ws_key = _ws_scope_key(analysis.get("workspace_id"), analysis.get("workspace"), anonymous=anonymous)
 
     # Sticky Breadcrumb & Quick Model Switcher options
     switcher_html = ""
@@ -4107,18 +5906,143 @@ def render_model_html(
             + "</select>"
         )
 
-    # 7. Health Checks & Governance Findings HTML (placed at bottom as Section 7)
-    if findings:
-        findings_html = '<div class="finding-list">' + "".join(
-            f'<div class="finding {esc(f["severity"])}"><div><strong>{esc(f["title"])}</strong><span>{esc(_finding_detail_for_portal(f, anonymous))}</span></div></div>'
-            for f in findings
-        ) + "</div>"
-        health_badge_cls = "badge-bad" if any(f.get("severity") == "bad" for f in findings) else "badge-warn"
-        health_badge_lbl = f"{len(findings)} Finding{'s' if len(findings) != 1 else ''}"
+    # Actionable vs Advice findings (Advice does not count in "N findings" or verdict)
+    crit_findings = sorted(
+        [f for f in findings if f.get("severity") == "bad"],
+        key=lambda f: 0 if f.get("report_targets") else 1,
+    )
+    warn_findings = [f for f in findings if f.get("severity") == "warn"]
+    advice_findings = [f for f in findings if f.get("severity") == "info"]
+    actionable_findings = crit_findings + warn_findings
+    bpa_info = analysis.get("bpa") or {}
+    bpa_verdict = bpa_info.get("verdict") or (
+        "Action required" if crit_findings else ("Needs attention" if warn_findings else "Healthy")
+    )
+    verdict_pill_cls = "is-bad" if bpa_verdict == "Action required" else ("is-warn" if bpa_verdict == "Needs attention" else "is-ok")
+
+    def _render_finding_card(f: dict[str, Any]) -> str:
+        f_sev = str(f.get("severity") or "warn")
+        card_sev_cls = "bad" if f_sev == "bad" else ("ok" if f_sev == "ok" else ("info" if f_sev == "info" else "warn"))
+        sev_tag = (
+            '<span class="badge badge-bad" style="margin-right:6px">Critical</span>'
+            if f_sev == "bad"
+            else ('<span class="badge" style="margin-right:6px">Advice</span>' if f_sev == "info" else '<span class="badge badge-warn" style="margin-right:6px">Warning</span>')
+        )
+        acts_html = _render_finding_action_buttons(f, slug=slug, from_index=False)
+        return (
+            f'<div class="finding {card_sev_cls}" data-finding-sev="{esc(f_sev)}">'
+            f'<div><strong>{sev_tag}{esc(f["title"])}</strong>'
+            f'<span>{esc(_finding_detail_for_portal(f, anonymous))}</span>'
+            f'{acts_html}</div></div>'
+        )
+
+    # Health & Governance Findings HTML (#sec-health): actionable shown directly, Advice & Not Evaluated collapsed by default
+    if actionable_findings:
+        findings_html = '<div class="finding-list">' + "".join(_render_finding_card(f) for f in actionable_findings) + "</div>"
+        health_badge_cls = "badge-bad" if crit_findings else "badge-warn"
+        health_badge_lbl = bpa_verdict
     else:
-        findings_html = '<div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or local file dependencies detected.</span></div></div>'
+        findings_html = '<div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or critical governance findings detected.</span></div></div>'
         health_badge_cls = "badge-ok"
         health_badge_lbl = "Healthy"
+
+    advice_section_html = ""
+    if advice_findings:
+        advice_cards_html = '<div class="finding-list">' + "".join(_render_finding_card(f) for f in advice_findings) + "</div>"
+        advice_section_html = (
+            f'<details class="section-accordion" id="modelAdviceAccordion" style="margin-top:14px">'
+            f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Advice (Optional Best-Practice Improvements)</span>'
+            f'<span class="badge">{len(advice_findings)} advice item{"s" if len(advice_findings) != 1 else ""}</span></summary>'
+            f'<div class="accordion-body">'
+            f'<p style="font-size:12px;color:var(--fg-muted);margin:0 0 10px 0">Advice items are optional improvements and do not affect the model health verdict.</p>'
+            f'{advice_cards_html}</div></details>'
+        )
+
+    bpa_not_eval = bpa_info.get("not_evaluated_rules") or []
+    not_eval_html = ""
+    if bpa_not_eval:
+        ne_rows = "".join(
+            f'<tr><td><code>{esc(r.get("rule_id") or "")}</code></td>'
+            f'<td><b>{esc(r.get("title") or "")}</b></td>'
+            f'<td style="color:var(--fg-muted)">{esc(r.get("reason") or "Metadata not available in this export.")}</td></tr>'
+            for r in bpa_not_eval
+        )
+        not_eval_html = (
+            f'<details class="section-accordion" id="modelBpaNotEval" style="margin-top:12px">'
+            f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Best-Practice Rules Not Evaluated</span>'
+            f'<span class="badge">{len(bpa_not_eval)}</span></summary>'
+            f'<div class="accordion-body"><div class="table-scroll"><table class="data-table">'
+            f'<thead><tr><th>Rule</th><th>Check</th><th>Why Not Evaluated</th></tr></thead>'
+            f'<tbody>{ne_rows}</tbody></table></div></div></details>'
+        )
+
+    # Overview Status Row + top Critical Findings Callout (at most 3, X-Ray targets first, omitted when 0)
+    broken_reports_on_model = [
+        r for r in (analysis.get("reports") or []) if summarize_report_broken_state(r)["is_broken_report"]
+    ]
+    broken_rep_cnt = len(broken_reports_on_model)
+    rt = analysis.get("refresh_telemetry") or {}
+    has_refresh_section = bool(
+        rt.get("access_status") == "role_restricted"
+        or (rt.get("runs_count") or 0) > 0
+        or bool(rt.get("schedule_summary"))
+    )
+    vpax_info = analysis.get("vpax") or {}
+    has_size_info = bool(vpax_info.get("source"))
+    size_unavailable = (not has_size_info) and (str(analysis.get("model_size_status") or "") == "unavailable")
+    size_error_reason = str(analysis.get("model_size_error") or "").strip()
+
+    status_pills: list[str] = [
+        f'<a class="status-pill {verdict_pill_cls}" href="#sec-health">Health: {esc(bpa_verdict)}'
+        + (f" ({len(actionable_findings)})" if actionable_findings else "")
+        + "</a>",
+        f'<a class="status-pill" href="#sec-reports">Bound reports: {len(analysis["reports"])}</a>',
+    ]
+    if broken_rep_cnt > 0:
+        status_pills.append(
+            f'<a class="status-pill is-bad" href="#sec-reports">{broken_rep_cnt} broken report{"s" if broken_rep_cnt != 1 else ""}</a>'
+        )
+    if has_refresh_section:
+        if rt.get("access_status") == "role_restricted":
+            status_pills.append('<a class="status-pill" href="#sec-refresh">Refresh: Not available with your role</a>')
+        else:
+            r_cls = "is-bad" if str(rt.get("last_status") or "").lower() == "failed" else ("is-ok" if str(rt.get("last_status") or "").lower() == "completed" else "")
+            r_lbl = rt.get("last_status") or rt.get("schedule_summary") or "Scheduled"
+            status_pills.append(f'<a class="status-pill {r_cls}" href="#sec-refresh">Refresh: {esc(r_lbl)}</a>')
+    elif ref_status and ref_status != "Unknown":
+        r_cls = "is-bad" if ref_status == "Failed" else ("is-ok" if ref_status in ("Completed", "Local") else "")
+        status_pills.append(f'<span class="status-pill {r_cls}">Refresh: {esc(ref_status)}</span>')
+    if has_size_info:
+        sz_mb = vpax_info.get("total_size_mb")
+        sz_tag = str(vpax_info.get("source_label") or "Model size")
+        if sz_mb is not None:
+            status_pills.append(f'<a class="status-pill" href="#sec-tables">{esc(sz_tag)}: {sz_mb} MB</a>')
+    elif size_unavailable:
+        status_pills.append(
+            f'<a class="status-pill" href="#sec-tables" style="color:var(--fg-muted)" title="{esc(size_error_reason)}">Model size not available</a>'
+        )
+    overview_status_row_html = f'<div class="overview-status-row">{"".join(status_pills)}</div>'
+
+    overview_critical_html = ""
+    if crit_findings:
+        crit_items = []
+        for cf in crit_findings[:3]:
+            c_acts = _render_finding_action_buttons(cf, slug=slug, from_index=False)
+            if not c_acts:
+                c_acts = '<div class="finding-actions"><a class="lin-btn" href="#sec-health" style="text-decoration:none">View in Health &amp; Governance</a></div>'
+            crit_items.append(
+                f'<div class="overview-critical-item">'
+                f'<div><b style="color:var(--bad)">Critical:</b> <b>{esc(cf["title"])}</b></div>'
+                f'{c_acts}'
+                f'</div>'
+            )
+        if len(crit_findings) > 3:
+            crit_items.append(
+                f'<div style="padding-top:4px">'
+                f'<a class="lin-btn" href="#sec-health" style="text-decoration:none">Show all {len(crit_findings)} critical findings</a>'
+                f'</div>'
+            )
+        overview_critical_html = f'<div class="overview-critical-box">{"".join(crit_items)}</div>'
 
     # 2. Modern HTML+SVG Star-Schema Explorer + Relationships Table
     star_payload, facts, dims = build_star_schema_json(analysis)
@@ -4154,8 +6078,73 @@ def render_model_html(
     else:
         rel_table_html = '<p style="color:var(--fg-muted)">Single-table or standalone model (0 relationships defined).</p>'
 
-    # 3. Data Sources, Upstream Dataflows & Tables Blueprint
+    # 3. Data Sources, Upstream Dataflows, Model Size & Tables Blueprint
     upstream_df_html = render_upstream_dataflows_banner(analysis)
+
+    def _fmt_bytes_short(b_val: int | None) -> str:
+        if b_val is None:
+            return "-"
+        b_int = int(b_val)
+        if b_int >= 1024 * 1024:
+            return f"{round(b_int / (1024 * 1024), 2)} MB"
+        if b_int >= 1024:
+            return f"{round(b_int / 1024, 1)} KB"
+        return f"{b_int} B"
+
+    model_size_banner_html = ""
+    if has_size_info:
+        sz_src = str(vpax_info.get("source") or "")
+        sz_lbl = str(vpax_info.get("source_label") or "Model size")
+        sz_total_mb = vpax_info.get("total_size_mb", 0.0)
+        sz_ts_raw = str(vpax_info.get("imported_at") or "").strip()
+        sz_ts_disp = sz_ts_raw[:19].replace("T", " ") + (" UTC" if sz_ts_raw.endswith("Z") else "") if sz_ts_raw else ""
+        sz_meta_parts: list[str] = [f"<b>{esc(sz_lbl)}</b>: <b>{sz_total_mb} MB</b>"]
+        if sz_src == "pbix_storage":
+            sz_meta_parts.append("Storage estimate from local .pbix file (not live VertiPaq RAM)")
+        else:
+            d_mb = round(int(vpax_info.get("data_size_bytes") or 0) / (1024 * 1024), 2)
+            dict_mb = round(int(vpax_info.get("dictionary_size_bytes") or 0) / (1024 * 1024), 2)
+            sz_meta_parts.append(f"Data: {d_mb} MB &bull; Dictionary: {dict_mb} MB")
+        if sz_ts_disp:
+            sz_meta_parts.append(f"Measured: {esc(sz_ts_disp)}")
+        sz_right_badges: list[str] = []
+        if vpax_info.get("ram_savings_applicable") and (vpax_info.get("reclaimable_ram_mb") or 0) > 0:
+            pct_s = f" ({vpax_info['reclaimable_ram_pct']}%)" if vpax_info.get("reclaimable_ram_pct") is not None else ""
+            sz_right_badges.append(
+                f'<span class="badge badge-warn">Unused Import/Dual columns: up to {vpax_info["reclaimable_ram_mb"]} MB{pct_s}</span>'
+            )
+        ri_cnt_banner = vpax_info.get("ri_violations_count")
+        if ri_cnt_banner is not None and int(ri_cnt_banner) > 0:
+            sz_right_badges.append(f'<span class="badge badge-warn">{int(ri_cnt_banner)} RI violation(s)</span>')
+        model_size_banner_html = (
+            f'<div class="size-summary-banner" id="modelSizeBanner">'
+            f'<div>{" &bull; ".join(sz_meta_parts)}{render_info_popover_btn("model_size")}</div>'
+            f'<div style="display:flex;gap:6px;flex-wrap:wrap">{"".join(sz_right_badges)}</div>'
+            f'</div>'
+        )
+    elif size_unavailable:
+        reason_txt = size_error_reason or "Metadata query did not succeed for this semantic model."
+        model_size_banner_html = (
+            f'<div class="size-summary-banner is-muted" id="modelSizeBanner">'
+            f'<div><b>Model size not available:</b> {esc(reason_txt)}{render_info_popover_btn("model_size")}</div>'
+            f'</div>'
+        )
+
+    ri_rels_by_table: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for r_ri in (vpax_info.get("ri_violation_relationships") or []):
+        if isinstance(r_ri, dict):
+            ft_l = str(r_ri.get("from_table") or "").lower()
+            tt_l = str(r_ri.get("to_table") or "").lower()
+            if ft_l:
+                ri_rels_by_table[ft_l].append(r_ri)
+            if tt_l and tt_l != ft_l:
+                ri_rels_by_table[tt_l].append(r_ri)
+
+    def _wrap_endpoint_html(raw_ep: str) -> str:
+        """Escape endpoint text and allow clean breaks at '.', '/', '-', ':' instead of mid-word."""
+        safe = esc(raw_ep)
+        return re.sub(r"([./:-])", r"\1<wbr>", safe)
+
     summary_rows = []
     for ts in analysis["table_summaries"]:
         role_badge = (
@@ -4165,17 +6154,25 @@ def render_model_html(
         )
         sql_badge = f' <span class="badge badge-warn">{len(ts["native_queries"])} Native SQL</span>' if ts["native_queries"] else ""
         hid_tbl_badge = ' <span class="badge">Hidden</span>' if ts["hidden"] else ""
+        ts_vpax = ts.get("vpax") or {}
+        size_tds = ""
+        if has_size_info:
+            t_sz_txt = _fmt_bytes_short(ts_vpax.get("total_size_bytes")) if ts_vpax else "-"
+            t_pct_txt = f"{ts_vpax.get('pct_of_model', 0.0)}%" if ts_vpax and ts_vpax.get("pct_of_model") is not None else "-"
+            size_tds = f'<td class="col-size"><b>{esc(t_sz_txt)}</b></td><td class="col-share">{esc(t_pct_txt)}</td>'
+        ep_txt = ", ".join(ts["details"][:2]) or "-"
         summary_rows.append(
             f"<tr>"
-            f'<td><a href="#{_table_anchor(ts["name"])}"><b>{esc(ts["name"])}</b></a>{hid_tbl_badge}</td>'
+            f'<td class="col-table"><a href="#{_table_anchor(ts["name"])}"><b>{esc(ts["name"])}</b></a>{hid_tbl_badge}</td>'
             f"<td>{role_badge}</td>"
-            f"<td><code>{esc(ts['mode'])}</code></td>"
+            f'<td class="col-mode"><code>{esc(ts["mode"])}</code></td>'
             f"<td>{esc(', '.join(ts['source_types']) or 'Calculated / Measures')}{sql_badge}</td>"
-            f"<td>{esc(', '.join(ts['details'][:2]) or '-')}</td>"
+            f'<td class="col-endpoint">{_wrap_endpoint_html(ep_txt)}</td>'
             f"<td>{esc(ts['description'] or '-')}</td>"
-            f"<td>{ts['columns_count']}</td>"
-            f"<td>{ts['measures_count']}</td>"
-            f"<td>{ts['pq_steps']}</td>"
+            f'<td class="col-num">{ts["columns_count"]}</td>'
+            f'<td class="col-num">{ts["measures_count"]}</td>'
+            f'<td class="col-num">{ts["pq_steps"]}</td>'
+            f"{size_tds}"
             f"</tr>"
         )
 
@@ -4213,6 +6210,10 @@ def render_model_html(
             continue
         key_set = rel_key_cols.get(ts["name"], set())
         hid_col_badge_html = ' <span class="badge">Hidden</span>'
+        tbl_has_col_size = has_size_info and any(isinstance(c.get("vpax"), dict) for c in raw_t["columns"])
+        tbl_has_col_card = tbl_has_col_size and any(
+            (c.get("vpax") or {}).get("cardinality") is not None for c in raw_t["columns"]
+        )
         col_row_items = []
         for c in raw_t["columns"]:
             c_usage = c.get("usage") or {}
@@ -4231,6 +6232,14 @@ def render_model_html(
                 usage_cell_html = '<span style="color:var(--fg-muted)">-</span>'
             sort_note = f' <span class="badge badge-dim" title="Sorted by column {esc(c["sort_by"])}">Sort: {esc(c["sort_by"])}</span>' if c.get("sort_by") else ""
             row_usage_attr = "unused" if (has_layouts and c_status == "unused") else "used"
+            c_vpax = c.get("vpax") or {}
+            c_sz_td = f"<td>{esc(_fmt_bytes_short(c_vpax.get('total_size_bytes')))}</td>" if tbl_has_col_size else ""
+            c_card_val = c_vpax.get("cardinality")
+            c_card_td = (
+                f"<td>{f'{int(c_card_val):,}' if c_card_val is not None else '-'}</td>"
+                if tbl_has_col_card
+                else ""
+            )
             col_row_items.append(
                 f'<tr data-column-usage="{row_usage_attr}">'
                 f"<td><b>{esc(c['name'])}</b>{hid_col_badge_html if c['hidden'] else ''}{sort_note}</td>"
@@ -4239,16 +6248,30 @@ def render_model_html(
                 f"<td>{esc(c['source'] or ('Calculated DAX' if c['expr'] else '-'))}</td>"
                 f"<td>{esc(c['format'] or '-')}</td>"
                 f"<td>{esc(c['description'] or '-')}</td>"
+                f"{c_sz_td}{c_card_td}"
                 f"</tr>"
             )
         col_rows = "".join(col_row_items)
+        extra_col_ths = ("<th>Size</th>" if tbl_has_col_size else "") + ("<th>Cardinality</th>" if tbl_has_col_card else "")
         cols_html = (
             '<div class="table-scroll"><table class="data-table">'
-            "<thead><tr><th>Column</th><th>Data Type</th><th>Usage</th><th>Origin / Source Column</th><th>Format</th><th>Description</th></tr></thead>"
+            f"<thead><tr><th>Column</th><th>Data Type</th><th>Usage</th><th>Origin / Source Column</th><th>Format</th><th>Description</th>{extra_col_ths}</tr></thead>"
             f"<tbody>{col_rows}</tbody></table></div>"
             if col_rows
             else '<p style="margin:0;color:var(--fg-muted)">Measure-only container table (0 physical columns).</p>'
         )
+        tbl_ri_rels = ri_rels_by_table.get(ts["name"].lower()) or []
+        tbl_ri_note = ""
+        if tbl_ri_rels:
+            ri_parts = ", ".join(
+                f"{r.get('from_table')}[{r.get('from_column')}] -> {r.get('to_table')}[{r.get('to_column')}]"
+                for r in tbl_ri_rels[:4]
+            )
+            tbl_ri_note = (
+                f'<div class="finding warn" style="margin-bottom:10px"><div>'
+                f'<strong>Referential Integrity violation detected on this table</strong>'
+                f'<span>Missing dimension keys in: {esc(ri_parts)}.</span></div></div>'
+            )
 
         calc_col_blocks = "".join(
             f'<div style="margin-top:12px"><b>Calculated Column: <code>{esc(c["name"])}</code></b>'
@@ -4300,41 +6323,69 @@ def render_model_html(
             if (has_layouts and tbl_unused_cnt > 0)
             else ""
         )
+        ts_vpax_hdr = ts.get("vpax") or {}
+        tbl_size_badge = ""
+        if has_size_info and ts_vpax_hdr:
+            t_mb_s = _fmt_bytes_short(ts_vpax_hdr.get("total_size_bytes"))
+            t_pct_s = f" ({ts_vpax_hdr['pct_of_model']}%)" if ts_vpax_hdr.get("pct_of_model") is not None else ""
+            tbl_size_badge = f'<span class="badge">{esc(t_mb_s)}{esc(t_pct_s)}</span>'
+            if ts_vpax_hdr.get("row_count") is not None:
+                tbl_size_badge += f'<span class="badge">{int(ts_vpax_hdr["row_count"]):,} rows</span>'
         unused_tbl_tokens = " unused unreferenced unused columns unreferenced columns" if (has_layouts and tbl_unused_cnt > 0) else ""
         tbl_search_blob = (ts["name"] + " " + ts["description"] + " " + " ".join(c["name"] for c in raw_t["columns"]) + unused_tbl_tokens).lower()
         blueprint_cards.append(
             f'<details class="table-blueprint" id="{_table_anchor(ts["name"])}"{consistent_tbl_open} data-searchable="{esc(tbl_search_blob)}">'
             f"<summary><span>{esc(ts['name'])}{desc_suffix}</span>"
-            f'<div class="model-meta"><span class="badge badge-accent">{role_txt}</span><span class="badge">{ts["columns_count"]} cols</span>{tbl_unused_badge}<span class="badge">{ts["pq_steps"]} PQ steps</span></div></summary>'
-            f'<div class="blueprint-body">{cols_html}{hier_html}{calc_col_blocks}{"".join(part_blocks)}</div>'
+            f'<div class="model-meta"><span class="badge badge-accent">{role_txt}</span><span class="badge">{ts["columns_count"]} cols</span>{tbl_size_badge}{tbl_unused_badge}<span class="badge">{ts["pq_steps"]} PQ steps</span></div></summary>'
+            f'<div class="blueprint-body">{tbl_ri_note}{cols_html}{hier_html}{calc_col_blocks}{"".join(part_blocks)}</div>'
             f"</details>"
         )
+
+    _studio_reports_chk = "Include report visual layouts & report-level DAX"
+    _unavail_reason_title = (
+        f'Unavailable: bound report layouts were not scanned. Re-scan in Studio with "{_studio_reports_chk}" enabled (Contributor+ role).'
+    )
 
     col_usage_pills_html = ""
     col_unused_scope_html = ""
     unused_cols_stat = 0
-    if has_layouts and stats["columns"] > 0:
-        used_cols_stat = stats.get("used_columns", stats["columns"])
-        unused_cols_stat = int(stats.get("unused_columns", 0) or 0)
-        col_csx_btn_html = (
-            '<button type="button" class="lin-btn csx-export-btn" data-export-csx="columns" data-print-hide="1">Export Cleanup (.csx)</button>'
-            if unused_cols_stat > 0
-            else ""
-        )
-        col_usage_pills_html = (
-            f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
-            f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
-            f'<button type="button" class="view-btn" data-col-usage="used">Used ({used_cols_stat})</button>'
-            f'<button type="button" class="view-btn" data-col-usage="unused" title="Columns with zero references in model internals or scanned reports">Unused ({unused_cols_stat})</button>'
-            f"</div>{col_csx_btn_html}"
-        )
-        col_unused_scope_html = (
-            f'<div class="usage-scope-note" id="colUnusedScopeNote" role="status">'
-            f"{scope_icon_svg}"
-            f"<div><b>Static scan scope:</b> Unreferenced across model relationships, DAX, SortBy, hierarchies, field parameters, RLS, refresh policies, and {rep_scope_html}. "
-            f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, Paginated Reports, or composite models use these columns.</div>"
-            f"</div>"
-        )
+    if stats["columns"] > 0:
+        if has_layouts:
+            used_cols_stat = stats.get("used_columns", stats["columns"])
+            unused_cols_stat = int(stats.get("unused_columns", 0) or 0)
+            col_cleanup_btn_html = (
+                '<button type="button" class="lin-btn csx-export-btn" data-open-cleanup-dialog="columns" data-print-hide="1">Clean up unused fields...</button>'
+                if unused_cols_stat > 0
+                else ""
+            )
+            col_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
+                f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
+                f'<button type="button" class="view-btn" data-col-usage="used">Used ({used_cols_stat})</button>'
+                f'<button type="button" class="view-btn" data-col-usage="unused" title="Columns with zero references in model internals or scanned reports">Unused ({unused_cols_stat})</button>'
+                f"</div>{col_cleanup_btn_html}"
+            )
+            col_unused_scope_html = (
+                f'<div class="usage-scope-note" id="colUnusedScopeNote" role="status">'
+                f"{scope_icon_svg}"
+                f"<div><b>Static scan scope:</b> Unreferenced across model relationships, DAX, SortBy, hierarchies, field parameters, RLS, refresh policies, and {rep_scope_html}. "
+                f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, Paginated Reports, or composite models use these columns.</div>"
+                f"</div>"
+            )
+        else:
+            col_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
+                f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
+                f'<button type="button" class="view-btn is-unavailable" aria-disabled="true" data-unavailable-note="colUnavailableNote" title="{esc(_unavail_reason_title)}">Unused</button>'
+                f'</div>'
+                f'<button type="button" class="lin-btn is-unavailable" aria-disabled="true" data-open-cleanup-dialog="columns" data-unavailable-note="colUnavailableNote" data-print-hide="1" title="{esc(_unavail_reason_title)}">Clean up unused fields...</button>'
+            )
+            col_unused_scope_html = (
+                f'<div class="usage-scope-note" id="colUnavailableNote" role="status">'
+                f"{scope_icon_svg}"
+                f'<div><b>Unused column detection unavailable:</b> Bound report layouts were not scanned for this model. Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role).</div>'
+                f"</div>"
+            )
 
     expr_html = ""
     if parsed["expressions"]:
@@ -4493,56 +6544,113 @@ def render_model_html(
     dax_usage_pills_html = ""
     dax_unused_scope_html = ""
     unused_measures_stat = int(stats.get("unused_measures", 0) or 0)
-    if has_layouts and stats["measures"] > 0:
-        dax_csx_btn_html = (
-            '<button type="button" class="lin-btn csx-export-btn" data-export-csx="measures" data-print-hide="1">Export Cleanup (.csx)</button>'
-            if unused_measures_stat > 0
-            else ""
-        )
-        dax_usage_pills_html = (
-            f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
-            f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
-            f'<button type="button" class="view-btn" data-dax-usage="used">Used ({stats["used_measures"]})</button>'
-            f'<button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused ({unused_measures_stat})</button>'
-            f"</div>{dax_csx_btn_html}"
-        )
-        dax_unused_scope_html = (
-            f'<div class="usage-scope-note" id="daxUnusedScopeNote" role="status">'
-            f"{scope_icon_svg}"
-            f"<div><b>Static scan scope:</b> Unreferenced across model expressions, visual projections, filters, report-level DAX, and upstream measure chains in {rep_scope_html}. "
-            f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, or Paginated Reports reference these measures.</div>"
-            f"</div>"
-        )
+    if stats["measures"] > 0:
+        if has_layouts:
+            dax_cleanup_btn_html = (
+                '<button type="button" class="lin-btn csx-export-btn" data-open-cleanup-dialog="measures" data-print-hide="1">Clean up unused fields...</button>'
+                if unused_measures_stat > 0
+                else ""
+            )
+            dax_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
+                f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
+                f'<button type="button" class="view-btn" data-dax-usage="used">Used ({stats["used_measures"]})</button>'
+                f'<button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused ({unused_measures_stat})</button>'
+                f"</div>{dax_cleanup_btn_html}"
+            )
+            dax_unused_scope_html = (
+                f'<div class="usage-scope-note" id="daxUnusedScopeNote" role="status">'
+                f"{scope_icon_svg}"
+                f"<div><b>Static scan scope:</b> Unreferenced across model expressions, visual projections, filters, report-level DAX, and upstream measure chains in {rep_scope_html}. "
+                f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, or Paginated Reports reference these measures.</div>"
+                f"</div>"
+            )
+        else:
+            dax_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
+                f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
+                f'<button type="button" class="view-btn is-unavailable" aria-disabled="true" data-unavailable-note="daxUnavailableNote" title="{esc(_unavail_reason_title)}">Unused</button>'
+                f'</div>'
+                f'<button type="button" class="lin-btn is-unavailable" aria-disabled="true" data-open-cleanup-dialog="measures" data-unavailable-note="daxUnavailableNote" data-print-hide="1" title="{esc(_unavail_reason_title)}">Clean up unused fields...</button>'
+            )
+            dax_unused_scope_html = (
+                f'<div class="usage-scope-note" id="daxUnavailableNote" role="status">'
+                f"{scope_icon_svg}"
+                f'<div><b>Unused measure detection unavailable:</b> Bound report layouts were not scanned for this model. Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role).</div>'
+                f"</div>"
+            )
 
     csx_cleanup_script_tag = ""
     if has_layouts and (unused_cols_stat > 0 or unused_measures_stat > 0):
-        from .mcp_tools import generate_cleanup_csx
+        from .mcp_tools import _order_measures_leaf_first, collect_unused_fields, compute_unused_dependents
+        from .vpax_parser import table_supports_ram_savings
 
-        def _with_delete_comment(raw_csx: str) -> str:
-            out_lines: list[str] = []
-            for ln in raw_csx.splitlines():
-                out_lines.append(ln)
-                if ln.strip() == "m.IsHidden = true;":
-                    out_lines.append("    // Optional permanent delete (review dependencies first): m.Delete();")
-                elif ln.strip() == "c.IsHidden = true;":
-                    out_lines.append("    // Optional permanent delete (review dependencies first): c.Delete();")
-            return "\n".join(out_lines) + "\n"
+        unused_info = collect_unused_fields(
+            analysis, field_type="all", include_hidden=True, include_calculated=True
+        )
+        raw_unused_cols = list(unused_info.get("unused_columns") or [])
+        raw_unused_meas = list(unused_info.get("unused_measures") or [])
+        deps_map = compute_unused_dependents(analysis, raw_unused_cols, raw_unused_meas)
+        ts_mode_by_low = {
+            (ts_item["name"] or "").lower(): (ts_item.get("mode") or ts_item.get("storage_mode") or "")
+            for ts_item in analysis.get("table_summaries") or []
+        }
+        col_vpax_by_pair: dict[tuple[str, str], dict[str, Any]] = {}
+        for raw_tbl_item in parsed.get("tables") or []:
+            tl_k = (raw_tbl_item.get("name") or "").lower()
+            for raw_col_item in raw_tbl_item.get("columns") or []:
+                if isinstance(raw_col_item.get("vpax"), dict):
+                    col_vpax_by_pair[(tl_k, (raw_col_item.get("name") or "").lower())] = raw_col_item["vpax"]
 
-        csx_payload: dict[str, dict[str, str]] = {}
-        if unused_cols_stat > 0:
-            col_res = generate_cleanup_csx(analysis, action="hide", field_type="columns")
-            csx_payload["columns"] = {
-                "filename": f"cleanup_{slugify(analysis['name'])}_unused_columns.csx",
-                "script": _with_delete_comment(col_res["script_csx"]),
+        ram_ok_global = bool(vpax_info.get("ram_savings_applicable"))
+        dlg_cols = []
+        for uc in sorted(raw_unused_cols, key=lambda x: (x["table"].lower(), x["name"].lower())):
+            tl_k = uc["table"].lower()
+            cl_k = uc["name"].lower()
+            c_vp = col_vpax_by_pair.get((tl_k, cl_k)) or {}
+            c_bytes = int(c_vp.get("total_size_bytes") or 0)
+            c_ram_elig = bool(ram_ok_global and table_supports_ram_savings(ts_mode_by_low.get(tl_k, "")) and c_bytes > 0)
+            dlg_cols.append(
+                {
+                    "table": uc["table"],
+                    "name": uc["name"],
+                    "ref": uc["ref"],
+                    "hidden": bool(uc.get("hidden")),
+                    "size_bytes": c_bytes if c_ram_elig else 0,
+                    "ram_eligible": c_ram_elig,
+                    "dependents": deps_map.get(uc["ref"], []),
+                }
+            )
+        ordered_unused_meas = _order_measures_leaf_first(raw_unused_meas)
+        dlg_meas = [
+            {
+                "table": um["table"],
+                "name": um["name"],
+                "ref": um["ref"],
+                "hidden": bool(um.get("hidden")),
+                "folder": um.get("folder") or "",
+                "dependents": deps_map.get(um["ref"], []),
             }
-        if unused_measures_stat > 0:
-            meas_res = generate_cleanup_csx(analysis, action="hide", field_type="measures")
-            csx_payload["measures"] = {
-                "filename": f"cleanup_{slugify(analysis['name'])}_unused_measures.csx",
-                "script": _with_delete_comment(meas_res["script_csx"]),
-            }
-        csx_json_str = json.dumps(csx_payload, ensure_ascii=False).replace("</", "<\\/")
-        csx_cleanup_script_tag = f'<script type="application/json" id="csxCleanupData">{csx_json_str}</script>\n'
+            for um in ordered_unused_meas
+        ]
+        cleanup_dialog_payload = {
+            "model": analysis["name"],
+            "workspace": analysis["workspace"],
+            "slug": slug,
+            "scanned_reports": scanned_rep_cnt,
+            "total_reports": bound_rep_cnt,
+            "ram_savings_applicable": ram_ok_global,
+            "caveats": list(
+                analysis.get("unused_audit_caveats")
+                or [
+                    "Analyze in Excel, Paginated Reports (.rdl), external XMLA clients, and downstream composite models cannot be observed statically."
+                ]
+            ),
+            "columns": dlg_cols,
+            "measures": dlg_meas,
+        }
+        dlg_json_str = json.dumps(cleanup_dialog_payload, ensure_ascii=False).replace("</", "<\\/")
+        csx_cleanup_script_tag = f'<script type="application/json" id="cleanupDialogData">{dlg_json_str}</script>\n'
 
     if dax_groups_html:
         dax_scroll_cls = "table-scroll sticky-table-scroll" if len(dax_list_rows) > 12 else "table-scroll"
@@ -4611,6 +6719,152 @@ def render_model_html(
 
     xray_json = json.dumps({"items": xray_items, "reportOrder": report_order}, ensure_ascii=False).replace("</", "<\\/")
 
+    # Conditional #sec-refresh and #sec-cleanup sections (flat siblings; full Step B1 data)
+    refresh_section_html = ""
+    refresh_toc_li = ""
+    if has_refresh_section:
+        if rt.get("access_status") == "role_restricted":
+            ref_body = (
+                '<div class="card" style="color:var(--fg-muted)">'
+                '<p style="margin:0 0 4px 0;font-size:13.5px;font-weight:650;color:var(--fg)">Not available with your role</p>'
+                '<p style="margin:0;font-size:12.5px">Power BI returned HTTP 403 for refresh history and schedule. Dataset Write or workspace Contributor+ access is required to read refresh telemetry.</p>'
+                '</div>'
+            )
+            ref_toc_badge = "403"
+        else:
+            last_st = str(rt.get("last_status") or ref_status or "Unknown")
+            last_cls = "is-ok" if last_st.lower() == "completed" else ("is-bad" if last_st.lower() == "failed" else "")
+            runs_c = int(rt.get("runs_count") or 0)
+            comp_c = int(rt.get("completed_count") or 0)
+            fail_c = int(rt.get("failed_count") or 0)
+            fail_pct = rt.get("failure_rate_pct")
+            fail_disp = f"{fail_pct}%" if fail_pct is not None else "-"
+            fail_cls = "is-bad" if (fail_pct or 0) >= 25 else ("is-warn" if (fail_pct or 0) > 0 else "is-ok")
+            med_disp = format_duration_short(rt.get("median_duration_sec"))
+            p95_val = rt.get("p95_duration_sec")
+            if comp_c >= 10 and p95_val is not None:
+                p95_disp = format_duration_short(p95_val)
+                p95_cls = ""
+                p95_sub = f"Across {comp_c} completed runs"
+            else:
+                p95_disp = "Shown after 10+ completed runs"
+                p95_cls = "is-muted"
+                p95_sub = f"{comp_c} completed run{'s' if comp_c != 1 else ''} recorded"
+
+            sched_html = (
+                f'<div style="margin-bottom:12px;font-size:12.5px;color:var(--fg-muted)">Schedule: <b style="color:var(--fg)">{esc(rt["schedule_summary"])}</b></div>'
+                if rt.get("schedule_summary")
+                else ""
+            )
+            clash_html = ""
+            if rt.get("dataflow_clash_warnings"):
+                clash_cards = "".join(
+                    f'<div class="finding warn"><div><strong>Upstream Dataflow timing overlap</strong><span>{esc(w)}</span></div></div>'
+                    for w in rt["dataflow_clash_warnings"]
+                )
+                clash_html = f'<div class="finding-list" style="margin-bottom:12px">{clash_cards}</div>'
+
+            hist_runs = (rt.get("history") or [])[:20]
+            hist_html = ""
+            if hist_runs:
+                h_rows = []
+                for hr in hist_runs:
+                    hst = str(hr.get("status") or "Unknown")
+                    hb_cls = "badge-ok" if hst.lower() == "completed" else ("badge-bad" if hst.lower() == "failed" else "badge-warn")
+                    st_str = str(hr.get("start_time") or "-")[:19].replace("T", " ")
+                    h_rows.append(
+                        f"<tr>"
+                        f"<td><code>{esc(st_str)}</code></td>"
+                        f"<td>{esc(hr.get('refresh_type') or '-')}</td>"
+                        f'<td><span class="badge {hb_cls}">{esc(hst)}</span></td>'
+                        f"<td>{esc(format_duration_short(hr.get('duration_sec')))}</td>"
+                        f"<td style='color:var(--fg-muted)'>{esc(hr.get('error_summary') or '-')}</td>"
+                        f"</tr>"
+                    )
+                hist_html = (
+                    f'<details class="section-accordion">'
+                    f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Recent Refresh History</span>'
+                    f'<span class="badge">{len(hist_runs)} run{"s" if len(hist_runs) != 1 else ""}</span></summary>'
+                    f'<div class="accordion-body"><div class="table-scroll"><table class="data-table">'
+                    f'<thead><tr><th>Started (UTC)</th><th>Type</th><th>Status</th><th>Duration</th><th>Error Excerpt</th></tr></thead>'
+                    f'<tbody>{"".join(h_rows)}</tbody></table></div></div></details>'
+                )
+
+            ref_body = (
+                f'<div class="refresh-kpi-grid">'
+                f'<div class="refresh-kpi-card"><div class="rval {last_cls}">{esc(last_st)}</div><div class="rlbl">Last Refresh Status</div></div>'
+                f'<div class="refresh-kpi-card"><div class="rval {fail_cls}">{esc(fail_disp)}</div><div class="rlbl">Failure Rate ({fail_c} of {runs_c} runs)</div></div>'
+                f'<div class="refresh-kpi-card"><div class="rval">{esc(med_disp)}</div><div class="rlbl">Median Duration</div></div>'
+                f'<div class="refresh-kpi-card"><div class="rval {p95_cls}">{esc(p95_disp)}</div><div class="rlbl">p95 Duration ({esc(p95_sub)})</div></div>'
+                f'</div>'
+                f'{sched_html}{clash_html}{hist_html}'
+            )
+            ref_toc_badge = str(runs_c or "Sched")
+        refresh_section_html = (
+            f'\n    <section class="section" id="sec-refresh">\n'
+            f'      <div class="section-header">\n'
+            f'        <div><h2>Refresh Reliability{render_info_popover_btn("refresh")}</h2><div class="hint">Recent refresh runs, duration percentiles, and scheduled refresh settings</div></div>\n'
+            f'      </div>\n'
+            f'      {ref_body}\n'
+            f'    </section>\n'
+        )
+        refresh_toc_li = f'      <li><a href="#sec-refresh"><span>Refresh Reliability</span><span class="toc-count">{esc(ref_toc_badge)}</span></a></li>\n'
+
+    total_unused_fields = int(unused_cols_stat) + int(unused_measures_stat)
+    has_cleanup_section = bool((has_layouts and total_unused_fields > 0) or (not has_layouts))
+    cleanup_section_html = ""
+    cleanup_toc_li = ""
+    if has_cleanup_section:
+        caveats_list = analysis.get("unused_audit_caveats") or [
+            "Analyze in Excel, Paginated Reports (.rdl), external XMLA clients, and downstream composite models cannot be observed statically."
+        ]
+        caveats_ul = '<ul class="caveat-list">' + "".join(f"<li>{esc(cv)}</li>" for cv in caveats_list) + "</ul>"
+        if has_layouts:
+            ram_line_html = ""
+            if vpax_info.get("ram_savings_applicable"):
+                rec_mb = vpax_info.get("reclaimable_ram_mb") or 0.0
+                rec_pct = vpax_info.get("reclaimable_ram_pct")
+                pct_part = f" ({rec_pct}% of model)" if rec_pct is not None else ""
+                ram_line_html = (
+                    f'<p style="margin:6px 0 8px 0;font-size:13px">'
+                    f'<b>Estimated Import/Dual RAM savings:</b> up to <b>{rec_mb} MB</b>{esc(pct_part)} '
+                    f'<span style="color:var(--fg-muted)">(upper bound; actual memory reclaimed depends on dictionary and encoding overlap).</span></p>'
+                )
+            elif has_size_info:
+                if vpax_info.get("source") == "pbix_storage":
+                    ram_line_html = '<p style="margin:6px 0 8px 0;font-size:12.5px;color:var(--fg-muted)">RAM savings are not estimated from .pbix storage files (storage size does not equal live VertiPaq RAM).</p>'
+                else:
+                    ram_line_html = '<p style="margin:6px 0 8px 0;font-size:12.5px;color:var(--fg-muted)">RAM savings are not estimated for Direct Lake or DirectQuery tables.</p>'
+            cleanup_body = (
+                f'<div class="card">'
+                f'<p style="margin:0 0 6px 0;font-size:13.5px"><b>{unused_cols_stat}</b> unused column(s) and <b>{unused_measures_stat}</b> unused measure(s) detected across {rep_scope_html}.</p>'
+                f'{ram_line_html}'
+                f'<div style="margin:10px 0 10px 0" data-print-hide="1"><button type="button" class="publish-top-btn" data-open-cleanup-dialog="both">Clean up unused fields...</button></div>'
+                f'<div style="font-size:12.5px;font-weight:650;margin-top:8px">What static analysis cannot observe:</div>'
+                f'{caveats_ul}'
+                f'</div>'
+            )
+            cleanup_toc_badge = str(total_unused_fields)
+        else:
+            cleanup_body = (
+                '<div class="card">'
+                f'<p style="margin:0 0 8px 0;font-size:13px;color:var(--fg-muted)">Unused field detection is unavailable because bound report layouts were not scanned for this model. Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role).</p>'
+                f'<div style="margin:0 0 10px 0" data-print-hide="1"><button type="button" class="lin-btn is-unavailable" aria-disabled="true" data-open-cleanup-dialog="both" data-unavailable-note="cleanupUnavailableNote" title="{esc(_unavail_reason_title)}">Clean up unused fields...</button></div>'
+                f'<div class="usage-scope-note" id="cleanupUnavailableNote" role="status">{scope_icon_svg}<div><b>Cleanup script unavailable:</b> Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role) so unused fields can be verified safely.</div></div>'
+                f'{caveats_ul}'
+                '</div>'
+            )
+            cleanup_toc_badge = "N/A"
+        cleanup_section_html = (
+            f'\n    <section class="section" id="sec-cleanup">\n'
+            f'      <div class="section-header">\n'
+            f'        <div><h2>Cleanup &amp; Maintenance{render_info_popover_btn("unused")}</h2><div class="hint">Unreferenced columns and DAX measures across scanned bound reports</div></div>\n'
+            f'      </div>\n'
+            f'      {cleanup_body}\n'
+            f'    </section>\n'
+        )
+        cleanup_toc_li = f'      <li><a href="#sec-cleanup"><span>Cleanup &amp; Maintenance</span><span class="toc-count">{esc(cleanup_toc_badge)}</span></a></li>\n'
+
     tbl_scroll_cls = "table-scroll sticky-table-scroll" if len(summary_rows) > 10 else "table-scroll"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -4621,29 +6875,37 @@ def render_model_html(
   <meta name="pbi-model-name" content="{esc(analysis['name'])}">
   <meta name="pbi-model-id" content="{esc(analysis.get('dataset_id') or '')}">
   <meta name="pbi-model-ws" content="{esc(analysis.get('workspace') or '')}">
+  <meta name="pbi-model-ws-key" content="{esc(model_ws_key)}">
   <title>{esc(analysis['name'])} - Semantic Model Documentation</title>
   <link rel="stylesheet" href="../assets/portal.css">
 </head>
 <body>
 <div class="doc-shell">
   <aside class="doc-sidebar">
-    <a class="doc-back" href="../index.html">&larr; Catalog Home (All Models)</a>
+    <a class="doc-back" data-crumb-home="1" href="../index.html">&larr; All workspaces</a>
     <div class="doc-brand">
       <h2>{esc(analysis['name'])}</h2>
       <div class="sub">Workspace: <b>{esc(analysis['workspace'])}</b></div>
     </div>
     <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter measures &amp; tables (Ctrl+K)">
+    <div id="modelFilterCount" class="sidebar-filter-count" aria-live="polite"></div>
     <ul class="toc-list">
-      <li><a href="#sec-overview"><span>1. Executive Overview</span><span class="toc-count">Summary</span></a></li>
-      <li><a href="#sec-schema"><span>2. Data Model &amp; Star Schema</span><span class="toc-count">{stats['relationships']}</span></a></li>
-      <li><a href="#sec-tables"><span>3. Sources &amp; Tables</span><span class="toc-count">{stats['tables']}</span></a></li>
-      <li><a href="#sec-dax"><span>4. DAX Measure Catalog</span><span class="toc-count">{stats['measures']}</span></a></li>
-      <li><a href="#sec-lineage"><span>5. Live Lineage Explorer</span><span class="toc-count">Interactive</span></a></li>
-      <li><a href="#sec-security"><span>6. Security &amp; Reports</span><span class="toc-count">{len(analysis['reports'])}</span></a></li>
-      <li><a href="#sec-health"><span>7. Health Checks</span><span class="toc-count">{len(findings)}</span></a></li>
-    </ul>
+      <li class="toc-group-label">1. Overview</li>
+      <li><a href="#sec-overview"><span>Executive Overview</span><span class="toc-count">Summary</span></a></li>
+      <li class="toc-group-label">2. Structure</li>
+      <li><a href="#sec-schema"><span>Data Model &amp; Star Schema</span><span class="toc-count">{stats['relationships']}</span></a></li>
+      <li><a href="#sec-tables"><span>Sources &amp; Tables</span><span class="toc-count">{stats['tables']}</span></a></li>
+      <li class="toc-group-label">3. Measures and lineage</li>
+      <li><a href="#sec-dax"><span>DAX Measure Catalog</span><span class="toc-count">{stats['measures']}</span></a></li>
+      <li><a href="#sec-lineage"><span>Model Lineage</span><span class="toc-count">Interactive</span></a></li>
+      <li class="toc-group-label">4. Reports and access</li>
+      <li><a href="#sec-reports"><span>Bound Reports</span><span class="toc-count">{len(analysis['reports'])}</span></a></li>
+      <li><a href="#sec-security"><span>Row-Level Security &amp; Access</span><span class="toc-count">{stats['rls_roles']}</span></a></li>
+      <li class="toc-group-label">5. Health and maintenance</li>
+      <li><a href="#sec-health"><span>Health &amp; Governance</span><span class="toc-count">{len(actionable_findings)}</span></a></li>
+{refresh_toc_li}{cleanup_toc_li}    </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
-      <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
+      <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v{__version__}</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
     </div>
   </aside>
 
@@ -4656,14 +6918,14 @@ def render_model_html(
       </div>
       <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
         <div><b>{stats['tables']}</b> Tables &bull; <b>{stats['measures']}</b> Measures &bull; <b>{stats['relationships']}</b> Rels</div>
-        <div style="margin-top:2px">PBI Doc Generator v1.2</div>
+        <div style="margin-top:2px">PBI Doc Generator v{__version__}</div>
       </div>
     </div>
     <div class="doc-topbar">
       <nav class="doc-crumbs" aria-label="Breadcrumb">
-        <a href="../index.html">Catalog Home</a>
+        <a data-crumb-home="1" href="../index.html">All workspaces</a>
         <span class="crumb-sep">/</span>
-        <a href="../index.html?ws={urllib.parse.quote(analysis['workspace'])}">{esc(analysis['workspace'])}</a>
+        <a data-crumb-ws="1" href="../index.html#tab-portfolio&amp;ws={urllib.parse.quote(model_ws_key)}">{esc(analysis['workspace'])}</a>
         <span class="crumb-sep">/</span>
         <span class="crumb-current" title="{esc(analysis['name'])}">{esc(middle_truncate(analysis['name'], 48))}</span>
       </nav>
@@ -4672,6 +6934,7 @@ def render_model_html(
         <a class="lin-btn studio-only-link" href="/#mcp" style="display:none;text-decoration:none">AI Assistant (MCP)</a>
         {switcher_html}
         <button type="button" class="publish-top-btn" data-open-publish-modal="model" title="Export PDF, standalone HTML, SharePoint page, or Data Dictionary for this model">Export / Publish</button>
+        <button type="button" class="help-top-btn surface-btn" data-open-help="1" aria-label="Open Help">Help</button>
         <button type="button" class="theme-icon-btn surface-btn" data-toggle-theme="1" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
           <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
           <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -4682,29 +6945,30 @@ def render_model_html(
     <section class="section" id="sec-overview">
       <div class="section-header">
         <div>
-          <h2>1. Executive Overview</h2>
+          <h2>Executive Overview</h2>
           <div class="hint">Owner: <b>{esc(owner_txt)}</b> &bull; Upstream Connectors: <b>{esc(', '.join(analysis['source_types']) or 'Internal')}</b></div>
         </div>
-        <span class="badge {ref_badge}">Refresh: {esc(ref_status)}</span>
       </div>
-
+      {overview_status_row_html}
+      {overview_critical_html}
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="val">{stats['tables']}</div><div class="lbl">Tables ({stats['import_tables']} Import / {stats['directquery_tables']} DQ)</div></div>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-tables"><div class="val">{stats['tables']}</div><div class="lbl">Tables ({stats['import_tables']} Import / {stats['directquery_tables']} DQ)</div></button>
         <div class="kpi-card"><div class="val">{stats['columns']}</div><div class="lbl">Columns ({stats['calc_columns']} Calculated)</div></div>
-        <div class="kpi-card"><div class="val">{stats['measures']}</div><div class="lbl">DAX Measures</div></div>
-        <div class="kpi-card"><div class="val">{stats['relationships']}</div><div class="lbl">Relationships ({stats['bidirectional_relationships']} Bi-Di)</div></div>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-dax"><div class="val">{stats['measures']}</div><div class="lbl">DAX Measures</div></button>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-schema"><div class="val">{stats['relationships']}</div><div class="lbl">Relationships ({stats['bidirectional_relationships']} Bi-Di)</div></button>
         <div class="kpi-card"><div class="val">{stats['pq_steps']}</div><div class="lbl">Power Query Steps</div></div>
-        <div class="kpi-card"><div class="val">{len(analysis['reports'])}</div><div class="lbl">Bound Reports</div></div>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-reports"><div class="val">{len(analysis['reports'])}</div><div class="lbl">Bound Reports</div></button>
       </div>
     </section>
 
     <section class="section" id="sec-schema">
       <div class="section-header">
         <div>
-          <h2>2. Data Model &amp; Star Schema</h2>
+          <h2>Data Model &amp; Star Schema</h2>
           <div class="hint">Switch between Focused Stars per Fact table or All Tables &bull; Click any table card to isolate its join keys</div>
         </div>
       </div>
+      {render_inline_legend_html("star_schema")}
       <div class="star-shell" data-star-id="starSchemaData"></div>
       <script type="application/json" id="starSchemaData">{star_json}</script>
       {rel_table_html}
@@ -4713,17 +6977,18 @@ def render_model_html(
     <section class="section" id="sec-tables">
       <div class="section-header">
         <div>
-          <h2>3. Data Sources &amp; Tables Blueprint</h2>
+          <h2>Sources &amp; Tables</h2>
           <div class="hint">Storage modes, source endpoints, upstream Dataflows, visual Power Query pipelines, and column definitions</div>
         </div>
         {('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + col_usage_pills_html + '<button type="button" class="lin-btn" data-details-toggle="tablesBlueprintContainer" data-open="1">Expand All</button><button type="button" class="lin-btn" data-details-toggle="tablesBlueprintContainer" data-open="0">Collapse All</button></div>') if blueprint_cards else ''}
       </div>
       {col_unused_scope_html}
       {upstream_df_html}
+      {model_size_banner_html}
       <div class="{tbl_scroll_cls}" style="margin-bottom:18px">
-        <table class="data-table">
+        <table class="data-table tables-summary-table">
           <thead>
-            <tr><th>Table</th><th>Role</th><th>Mode</th><th>Connector</th><th>Endpoint / Database</th><th>Description</th><th>Cols</th><th>Measures</th><th>PQ Steps</th></tr>
+            <tr><th>Table</th><th>Role</th><th>Mode</th><th>Connector</th><th>Endpoint / Database</th><th>Description</th><th class="col-num">Cols</th><th class="col-num">Measures</th><th class="col-num">PQ Steps</th>{('<th class="col-size">Size</th><th class="col-share">Share of model</th>' if has_size_info else '')}</tr>
           </thead>
           <tbody>{''.join(summary_rows)}</tbody>
         </table>
@@ -4735,7 +7000,7 @@ def render_model_html(
     <section class="section" id="sec-dax">
       <div class="section-header">
         <div>
-          <h2>4. DAX Measure Catalog</h2>
+          <h2>DAX Measure Catalog</h2>
           <div class="hint">Auto-formatted multi-line DAX &bull; Organized by Table &rarr; Collapsible Display Folder &rarr; Base vs. Derived KPIs</div>
         </div>
         {('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + dax_usage_pills_html + '<div class="view-toggle"><button type="button" class="view-btn active" data-dax-view="list">Compact Table</button><button type="button" class="view-btn" data-dax-view="cards">Formatted Cards</button></div><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="1">Expand All</button><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="0">Collapse All</button></div>') if stats['measures'] > 0 else ''}
@@ -4746,38 +7011,50 @@ def render_model_html(
 
     <section class="section" id="sec-lineage">
       <div class="section-header">
-        <h2>5. Interactive End-to-End Live Lineage</h2>
-        <span class="hint">Click any source, dataflow, table, column, DAX measure, or report to trace live upstream &amp; downstream impact</span>
+        <h2>Model Lineage</h2>
+        <span class="hint">Click any source, dataflow, table, column, DAX measure, or report to trace upstream &amp; downstream impact</span>
       </div>
+      {render_inline_legend_html("lineage")}
+      <div id="lineageNotFoundNote" class="lin-not-found-note" role="status"></div>
       <div class="lineage-app" data-lineage-id="modelLineageData"></div>
       <script type="application/json" id="modelLineageData">{lineage_json}</script>
     </section>
 
+    <section class="section" id="sec-reports">
+      <div class="section-header">
+        <h2>Bound Reports</h2>
+        <span class="hint">{len(analysis['reports'])} bound report(s) &bull; Open Report X-Ray to inspect visuals, filters, and broken bindings</span>
+      </div>
+      {reports_html}
+    </section>
+
     <section class="section" id="sec-security">
       <div class="section-header">
-        <h2>6. Row-Level Security (RLS), Downstream Reports &amp; Access</h2>
-        <span class="hint">{stats['rls_roles']} RLS role(s) &bull; {len(analysis['reports'])} bound report(s)</span>
+        <h2>Row-Level Security &amp; Access</h2>
+        <span class="hint">{stats['rls_roles']} RLS role(s)</span>
       </div>
       {rls_html}
-      {reports_html}
       {access_html}
     </section>
 
     <section class="section" id="sec-health">
       <div class="section-header">
         <div>
-          <h2>7. Health Checks &amp; Governance Findings</h2>
+          <h2>Health &amp; Governance{render_info_popover_btn("verdict")}</h2>
           <div class="hint">Refresh health, architecture best practices, broken references, and governance checks</div>
         </div>
         <span class="badge {health_badge_cls}">{health_badge_lbl}</span>
       </div>
       {findings_html}
-    </section>
+      {advice_section_html}
+      {not_eval_html}
+    </section>{refresh_section_html}{cleanup_section_html}
   </main>
 </div>
 
 {csx_cleanup_script_tag}<script type="application/json" id="xrayRegistryData">{xray_json}</script>
 <script src="../assets/e2e_graph.js"></script>
+<script src="../assets/help_data.js"></script>
 <script src="../assets/portal_common.js"></script>
 <script src="../assets/star_schema_widget.js"></script>
 <script src="../assets/lineage_widget.js"></script>
@@ -4787,25 +7064,7 @@ def render_model_html(
   var input = document.getElementById("modelQuickFilter");
   if (input) {{
     input.addEventListener("input", function () {{
-      var q = (input.value || "").toLowerCase().trim();
-      document.querySelectorAll("[data-searchable]").forEach(function (el) {{
-        var match = !q || (el.getAttribute("data-searchable") || "").indexOf(q) !== -1;
-        el.style.display = match ? "" : "none";
-        if (q && match && el.tagName === "DETAILS") el.open = true;
-      }});
-      if (q) {{
-        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {{
-          var anyMatch = Array.from(f.querySelectorAll(".measure-card[data-searchable]")).some(function (c) {{ return c.style.display !== "none"; }});
-          f.style.display = anyMatch ? "" : "none";
-          if (anyMatch) f.open = true;
-        }});
-      }} else {{
-        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {{ f.style.display = ""; }});
-        var activeDaxBtn = document.querySelector("[data-dax-usage].active");
-        if (activeDaxBtn && activeDaxBtn.getAttribute("data-dax-usage") !== "all") activeDaxBtn.click();
-        var activeColBtn = document.querySelector("[data-col-usage].active");
-        if (activeColBtn && activeColBtn.getAttribute("data-col-usage") !== "all") activeColBtn.click();
-      }}
+      if (window.PbiApplyModelFilters) window.PbiApplyModelFilters();
     }});
   }}
 
@@ -4864,8 +7123,10 @@ def generate_portal(
     _atomic_write_text(assets_dir / "portal.css", PORTAL_CSS + "\n" + V11_WIDGETS_CSS)
     _atomic_write_text(assets_dir / "star_schema_widget.js", STAR_SCHEMA_WIDGET_JS)
     _atomic_write_text(assets_dir / "lineage_widget.js", LINEAGE_WIDGET_JS)
+    _atomic_write_text(assets_dir / "help_data.js", render_help_data_js())
     _atomic_write_text(assets_dir / "portal_common.js", PORTAL_COMMON_JS)
     _atomic_write_text(assets_dir / "xray_drawer.js", XRAY_DRAWER_JS)
+    _atomic_write_text(out_root / "guide.html", render_guide_html(__version__))
 
     state = store.load_scoped()
     portal_warnings: list[str] = list(state.get("errors") or [])
@@ -4884,11 +7145,15 @@ def generate_portal(
         enriched_dataflows[df_id] = df_copy
 
     reports_by_ds: dict[str, list[dict]] = collections.defaultdict(list)
+    reports_by_ws: dict[str, list[dict]] = collections.defaultdict(list)
     for rep in state["reports"].values():
         rep_with_layout = dict(rep)
         layout_obj = store.read_report_layout(rep.get("id", ""))
         if layout_obj:
             rep_with_layout["layout"] = layout_obj
+        ws_id_r = rep.get("workspace_id")
+        if ws_id_r:
+            reports_by_ws[ws_id_r].append(rep_with_layout)
         ds_id = rep.get("dataset_id")
         if ds_id:
             reports_by_ds[ds_id].append(rep_with_layout)
@@ -4923,6 +7188,8 @@ def generate_portal(
                 dataflows=enriched_dataflows,
                 fabric_items=state.get("fabric_items"),
                 dataset_dataflow_links=(state.get("dataset_dataflow_links") or {}).get(ds_id, []),
+                vpax_metrics=store.read_vpax_metrics(ds_id),
+                workspace_reports=reports_by_ws.get(m_meta.get("workspace_id", ""), []),
             )
         except Exception as exc:
             portal_warnings.append(f"[ERR_MODEL_ANALYZE] Semantic model '{m_meta.get('name') or ds_id}': {mask_secrets(str(exc))}")
@@ -5038,6 +7305,25 @@ def generate_portal(
 
     catalog_xray_json = json.dumps({"items": catalog_xray_items, "reportOrder": catalog_report_order}, ensure_ascii=False).replace("</", "<\\/")
 
+    # Build Workspace Scope Directory (includes report-only workspaces too)
+    ws_dir_map: dict[str, dict[str, Any]] = {}
+    for ws_id, ws in (state.get("workspaces") or {}).items():
+        ws_nm = ws.get("name") or ws_id or "Workspace"
+        ws_k = _ws_scope_key(ws_id, ws_nm, anonymous=anonymous)
+        ws_dir_map[ws_k] = {"key": ws_k, "name": ws_nm, "reports": 0, "models": 0}
+    for _, a in analyses:
+        ws_nm = a.get("workspace") or "Local"
+        ws_k = _ws_scope_key(a.get("workspace_id"), ws_nm, anonymous=anonymous)
+        entry = ws_dir_map.setdefault(ws_k, {"key": ws_k, "name": ws_nm, "reports": 0, "models": 0})
+        entry["models"] += 1
+    for rep in (state.get("reports") or {}).values():
+        ws_nm = rep.get("workspace") or "Local"
+        ws_k = _ws_scope_key(rep.get("workspace_id"), ws_nm, anonymous=anonymous)
+        entry = ws_dir_map.setdefault(ws_k, {"key": ws_k, "name": ws_nm, "reports": 0, "models": 0})
+        entry["reports"] += 1
+
+    ws_scope_list = sorted(ws_dir_map.values(), key=lambda x: x["name"].lower())
+
     # Build Workspaces & Reports Map (Tab 2 - Collapsible Scannable Accordions)
     ws_rows = []
     for ws_id, ws in sorted(state["workspaces"].items(), key=lambda kv: (kv[1].get("name") or "").lower()):
@@ -5047,8 +7333,9 @@ def generate_portal(
         sku = ws.get("capacity_sku") or ("Dedicated" if ws.get("is_dedicated") else "Shared (Pro)")
         sku_cls = "badge-accent" if ws.get("is_dedicated") else ""
         ws_nm = ws.get("name") or ""
+        ws_k = _ws_scope_key(ws_id, ws_nm, anonymous=anonymous)
         ws_rows.append(
-            f'<tr data-wstab-row="1" data-wstab-search="{esc((ws_nm + " " + sku).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+            f'<tr data-wstab-row="1" data-ws-id="{esc(ws_k)}" data-wstab-search="{esc((ws_nm + " " + sku).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
             f"<td><b>{esc(ws_nm)}</b></td>"
             f"<td><span class='badge {sku_cls}'>{esc(sku)}</span></td>"
             f"<td><b>{len(ws_models)}</b></td>"
@@ -5065,15 +7352,21 @@ def generate_portal(
         rid_raw = rep.get("id", "")
         enr_tuple = enriched_rep_by_id.get(rid_raw)
         enr_rep = enr_tuple[0] if enr_tuple else rep
-        br_c = len(enr_rep.get("broken_refs") or [])
-        report_entries_raw.append((rep, enr_rep, br_c))
+        br_st = summarize_report_broken_state(enr_rep)
+        report_entries_raw.append((rep, enr_rep, br_st))
 
     report_entries_raw.sort(
-        key=lambda item: (-item[2], (item[0].get("workspace") or "").lower(), (item[0].get("name") or "").lower())
+        key=lambda item: (
+            -item[2]["broken_visuals"],
+            -item[2]["broken_other"],
+            (item[0].get("workspace") or "").lower(),
+            (item[0].get("name") or "").lower(),
+        )
     )
 
     report_map_rows = []
-    for rep, enr_rep, br_c in report_entries_raw:
+    rep_models_for_select: dict[str, str] = {}
+    for rep, enr_rep, br_st in report_entries_raw:
         rid_raw = rep.get("id", "")
         ds_id = rep.get("dataset_id", "")
         ds_meta = state["models"].get(ds_id) or {}
@@ -5081,10 +7374,15 @@ def generate_portal(
         ds_ws = ds_meta.get("workspace") or rep.get("workspace") or ""
         slug = slug_by_ds_id.get(ds_id)
         ds_link = f'<a href="models/{slug}.html"><b>{esc(ds_name)}</b></a>' if slug else esc(ds_name)
+        if ds_name:
+            rep_models_for_select[ds_name.lower()] = ds_name
         cross = bool(ds_ws and rep.get("workspace") and ds_ws != rep.get("workspace"))
         if cross:
             cross_reports_total += 1
-        if br_c:
+        br_vis_cnt = br_st["broken_visuals"]
+        br_oth_cnt = br_st["broken_other"]
+        is_broken_rep = br_st["is_broken_report"]
+        if is_broken_rep:
             broken_reports_total += 1
         arch_badge = (
             '<span class="badge badge-accent" title="Cross-Workspace Shared Dataset">Cross-Workspace</span>'
@@ -5094,16 +7392,22 @@ def generate_portal(
         pg_c = enr_rep.get("pages_count") or len((store.read_report_layout(rid_raw) or {}).get("pages", []))
         vis_c = enr_rep.get("visuals_count") or sum(len(p.get("visuals", [])) for p in (store.read_report_layout(rid_raw) or {}).get("pages", []))
         struct_cell = f"{pg_c} page(s) &bull; {vis_c} visual(s)" if pg_c else f"<code>{esc(rep.get('report_type', 'PowerBIReport'))}</code>"
-        br_pill = (
-            f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="Jump directly to broken visual binding">! {br_c} broken</button>'
-            if br_c
-            else ""
-        )
-        insp_btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid_raw)}">Inspect Layout &rarr;</button>'
+        if br_vis_cnt > 0:
+            br_pill = (
+                f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="Inspect broken visual">Inspect broken visual ({br_vis_cnt})</button>'
+            )
+        elif br_oth_cnt > 0:
+            br_pill = (
+                f'<button type="button" class="badge badge-warn badge-warn-btn" data-open-xray="rep:{esc(rid_raw)}" title="Inspect broken reference">Inspect broken reference ({br_oth_cnt})</button>'
+            )
+        else:
+            br_pill = ""
+        insp_btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid_raw)}">Open Report X-Ray &rarr;</button>'
         rep_nm = rep.get("name") or ""
         rep_ws = rep.get("workspace") or ""
+        rep_ws_k = _ws_scope_key(rep.get("workspace_id"), rep_ws, anonymous=anonymous)
         report_map_rows.append(
-            f'<tr data-wstab-row="1" data-wstab-search="{esc((rep_nm + " " + rep_ws + " " + ds_name).lower())}" data-wstab-broken="{"1" if br_c else "0"}" data-wstab-cross="{"1" if cross else "0"}">'
+            f'<tr data-wstab-row="1" data-wstab-report="1" data-report-id="rep:{esc(rid_raw)}" data-ws-id="{esc(rep_ws_k)}" data-rep-model="{esc(ds_name.lower())}" data-wstab-search="{esc((rep_nm + " " + rep_ws + " " + ds_name).lower())}" data-wstab-broken="{"1" if is_broken_rep else "0"}" data-wstab-cross="{"1" if cross else "0"}">'
             f"<td><b>{esc(middle_truncate(rep_nm, 48))}</b></td>"
             f"<td>{esc(rep_ws)}</td>"
             f"<td>{ds_link}</td>"
@@ -5141,8 +7445,9 @@ def generate_portal(
             )
             df_nm = df.get("name") or ""
             df_ws = df.get("workspace") or ""
+            df_ws_k = _ws_scope_key(df.get("workspace_id"), df_ws, anonymous=anonymous)
             df_rows.append(
-                f'<tr data-wstab-row="1" data-wstab-search="{esc((df_nm + " " + df_ws + " dataflow").lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f'<tr data-wstab-row="1" data-ws-id="{esc(df_ws_k)}" data-wstab-search="{esc((df_nm + " " + df_ws + " dataflow").lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(df_nm)}</b></td>"
                 f"<td>{gen_badge}</td>"
                 f"<td>{esc(df_ws)}</td>"
@@ -5175,8 +7480,9 @@ def generate_portal(
                 else:
                     notes_cell = esc(fi.get("description") or "Auto-detected workspace item")
                 action_cell = '<span style="font-size:11.5px;color:var(--fg-muted)">Cataloged</span>'
+            fi_ws_k = _ws_scope_key(fi.get("workspace_id"), fi_ws, anonymous=anonymous)
             df_rows.append(
-                f'<tr data-wstab-row="1" data-wstab-search="{esc((fi_nm + " " + fi_ws + " " + fi_tp).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f'<tr data-wstab-row="1" data-ws-id="{esc(fi_ws_k)}" data-wstab-search="{esc((fi_nm + " " + fi_ws + " " + fi_tp).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(fi_nm)}</b></td>"
                 f"<td><span class='badge badge-accent'>{esc(fi_tp)}</span></td>"
                 f"<td>{esc(fi_ws)}</td>"
@@ -5192,8 +7498,9 @@ def generate_portal(
             nb_lang = "Spark SQL" if str(nb_meta.get("language") or "").lower() == "sql" else "PySpark"
             r_c = len(nb_meta.get("reads") or [])
             w_c = len(nb_meta.get("writes") or [])
+            nb_ws_k = _ws_scope_key(nb_meta.get("workspace_id"), nb_ws, anonymous=anonymous)
             df_rows.append(
-                f'<tr data-wstab-row="1" data-wstab-search="{esc((nb_nm + " " + nb_ws + " notebook " + nb_lang).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f'<tr data-wstab-row="1" data-ws-id="{esc(nb_ws_k)}" data-wstab-search="{esc((nb_nm + " " + nb_ws + " notebook " + nb_lang).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(nb_nm)}</b></td>"
                 f"<td><span class='badge badge-accent'>Notebook</span></td>"
                 f"<td>{esc(nb_ws)}</td>"
@@ -5217,7 +7524,7 @@ def generate_portal(
     orphan_html = ""
     if orphan_models:
         o_rows = "".join(
-            f'<tr data-wstab-row="1" data-wstab-search="{esc((a["name"] + " " + a["workspace"]).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+            f'<tr data-wstab-row="1" data-ws-id="{esc(_ws_scope_key(a.get("workspace_id"), a.get("workspace"), anonymous=anonymous))}" data-wstab-search="{esc((a["name"] + " " + a["workspace"]).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
             f'<td><a href="models/{slug}.html"><b>{esc(a["name"])}</b></a></td>'
             f"<td>{esc(a['workspace'])}</td>"
             f"<td>{a['stats']['tables']} tables &bull; {a['stats']['measures']} DAX measures</td>"
@@ -5261,10 +7568,13 @@ def generate_portal(
         warn_cnt = sum(1 for f in a["findings"] if f["severity"] == "warn")
         status_cls = "bad" if bad_cnt else ("warn" if warn_cnt else "ok")
         sev_rank = 2 if bad_cnt else (1 if warn_cnt else 0)
+        bpa_verdict = (a.get("bpa") or {}).get("verdict") or (
+            "Action required" if bad_cnt else ("Needs attention" if warn_cnt else "Healthy")
+        )
         status_badge = (
-            f'<span class="badge badge-bad">{bad_cnt} critical</span>'
+            f'<span class="badge badge-bad">{esc(bpa_verdict)}</span>'
             if bad_cnt
-            else (f'<span class="badge badge-warn">{warn_cnt} warning(s)</span>' if warn_cnt else '<span class="badge badge-ok">Healthy</span>')
+            else (f'<span class="badge badge-warn">{esc(bpa_verdict)}</span>' if warn_cnt else '<span class="badge badge-ok">Healthy</span>')
         )
         fmt_short = _short_format_label(a.get("storage_mode", ""))
         src_badges = "".join(f'<span class="badge badge-accent">{esc(s)}</span>' for s in a["source_types"][:4])
@@ -5272,10 +7582,27 @@ def generate_portal(
         last_ref_dict = a.get("last_refresh") or {}
         ref_txt = last_ref_dict.get("status") or "Snapshot"
         search_blob = f"{a['name']} {a['workspace']} {fmt_short} {' '.join(a['source_types'])} {' '.join(t['name'] for t in a['table_summaries'])}".lower()
+        mdl_ws_key = _ws_scope_key(a.get("workspace_id"), a.get("workspace"), anonymous=anonymous)
+        mdl_broken_reps = [r for r in (a.get("reports") or []) if summarize_report_broken_state(r)["is_broken_report"]]
+        if len(mdl_broken_reps) == 1:
+            r0 = mdl_broken_reps[0]
+            br_card_btn = (
+                f'<button type="button" class="badge-bad-btn" data-open-xray="rep:{esc(r0["id"])}" '
+                f'data-xray-jump-broken="0" title="Open Report X-Ray on broken reference">1 broken report</button>'
+            )
+        elif len(mdl_broken_reps) > 1:
+            br_card_btn = (
+                f'<a class="badge-bad-btn" href="models/{slug}.html#sec-reports" '
+                f'style="text-decoration:none" title="Show all broken reports for this model">{len(mdl_broken_reps)} broken reports</a>'
+            )
+        else:
+            br_card_btn = ""
 
         data_attrs = (
             f'data-status="{status_cls}" '
             f'data-ws="{esc(a["workspace"].lower())}" '
+            f'data-ws-id="{esc(mdl_ws_key)}" '
+            f'data-sources="{esc("|".join(a["source_types"]))}" '
             f'data-search="{esc(search_blob)}" '
             f'data-name="{esc(a["name"].lower())}" '
             f'data-measures="{st["measures"]}" '
@@ -5288,9 +7615,12 @@ def generate_portal(
 
         internal_badge = '<span class="badge">Internal</span>'
         card_markup = (
-            f'<a class="model-card" href="models/{slug}.html" data-model-item="card" {data_attrs} style="color:inherit;text-decoration:none">'
+            f'<div class="model-card" data-model-item="card" {data_attrs}>'
             f'<div class="card-eyebrow"><span class="eyebrow-type">Semantic Model</span><span>{esc(fmt_short)}</span></div>'
-            f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><h3>{esc(a["name"])}</h3>{status_badge}</div>'
+            f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
+            f'<h3><a class="model-card-title" href="models/{slug}.html">{esc(a["name"])}</a></h3>'
+            f'<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0">{br_card_btn}{status_badge}</div>'
+            f'</div>'
             f'<div style="font-size:12px;color:var(--fg-muted)">Workspace: <b>{esc(a["workspace"])}</b></div>'
             f'<div class="model-meta">{src_badges or internal_badge}</div>'
             f'<div class="model-stats">'
@@ -5300,7 +7630,7 @@ def generate_portal(
             f'<div><b>{len(a["reports"])}</b>Reports</div>'
             f"</div>"
             f'<div class="card-footer-meta"><span>Owner: {esc(owner_val)}</span><span>Refresh: {esc(ref_txt)}</span></div>'
-            f"</a>"
+            f"</div>"
         )
         cards_html.append(card_markup)
         cards_by_ws[a["workspace"]].append((slug, a, card_markup))
@@ -5316,62 +7646,80 @@ def generate_portal(
             f"<td><b>{st['measures']}</b></td>"
             f"<td>{st['relationships']}</td>"
             f"<td>{len(a['reports'])}</td>"
-            f"<td>{status_badge}</td>"
+            f"<td>{status_badge} {br_card_btn}</td>"
             f"</tr>"
         )
 
         for f in a["findings"]:
-            is_bad = f["severity"] == "bad"
-            b_cls = "badge-bad" if is_bad else "badge-warn"
-            sev_lbl = "CRITICAL" if is_bad else "WARN"
+            f_sev = str(f.get("severity") or "warn")
+            is_bad = f_sev == "bad"
+            is_info = f_sev == "info"
+            b_cls = "badge-bad" if is_bad else ("badge" if is_info else "badge-warn")
+            sev_lbl = "Critical" if is_bad else ("Advice" if is_info else "Warning")
             f_cat = str(f.get("category") or "general")
             f_det = _finding_detail_for_portal(f, anonymous)
+            acts_html = _render_finding_action_buttons(f, slug=slug, from_index=True)
+            h_ws_keys = {mdl_ws_key}
+            for rt_item in f.get("report_targets") or []:
+                h_ws_keys.add(_ws_scope_key(rt_item.get("workspace_id"), rt_item.get("workspace"), anonymous=anonymous))
             h_search = f"{a['name']} {a['workspace']} {f_cat} {f['title']} {f_det}".lower()
             row_str = (
-                f'<tr data-health-sev="{esc(f["severity"])}" data-health-cat="{esc(f_cat)}" data-health-search="{esc(h_search)}">'
+                f'<tr data-health-sev="{esc(f_sev)}" data-health-cat="{esc(f_cat)}" data-ws-ids="{esc("|".join(sorted(k for k in h_ws_keys if k)))}" data-health-search="{esc(h_search)}">'
                 f'<td><a href="models/{slug}.html#sec-health"><b>{esc(a["name"])}</b></a></td>'
                 f"<td>{esc(a['workspace'])}</td>"
                 f"<td><span class='badge {b_cls}'>{sev_lbl}</span></td>"
                 f"<td><b>{esc(f['title'])}</b></td>"
-                f"<td>{esc(f_det)}</td>"
+                f"<td>{esc(f_det)}{acts_html}</td>"
                 f"</tr>"
             )
-            health_entries.append((0 if is_bad else 1, -len(a["reports"]), a["name"].lower(), row_str, f_cat))
+            sort_sev = 0 if is_bad else (2 if is_info else 1)
+            health_entries.append((sort_sev, -len(a["reports"]), a["name"].lower(), row_str, f_cat))
 
     for w_msg in portal_warnings:
         clean_w = mask_secrets(str(w_msg))
         w_search = f"catalog scan warning {clean_w}".lower()
         w_row = (
-            f'<tr data-health-sev="warn" data-health-cat="scanner" data-health-search="{esc(w_search)}">'
+            f'<tr data-health-sev="warn" data-health-cat="scanner" data-ws-ids="*" data-health-search="{esc(w_search)}">'
             f"<td><b>Catalog Scanner / Parser</b></td>"
-            f"<td>Workspace / Local</td>"
-            f"<td><span class='badge badge-warn'>WARN</span></td>"
+            f"<td>All workspaces</td>"
+            f"<td><span class='badge badge-warn'>Warning</span></td>"
             f"<td><b>Handled Item Warning</b></td>"
             f"<td>{esc(clean_w)}</td>"
             f"</tr>"
         )
         health_entries.append((1, 0, "zz_scanner", w_row, "scanner"))
 
-    total_findings = len(health_entries)
+    actionable_findings_total = sum(1 for t in health_entries if t[0] in (0, 1))
     health_entries.sort(key=lambda t: (t[0], t[1], t[2]))
     health_rows = [t[3] for t in health_entries]
     crit_findings_cnt = sum(1 for t in health_entries if t[0] == 0)
     warn_findings_cnt = sum(1 for t in health_entries if t[0] == 1)
-    cat_counts: dict[str, int] = collections.Counter(t[4] for t in health_entries)
+    advice_findings_cnt = sum(1 for t in health_entries if t[0] == 2)
+    cat_counts: dict[str, int] = collections.Counter(t[4] for t in health_entries if t[0] in (0, 1))
+    health_cat_defs = [
+        ("broken_refs", "Broken Visuals", "Visuals missing a field in a data role"),
+        ("broken_filters", "Broken Filters", "Active visual, page, or report filters referencing missing fields"),
+        ("broken_report_dax", "Broken Report DAX", "Unused report-level DAX measures referencing missing fields"),
+        ("rls_bypass", "RLS Bypass", ""),
+        ("hidden_filters", "Hidden Filters", "Hidden or locked hardcoded filters and stale bookmarks"),
+        ("visual_perf", "Visual Perf", "Implicit column aggregations and overloaded report pages (>15 visuals)"),
+        ("bpa", "Best Practices", "Model and DAX best-practice warnings"),
+        ("refresh", "Refresh", "Refresh failures and upstream Dataflow overlaps"),
+    ]
     health_cat_chips_parts: list[str] = []
-    if cat_counts.get("rls_bypass", 0) > 0:
-        health_cat_chips_parts.append(
-            f'<button type="button" class="chip-btn" data-health-cat-chip="rls_bypass">RLS Bypass ({cat_counts["rls_bypass"]})</button>'
-        )
-    if cat_counts.get("hidden_filters", 0) > 0:
-        health_cat_chips_parts.append(
-            f'<button type="button" class="chip-btn" data-health-cat-chip="hidden_filters" title="Hidden or locked hardcoded filters and stale bookmarks">Hidden Filters ({cat_counts["hidden_filters"]})</button>'
-        )
-    if cat_counts.get("visual_perf", 0) > 0:
-        health_cat_chips_parts.append(
-            f'<button type="button" class="chip-btn" data-health-cat-chip="visual_perf" title="Implicit column aggregations and overloaded report pages (&gt;15 visuals)">Visual Perf ({cat_counts["visual_perf"]})</button>'
-        )
+    for c_key, c_lbl, c_title in health_cat_defs:
+        c_num = cat_counts.get(c_key, 0)
+        if c_num > 0:
+            t_attr = f' title="{esc(c_title)}"' if c_title else ""
+            health_cat_chips_parts.append(
+                f'<button type="button" class="chip-btn" data-health-cat-chip="{esc(c_key)}" data-cat-label="{esc(c_lbl)}"{t_attr}>{esc(c_lbl)} ({c_num})</button>'
+            )
     health_cat_chips_html = "".join(health_cat_chips_parts)
+    advice_chip_html = (
+        f'<button type="button" class="chip-btn" data-health-chip="info" title="Optional best-practice advice (excluded from finding totals and verdict)">Advice ({advice_findings_cnt})</button>'
+        if advice_findings_cnt > 0
+        else ""
+    )
 
     # Tenant-wide Custom Visuals Governance Inventory (shown ONLY when custom_visuals count > 0)
     tenant_cv_map: dict[str, dict[str, Any]] = {}
@@ -5432,15 +7780,20 @@ def generate_portal(
             f"</details>"
         )
 
-    ws_sorted_list = sorted({a["workspace"] for _, a in analyses})
-    if ws_sorted_list:
-        ws_opts = "".join(f'<option value="{esc(ws.lower())}">{esc(ws)}</option>' for ws in ws_sorted_list)
-        ws_chips = (
-            f'<select id="catalogWsSelect" class="sort-select" aria-label="Filter by workspace" style="max-width:195px">'
-            f'<option value="all">All Workspaces ({len(ws_sorted_list)})</option>{ws_opts}</select>'
-        )
-    else:
-        ws_chips = ""
+    ws_scope_opts = "".join(
+        f'<option value="{esc(w["key"])}" data-ws-name="{esc(w["name"].lower())}" data-ws-reports="{w["reports"]}">{esc(w["name"])}</option>'
+        for w in ws_scope_list
+    )
+    ws_tab_model_opts = "".join(
+        f'<option value="{esc(k)}">{esc(v)}</option>'
+        for k, v in sorted(rep_models_for_select.items(), key=lambda kv: kv[1].lower())
+    )
+    ws_tab_model_select_html = (
+        f'<select id="wsTabModelSelect" class="sort-select" aria-label="Filter reports by semantic model" style="max-width:210px">'
+        f'<option value="all">All Semantic Models</option>{ws_tab_model_opts}</select>'
+        if ws_tab_model_opts
+        else ""
+    )
     broken_chip_html = (
         f'<button type="button" class="chip-btn" data-wstab-chip="broken">Broken Bindings ({broken_reports_total})</button>'
         if broken_reports_total
@@ -5470,8 +7823,8 @@ def generate_portal(
 <header class="topbar">
   <div class="topbar-row">
     <div>
-      <h1>Power BI Documentation &amp; Live Lineage Portal</h1>
-      <p>{total_ws} Workspaces &bull; {len(analyses)} Semantic Models &bull; {total_reports} Reports &bull; Generated {esc(gen_ts)}</p>
+      <h1>Power BI Documentation &amp; Lineage Portal</h1>
+      <p>Semantic Models, Bound Reports, Lineage &amp; Governance</p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <div class="app-switcher studio-only-link" style="display:none">
@@ -5480,6 +7833,7 @@ def generate_portal(
       </div>
       <a class="btn-ghost studio-only-link" href="/#mcp" style="display:none;text-decoration:none">AI Assistant (MCP)</a>
       <button type="button" class="publish-top-btn" data-open-publish-modal="catalog" aria-label="Export or Publish Documentation">Export / Publish</button>
+      <button type="button" class="help-top-btn" data-open-help="1" aria-label="Open Help">Help</button>
       <button type="button" class="theme-icon-btn" data-toggle-theme="1" title="Toggle Light / Dark theme" aria-label="Toggle Light / Dark theme">
         <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -5487,43 +7841,59 @@ def generate_portal(
     </div>
   </div>
   <nav class="top-tabs">
-    <button type="button" class="top-tab active" data-tab="tab-portfolio">1. Semantic Models ({len(analyses)})</button>
-    <button type="button" class="top-tab" data-tab="tab-workspaces">2. Workspaces &amp; Reports ({total_reports})</button>
-    <button type="button" class="top-tab" data-tab="tab-lineage">3. Live Lineage Explorer</button>
-    <button type="button" class="top-tab" data-tab="tab-health">4. Governance &amp; Health ({total_findings})</button>
+    <button type="button" class="top-tab active" data-tab="tab-portfolio">Semantic Models</button>
+    <button type="button" class="top-tab" data-tab="tab-workspaces">Workspaces &amp; Reports</button>
+    <button type="button" class="top-tab" data-tab="tab-lineage">Cross-workspace Lineage</button>
+    <button type="button" class="top-tab" data-tab="tab-health">Governance &amp; Health</button>
   </nav>
 </header>
+
+<div class="scope-bar" id="portalScopeBar">
+  <div class="scope-bar-left">
+    <label class="scope-bar-label" for="scopeWsSelect">Scope:</label>
+    <select id="scopeWsSelect" class="sort-select" aria-label="Filter by workspace" style="max-width:240px">
+      <option value="all">All workspaces</option>
+      {ws_scope_opts}
+    </select>
+    <span id="scopeLineageNote" class="scope-lineage-note">Lineage shows all workspaces</span>
+  </div>
+  <div class="scope-bar-right">
+    <button type="button" id="scopeBrokenLink" class="scope-link-btn{' has-alert' if broken_reports_total else ''}" data-scope-jump="broken">{broken_reports_total} broken report{'s' if broken_reports_total != 1 else ''}</button>
+    <button type="button" id="scopeFindingsLink" class="scope-link-btn" data-scope-jump="findings">{actionable_findings_total} finding{'s' if actionable_findings_total != 1 else ''}</button>
+    <span style="color:var(--fg-muted)">Generated {esc(gen_ts)}</span>
+  </div>
+</div>
 
 <main class="catalog-wrap">
   <div class="print-only-doc-banner">
     <div>
-      <div style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#0b63ce;margin-bottom:2px">Power BI Portfolio &amp; Governance Summary</div>
-      <div style="font-size:19px;font-weight:800;color:#0f172a;line-height:1.2">Power BI Documentation &amp; Live Lineage Portal</div>
+      <div style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#0b63ce;margin-bottom:2px">Power BI Workspace &amp; Governance Summary</div>
+      <div style="font-size:19px;font-weight:800;color:#0f172a;line-height:1.2">Power BI Documentation &amp; Lineage Portal</div>
       <div style="font-size:11px;color:#475569;margin-top:3px">Generated: <b>{esc(gen_ts)}</b></div>
     </div>
     <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
       <div><b>{total_ws}</b> Workspaces &bull; <b>{len(analyses)}</b> Models &bull; <b>{total_reports}</b> Reports</div>
-      <div style="margin-top:2px">PBI Doc Generator v1.2</div>
+      <div style="margin-top:2px">PBI Doc Generator v{__version__}</div>
     </div>
-  </div>
-  <div class="kpi-grid">
-    <div class="kpi-card"><div class="val">{total_ws}</div><div class="lbl">Workspaces</div></div>
-    <div class="kpi-card"><div class="val">{len(analyses)}</div><div class="lbl">Semantic Models</div></div>
-    <div class="kpi-card"><div class="val">{total_reports}</div><div class="lbl">Power BI Reports</div></div>
-    <div class="kpi-card"><div class="val">{total_tables}</div><div class="lbl">Model Tables</div></div>
-    <div class="kpi-card"><div class="val">{total_measures}</div><div class="lbl">DAX Measures</div></div>
-    <div class="kpi-card"><div class="val">{len(all_sources)}</div><div class="lbl">Source Connectors</div></div>
   </div>
 
   <section class="tab-pane active" id="tab-portfolio">
+    <div class="kpi-grid" id="portfolioKpiGrid">
+      <button type="button" class="kpi-card is-link" data-kpi-tab="tab-workspaces"><div class="val" id="kpiWsVal">{total_ws}</div><div class="lbl">Workspaces</div></button>
+      <div class="kpi-card"><div class="val" id="kpiModelsVal">{len(analyses)}</div><div class="lbl">Semantic Models</div></div>
+      <button type="button" class="kpi-card is-link" data-kpi-tab="tab-workspaces"><div class="val" id="kpiReportsVal">{total_reports}</div><div class="lbl">Power BI Reports</div></button>
+      <div class="kpi-card"><div class="val" id="kpiTablesVal">{total_tables}</div><div class="lbl">Model Tables</div></div>
+      <div class="kpi-card"><div class="val" id="kpiMeasuresVal">{total_measures}</div><div class="lbl">DAX Measures</div></div>
+      <div class="kpi-card"><div class="val" id="kpiSourcesVal">{len(all_sources)}</div><div class="lbl">Source Connectors</div></div>
+    </div>
+
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:260px">
-        <input type="search" id="catalogSearch" data-quick-search="1" placeholder="Search semantic models, workspaces, source connectors, or tables (Ctrl+K)...">
-        <button type="button" class="chip-btn active" data-status-chip="all">All ({len(analyses)})</button>
+        <input type="search" id="catalogSearch" data-quick-search="1" placeholder="Search models, workspaces, connectors, or tables (Ctrl+K)">
+        <button type="button" class="chip-btn active" data-status-chip="all">All</button>
         <button type="button" class="chip-btn" data-status-chip="ok">Healthy</button>
-        <button type="button" class="chip-btn" data-status-chip="warn">Warnings</button>
-        <button type="button" class="chip-btn" data-status-chip="bad">Critical</button>
-        {ws_chips}
+        <button type="button" class="chip-btn" data-status-chip="warn">Needs attention</button>
+        <button type="button" class="chip-btn" data-status-chip="bad">Action required</button>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
         <select id="catalogSort" class="sort-select" aria-label="Sort semantic models">
@@ -5531,7 +7901,7 @@ def generate_portal(
           <option value="measures">Sort: Most DAX Measures</option>
           <option value="tables">Sort: Most Tables</option>
           <option value="ws">Sort: Workspace (A-Z)</option>
-          <option value="sev">Sort: Health / Warnings First</option>
+          <option value="sev">Sort: Health / Action Required First</option>
         </select>
         <div class="view-toggle" role="group" aria-label="Catalog layout view">
           <button type="button" class="view-btn active" data-catalog-view="grid">Grid</button>
@@ -5547,7 +7917,8 @@ def generate_portal(
     </div>
 
     <div id="catalogEmptyMatch" class="card" style="display:none;text-align:center;padding:24px;color:var(--fg-muted)">
-      No semantic models match the active search or filter.
+      <span id="catalogEmptyMsg">No semantic models match the active search or filter.</span>
+      <button type="button" id="catalogShowReportsBtn" class="publish-top-btn" style="display:none;margin-left:10px">Show reports</button>
       <button type="button" class="lin-btn" style="margin-left:8px" onclick="document.getElementById('catalogResetBtn').click()">Reset filters</button>
     </div>
 
@@ -5586,6 +7957,7 @@ def generate_portal(
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:240px">
         <input type="search" id="wsTabSearch" placeholder="Filter reports, workspaces, underlying semantic models, or dataflows...">
+        {ws_tab_model_select_html}
         <button type="button" class="chip-btn active" data-wstab-chip="all">All</button>
         {broken_chip_html}
         {cross_chip_html}
@@ -5598,7 +7970,7 @@ def generate_portal(
 
     <details class="section-accordion">
       <summary>
-        <span class="acc-title"><span class="acc-chev">&#9656;</span> 1. Workspace Inventory &amp; Capacity Overview</span>
+        <span class="acc-title"><span class="acc-chev">&#9656;</span> Workspace Inventory &amp; Capacity Overview</span>
         <span class="badge badge-accent">{len(ws_rows)} workspace(s)</span>
       </summary>
       <div class="accordion-body">
@@ -5616,9 +7988,9 @@ def generate_portal(
       </div>
     </details>
 
-    <details class="section-accordion">
+    <details class="section-accordion" open>
       <summary>
-        <span class="acc-title"><span class="acc-chev">&#9656;</span> 2. Power BI Reports &amp; Semantic Model Mapping</span>
+        <span class="acc-title"><span class="acc-chev">&#9656;</span> Power BI Reports &amp; Semantic Model Mapping</span>
         <span style="display:flex;gap:6px;align-items:center">
           <span class="badge badge-accent">{len(report_map_rows)} report(s)</span>
           {rep_broken_summary_badge}
@@ -5627,9 +7999,9 @@ def generate_portal(
       <div class="accordion-body">
         <div class="table-scroll sticky-table-scroll">
           <table class="data-table fixed-table">
-            <colgroup><col style="width:22%"><col style="width:15%"><col style="width:20%"><col style="width:12%"><col style="width:12%"><col style="width:19%"></colgroup>
+            <colgroup><col style="width:22%"><col style="width:14%"><col style="width:19%"><col style="width:12%"><col style="width:11%"><col style="width:22%"></colgroup>
             <thead>
-              <tr><th>Power BI Report</th><th>Report Workspace</th><th>Underlying Semantic Model</th><th>Pages &amp; Visuals</th><th>Binding</th><th style="text-align:right">Inspector</th></tr>
+              <tr><th>Power BI Report</th><th>Report Workspace</th><th>Underlying Semantic Model</th><th>Pages &amp; Visuals</th><th>Binding</th><th style="text-align:right">Report X-Ray</th></tr>
             </thead>
             <tbody>
               {''.join(report_map_rows) or '<tr><td colspan="6">No reports recorded in scanned workspaces.</td></tr>'}
@@ -5644,20 +8016,23 @@ def generate_portal(
   </section>
 
   <section class="tab-pane" id="tab-lineage">
-    <div style="margin-bottom:12px;color:var(--fg-muted);font-size:13px">
-      Trace data end-to-end across workspaces from upstream platforms, dataflows, and database views through semantic models into downstream Power BI reports. Toggle <b>+ Show Core KPIs</b> or switch between <b>Horizontal / Vertical</b> swimlanes in the toolbar.
+    <div style="margin-bottom:10px;color:var(--fg-muted);font-size:13px">
+      Trace data end-to-end across all workspaces from upstream platforms, dataflows, and database views through semantic models into downstream Power BI reports. Toggle <b>+ Show Core KPIs</b> or switch between <b>Horizontal / Vertical</b> swimlanes in the toolbar.
     </div>
+    {render_inline_legend_html("lineage")}
     <div class="lineage-app" data-lineage-id="portfolioLineageData"></div>
     <script type="application/json" id="portfolioLineageData">{portfolio_lineage_json}</script>
   </section>
 
   <section class="tab-pane" id="tab-health">
+    {render_intro_strip_html("governance")}
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1;min-width:200px">
         <input type="search" id="healthTabSearch" placeholder="Filter findings by model, workspace, or rule...">
-        <button type="button" class="chip-btn active" data-health-chip="all">All ({total_findings})</button>
+        <button type="button" class="chip-btn active" data-health-chip="all">All ({actionable_findings_total})</button>
         <button type="button" class="chip-btn" data-health-chip="bad">Critical ({crit_findings_cnt})</button>
         <button type="button" class="chip-btn" data-health-chip="warn">Warnings ({warn_findings_cnt})</button>
+        {advice_chip_html}
         {health_cat_chips_html}
       </div>
       <button type="button" class="lin-btn" data-export-gov-csv="1" style="white-space:nowrap">Export Backlog (.csv)</button>
@@ -5665,7 +8040,7 @@ def generate_portal(
     <div class="table-scroll sticky-table-scroll">
       <table class="data-table">
         <thead>
-          <tr><th>Semantic Model</th><th>Workspace</th><th>Severity</th><th>Finding</th><th>Recommended Action</th></tr>
+          <tr><th>Semantic Model</th><th>Workspace</th><th>Severity</th><th>Finding</th><th>Details &amp; Action</th></tr>
         </thead>
         <tbody>
           {''.join(health_rows) or '<tr><td colspan="5">Zero governance or refresh warnings across all documented models.</td></tr>'}
@@ -5677,12 +8052,13 @@ def generate_portal(
 </main>
 
 <footer style="max-width:1440px;margin:28px auto 14px auto;padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--fg-muted)">
-  <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> (MIT Open Source)</span>
+  <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v{__version__}</a> (MIT Open Source)</span>
   <span>Created by <a href="https://github.com/djrien-ai" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Rien Scheerlinck</a></span>
 </footer>
 
 <script type="application/json" id="xrayRegistryData">{catalog_xray_json}</script>
 <script src="assets/e2e_graph.js"></script>
+<script src="assets/help_data.js"></script>
 <script src="assets/portal_common.js"></script>
 <script src="assets/lineage_widget.js"></script>
 <script src="assets/xray_drawer.js"></script>
@@ -5696,12 +8072,43 @@ def generate_portal(
   var listWrap = document.getElementById("modelListWrap");
   var listBody = document.getElementById("modelListBody");
   var wsWrap = document.getElementById("modelWsGroups");
+  var scopeSelect = document.getElementById("scopeWsSelect");
+  var wsTabModelSelect = document.getElementById("wsTabModelSelect");
 
   var activeStatus = "all";
   var activeWs = "all";
   var activeView = (window.PbiStorage ? window.PbiStorage.get("pbidoc-v1-catalog-view") : null) || "grid";
   var sortDir = 1;
   var totalCount = {len(analyses)};
+  var totalWsAll = {total_ws};
+
+  function getActiveTabId() {{
+    var b = document.querySelector(".top-tab.active");
+    return b ? (b.getAttribute("data-tab") || "tab-portfolio") : "tab-portfolio";
+  }}
+
+  window.PbiGetScopeWs = function () {{
+    return activeWs === "all" ? "" : activeWs;
+  }};
+
+  window.PbiGetReturnHashParams = function () {{
+    var tab = getActiveTabId();
+    var p = "&from=" + encodeURIComponent(tab);
+    if (activeWs && activeWs !== "all") p += "&ws=" + encodeURIComponent(activeWs);
+    return p;
+  }};
+
+  function resolveWsOptionValue(raw) {{
+    if (!raw || raw === "all") return "all";
+    var needle = String(raw).trim();
+    var low = needle.toLowerCase();
+    if (!scopeSelect) return "all";
+    var opts = Array.from(scopeSelect.options);
+    var exact = opts.find(function (o) {{ return o.value === needle || o.value.toLowerCase() === low; }});
+    if (exact) return exact.value;
+    var byName = opts.find(function (o) {{ return (o.getAttribute("data-ws-name") || "") === low; }});
+    return byName ? byName.value : "all";
+  }}
 
   function setCatalogView(v) {{
     if (["grid", "list", "workspace"].indexOf(v) === -1) v = "grid";
@@ -5750,17 +8157,68 @@ def generate_portal(
     }}
   }}
 
+  function matchesModelScope(el) {{
+    return activeWs === "all" || el.getAttribute("data-ws-id") === activeWs;
+  }}
+
   function matchesFilter(el, q) {{
     var okStatus = activeStatus === "all" || el.getAttribute("data-status") === activeStatus;
-    var okWs = activeWs === "all" || el.getAttribute("data-ws") === activeWs;
+    var okWs = matchesModelScope(el);
     var okQ = !q || (el.getAttribute("data-search") || "").indexOf(q) !== -1;
     return okStatus && okWs && okQ;
+  }}
+
+  function updateScopedKpisAndBar() {{
+    var cardsInWs = Array.from(document.querySelectorAll('[data-model-item="card"]')).filter(matchesModelScope);
+    var reportsInWs = Array.from(document.querySelectorAll('#tab-workspaces tr[data-wstab-report="1"]')).filter(function (tr) {{
+      return activeWs === "all" || tr.getAttribute("data-ws-id") === activeWs;
+    }});
+    var brokenInWs = reportsInWs.filter(function (tr) {{ return tr.getAttribute("data-wstab-broken") === "1"; }}).length;
+    var findingsInWs = Array.from(document.querySelectorAll("#tab-health tr[data-health-sev]")).filter(function (tr) {{
+      var sv = tr.getAttribute("data-health-sev") || "";
+      if (sv === "info") return false;
+      if (activeWs === "all") return true;
+      var wsIds = (tr.getAttribute("data-ws-ids") || "").split("|");
+      return wsIds.indexOf("*") !== -1 || wsIds.indexOf(activeWs) !== -1;
+    }}).length;
+
+    var brLink = document.getElementById("scopeBrokenLink");
+    if (brLink) {{
+      brLink.textContent = brokenInWs + " broken report" + (brokenInWs === 1 ? "" : "s");
+      brLink.classList.toggle("has-alert", brokenInWs > 0);
+    }}
+    var fLink = document.getElementById("scopeFindingsLink");
+    if (fLink) {{
+      fLink.textContent = findingsInWs + " finding" + (findingsInWs === 1 ? "" : "s");
+    }}
+
+    var tblSum = 0, measSum = 0;
+    var srcSet = {{}};
+    cardsInWs.forEach(function (c) {{
+      tblSum += parseInt(c.getAttribute("data-tables") || "0", 10);
+      measSum += parseInt(c.getAttribute("data-measures") || "0", 10);
+      (c.getAttribute("data-sources") || "").split("|").forEach(function (s) {{ if (s) srcSet[s] = 1; }});
+    }});
+    var elWs = document.getElementById("kpiWsVal");
+    var elM = document.getElementById("kpiModelsVal");
+    var elR = document.getElementById("kpiReportsVal");
+    var elT = document.getElementById("kpiTablesVal");
+    var elMe = document.getElementById("kpiMeasuresVal");
+    var elS = document.getElementById("kpiSourcesVal");
+    if (elWs) elWs.textContent = activeWs === "all" ? String(totalWsAll) : "1";
+    if (elM) elM.textContent = String(cardsInWs.length);
+    if (elR) elR.textContent = String(reportsInWs.length);
+    if (elT) elT.textContent = String(tblSum);
+    if (elMe) elMe.textContent = String(measSum);
+    if (elS) elS.textContent = String(Object.keys(srcSet).length);
   }}
 
   function applyFilters() {{
     var q = (search && search.value || "").toLowerCase().trim();
     var shown = 0;
+    var inScopeModels = 0;
     document.querySelectorAll('[data-model-item="card"]').forEach(function (el) {{
+      if (matchesModelScope(el)) inScopeModels++;
       var ok = matchesFilter(el, q);
       el.style.display = ok ? "" : "none";
       if (ok) shown++;
@@ -5779,49 +8237,149 @@ def generate_portal(
       countLbl.innerHTML = "Showing <b>" + shown + "</b> of <b>" + totalCount + "</b> semantic models";
     }}
     var emptyMatchEl = document.getElementById("catalogEmptyMatch");
-    if (emptyMatchEl && totalCount > 0) {{
-      emptyMatchEl.style.display = shown === 0 ? "" : "none";
+    var emptyMsgEl = document.getElementById("catalogEmptyMsg");
+    var showRepBtn = document.getElementById("catalogShowReportsBtn");
+    if (emptyMatchEl) {{
+      if (shown === 0 && (totalCount > 0 || activeWs !== "all")) {{
+        var wsRepCnt = 0;
+        if (activeWs !== "all" && scopeSelect) {{
+          var selOpt = scopeSelect.options[scopeSelect.selectedIndex];
+          wsRepCnt = selOpt ? parseInt(selOpt.getAttribute("data-ws-reports") || "0", 10) : 0;
+        }}
+        if (activeWs !== "all" && inScopeModels === 0 && wsRepCnt > 0 && !q && activeStatus === "all") {{
+          if (emptyMsgEl) emptyMsgEl.textContent = "No semantic models in this workspace. It has " + wsRepCnt + " report" + (wsRepCnt === 1 ? "" : "s") + ".";
+          if (showRepBtn) showRepBtn.style.display = "";
+        }} else {{
+          if (emptyMsgEl) emptyMsgEl.textContent = "No semantic models match the active search or filter.";
+          if (showRepBtn) showRepBtn.style.display = "none";
+        }}
+        emptyMatchEl.style.display = "";
+      }} else {{
+        emptyMatchEl.style.display = "none";
+      }}
     }}
     if (resetBtn) {{
       resetBtn.style.display = (q || activeStatus !== "all" || activeWs !== "all") ? "" : "none";
     }}
+    updateScopedKpisAndBar();
   }}
 
   // Tab 2 (Workspaces & Reports) live filtering
   var wsTabSearch = document.getElementById("wsTabSearch");
   var wsTabChip = "all";
+  var wsTabModel = "all";
   function applyWsTabFilters() {{
     var wq = (wsTabSearch && wsTabSearch.value || "").toLowerCase().trim();
     document.querySelectorAll("#tab-workspaces tr[data-wstab-row]").forEach(function (tr) {{
+      var okWs = activeWs === "all" || tr.getAttribute("data-ws-id") === activeWs;
+      var okMdl = wsTabModel === "all" || !tr.hasAttribute("data-rep-model") || tr.getAttribute("data-rep-model") === wsTabModel;
       var okQ = !wq || (tr.getAttribute("data-wstab-search") || "").indexOf(wq) !== -1;
       var okC = wsTabChip === "all" ||
         (wsTabChip === "broken" && tr.getAttribute("data-wstab-broken") === "1") ||
         (wsTabChip === "cross" && tr.getAttribute("data-wstab-cross") === "1");
-      tr.style.display = (okQ && okC) ? "" : "none";
+      tr.style.display = (okWs && okMdl && okQ && okC) ? "" : "none";
     }});
-    if (wq || wsTabChip !== "all") {{
+    if (wq || wsTabChip !== "all" || wsTabModel !== "all") {{
       document.querySelectorAll("#tab-workspaces details.section-accordion").forEach(function (det) {{
         var hasMatch = Array.from(det.querySelectorAll("tr[data-wstab-row]")).some(function (r) {{ return r.style.display !== "none"; }});
         if (hasMatch) det.open = true;
       }});
     }}
   }}
+  window.PbiGetVisibleReportIds = function () {{
+    return Array.from(document.querySelectorAll('#tab-workspaces tr[data-wstab-report="1"]'))
+      .filter(function (tr) {{ return tr.style.display !== "none"; }})
+      .map(function (tr) {{ return tr.getAttribute("data-report-id"); }})
+      .filter(Boolean);
+  }};
   if (wsTabSearch) wsTabSearch.addEventListener("input", applyWsTabFilters);
+  if (wsTabModelSelect) {{
+    wsTabModelSelect.addEventListener("change", function () {{
+      wsTabModel = wsTabModelSelect.value || "all";
+      applyWsTabFilters();
+    }});
+  }}
 
-  // Tab 4 (Governance & Health) live filtering
+  // Tab 4 (Governance & Health) live filtering + workspace-scoped chip counts
   var healthSearch = document.getElementById("healthTabSearch");
   var healthChip = "all";
   var healthCatChip = "all";
+  function rowMatchesHealthWs(tr) {{
+    if (activeWs === "all") return true;
+    var wsIds = (tr.getAttribute("data-ws-ids") || "").split("|");
+    return wsIds.indexOf("*") !== -1 || wsIds.indexOf(activeWs) !== -1;
+  }}
   function applyHealthFilters() {{
     var hq = (healthSearch && healthSearch.value || "").toLowerCase().trim();
-    document.querySelectorAll("#tab-health tr[data-health-sev]").forEach(function (tr) {{
-      var okSev = healthChip === "all" || tr.getAttribute("data-health-sev") === healthChip;
-      var okCat = healthCatChip === "all" || tr.getAttribute("data-health-cat") === healthCatChip;
+    var allRows = Array.from(document.querySelectorAll("#tab-health tr[data-health-sev]"));
+    var scCrit = 0, scWarn = 0, scInfo = 0;
+    var scCats = {{}};
+    allRows.forEach(function (tr) {{
+      if (!rowMatchesHealthWs(tr)) return;
+      var sv = tr.getAttribute("data-health-sev") || "";
+      var cat = tr.getAttribute("data-health-cat") || "";
+      if (sv === "bad") scCrit++;
+      else if (sv === "info") scInfo++;
+      else scWarn++;
+      if (sv !== "info" && cat) {{
+        scCats[cat] = (scCats[cat] || 0) + 1;
+      }}
+    }});
+    var scAct = scCrit + scWarn;
+
+    var btnAll = document.querySelector('[data-health-chip="all"]');
+    var btnCrit = document.querySelector('[data-health-chip="bad"]');
+    var btnWarn = document.querySelector('[data-health-chip="warn"]');
+    var btnInfo = document.querySelector('[data-health-chip="info"]');
+    if (btnAll) btnAll.textContent = "All (" + scAct + ")";
+    if (btnCrit) btnCrit.textContent = "Critical (" + scCrit + ")";
+    if (btnWarn) btnWarn.textContent = "Warnings (" + scWarn + ")";
+    if (btnInfo) {{
+      btnInfo.textContent = "Advice (" + scInfo + ")";
+      btnInfo.style.display = scInfo > 0 ? "" : "none";
+      if (scInfo === 0 && healthChip === "info") {{
+        healthChip = "all";
+        document.querySelectorAll("[data-health-chip]").forEach(function (b) {{
+          b.classList.toggle("active", b.getAttribute("data-health-chip") === "all");
+        }});
+      }}
+    }}
+    document.querySelectorAll("[data-health-cat-chip]").forEach(function (cb) {{
+      var ck = cb.getAttribute("data-health-cat-chip") || "";
+      var clbl = cb.getAttribute("data-cat-label") || ck;
+      var cnt = scCats[ck] || 0;
+      cb.textContent = clbl + " (" + cnt + ")";
+      cb.style.display = (cnt > 0 && healthChip !== "info") ? "" : "none";
+      if (cnt === 0 && healthCatChip === ck) {{
+        healthCatChip = "all";
+        cb.classList.remove("active");
+      }}
+    }});
+
+    allRows.forEach(function (tr) {{
+      var rowSev = tr.getAttribute("data-health-sev") || "";
+      var okSev = healthChip === "all" ? (rowSev !== "info") : (rowSev === healthChip);
+      var okCat = (healthChip === "info") || healthCatChip === "all" || tr.getAttribute("data-health-cat") === healthCatChip;
+      var okWs = rowMatchesHealthWs(tr);
       var okQ = !hq || (tr.getAttribute("data-health-search") || "").indexOf(hq) !== -1;
-      tr.style.display = (okSev && okCat && okQ) ? "" : "none";
+      tr.style.display = (okSev && okCat && okWs && okQ) ? "" : "none";
     }});
   }}
   if (healthSearch) healthSearch.addEventListener("input", applyHealthFilters);
+
+  function setActiveWorkspace(wsVal, syncHash) {{
+    activeWs = resolveWsOptionValue(wsVal);
+    if (scopeSelect) scopeSelect.value = activeWs;
+    applyFilters();
+    applyWsTabFilters();
+    applyHealthFilters();
+    if (syncHash && window.PbiHash) {{
+      window.PbiHash.set(window.PbiHash.build(getActiveTabId(), {{ ws: activeWs === "all" ? "" : activeWs }}));
+    }}
+  }}
+  window.PbiApplyHashScope = function (wsVal) {{
+    setActiveWorkspace(wsVal || "all", false);
+  }};
 
   setCatalogView(activeView);
   if (search) search.addEventListener("input", applyFilters);
@@ -5831,35 +8389,83 @@ def generate_portal(
       applySort(sortSelect.value, 1);
     }});
   }}
-  var wsSelect = document.getElementById("catalogWsSelect");
-  if (wsSelect) {{
-    wsSelect.addEventListener("change", function () {{
-      activeWs = wsSelect.value || "all";
-      applyFilters();
+  if (scopeSelect) {{
+    scopeSelect.addEventListener("change", function () {{
+      setActiveWorkspace(scopeSelect.value || "all", true);
+    }});
+  }}
+  var showRepBtnInit = document.getElementById("catalogShowReportsBtn");
+  if (showRepBtnInit) {{
+    showRepBtnInit.addEventListener("click", function () {{
+      if (window.PbiActivateTopTab) window.PbiActivateTopTab("tab-workspaces", true);
     }});
   }}
   if (resetBtn) {{
     resetBtn.addEventListener("click", function () {{
       if (search) search.value = "";
       activeStatus = "all";
-      activeWs = "all";
-      if (wsSelect) wsSelect.value = "all";
       document.querySelectorAll("[data-status-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-status-chip") === "all"); }});
-      document.querySelectorAll("[data-ws-chip]").forEach(function (b) {{ b.classList.remove("active"); }});
-      applyFilters();
+      setActiveWorkspace("all", true);
     }});
   }}
+
+  // Initialize scope from URL hash (#tab-...&ws=<id>) with legacy ?ws=<name> fallback
   try {{
-    var initWsParam = (new URLSearchParams(location.search || "").get("ws") || "").trim().toLowerCase();
-    if (initWsParam) {{
-      activeWs = initWsParam;
-      if (wsSelect) wsSelect.value = initWsParam;
-      document.querySelectorAll("[data-ws-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-ws-chip") === activeWs); }});
+    var phInit = window.PbiHash ? window.PbiHash.parse() : {{ base: "", params: {{}} }};
+    var initWs = (phInit.params && phInit.params.ws) || (new URLSearchParams(location.search || "").get("ws") || "");
+    if (initWs) {{
+      setActiveWorkspace(initWs, false);
+    }} else {{
       applyFilters();
+      applyWsTabFilters();
+      applyHealthFilters();
     }}
-  }} catch (e) {{}}
+  }} catch (e) {{
+    applyFilters();
+    applyWsTabFilters();
+    applyHealthFilters();
+  }}
 
   document.addEventListener("click", function (e) {{
+    // Carry originating tab & scope when navigating to a model page
+    var mdlLink = e.target.closest('a[href^="models/"]');
+    if (mdlLink && !mdlLink.hasAttribute("download")) {{
+      var rawHref = mdlLink.getAttribute("href") || "";
+      var parts = rawHref.split("#");
+      var basePath = parts[0];
+      var secAnchor = (parts[1] || "sec-overview").split("&")[0] || "sec-overview";
+      var newHash = window.PbiHash.build(secAnchor, {{ from: getActiveTabId(), ws: activeWs === "all" ? "" : activeWs }});
+      var dest = basePath + "#" + newHash;
+      if (window.PBIDOC_SHELL && typeof window.PBIDOC_SHELL.nav === "function") {{
+        e.preventDefault();
+        window.PbiNavigate(dest);
+      }} else {{
+        mdlLink.setAttribute("href", dest);
+      }}
+      return;
+    }}
+
+    var scopeJump = e.target.closest("[data-scope-jump]");
+    if (scopeJump) {{
+      var sj = scopeJump.getAttribute("data-scope-jump");
+      if (sj === "broken") {{
+        if (window.PbiActivateTopTab) window.PbiActivateTopTab("tab-workspaces", true);
+        wsTabChip = "broken";
+        document.querySelectorAll("[data-wstab-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-wstab-chip") === "broken"); }});
+        applyWsTabFilters();
+      }} else if (sj === "findings") {{
+        if (window.PbiActivateTopTab) window.PbiActivateTopTab("tab-health", true);
+      }}
+      return;
+    }}
+
+    var kpiTab = e.target.closest("[data-kpi-tab]");
+    if (kpiTab) {{
+      var kt = kpiTab.getAttribute("data-kpi-tab");
+      if (kt && window.PbiActivateTopTab) window.PbiActivateTopTab(kt, true);
+      return;
+    }}
+
     var wtb = e.target.closest("[data-wstab-chip]");
     if (wtb) {{
       wsTabChip = wtb.getAttribute("data-wstab-chip");
@@ -5870,7 +8476,7 @@ def generate_portal(
     var hcb = e.target.closest("[data-health-chip]");
     if (hcb) {{
       healthChip = hcb.getAttribute("data-health-chip");
-      if (healthChip === "all") {{
+      if (healthChip === "all" || healthChip === "info") {{
         healthCatChip = "all";
         document.querySelectorAll("[data-health-cat-chip]").forEach(function (b) {{ b.classList.remove("active"); }});
       }}
@@ -5909,13 +8515,6 @@ def generate_portal(
       document.querySelectorAll("[data-status-chip]").forEach(function (b) {{ b.classList.toggle("active", b === sb); }});
       applyFilters();
       return;
-    }}
-    var wb = e.target.closest("[data-ws-chip]");
-    if (wb) {{
-      var val = wb.getAttribute("data-ws-chip");
-      activeWs = (activeWs === val) ? "all" : val;
-      document.querySelectorAll("[data-ws-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-ws-chip") === activeWs); }});
-      applyFilters();
     }}
   }});
 }})();

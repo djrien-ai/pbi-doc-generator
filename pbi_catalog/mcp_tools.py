@@ -12,8 +12,9 @@ import collections
 import re
 from typing import Any
 
-from .analyzer import analyze_m_partition, parse_filter_string_refs
+from .analyzer import analyze_m_partition, filter_field_has_condition, parse_filter_string_refs
 from .portal import extract_m_steps, format_dax_pretty
+from .report_parser import field_binding_kind
 from .security import mask_secrets, slugify
 
 DEPRECATED_TAG = "[Deprecated by pbi-doc-generator audit]"
@@ -21,9 +22,9 @@ DEPRECATED_TAG = "[Deprecated by pbi-doc-generator audit]"
 UNUSED_SCOPE_CAVEAT = (
     "Unused detection covers intra-model references (DAX, relationships, SortBy, "
     "Field Parameters, Hierarchies, RLS/OLS, Incremental Refresh, Derived M) and "
-    "bound report layouts scanned into this local catalog. Always verify unscanned "
-    "workspaces, Analyze in Excel workbooks, Paginated Reports, and external XMLA "
-    "consumers before removing fields."
+    "bound report layouts scanned into this local catalog. Analyze in Excel, live "
+    "Excel PivotTables, Paginated Reports (.rdl), external XMLA clients, and "
+    "downstream composite models that connect to this model cannot be observed statically."
 )
 
 _DAX_TBL_COL_RE = re.compile(r"('(?:[^']|'')+'|[^\W\d]\w*)\s*\[((?:[^\]]|\]\])+)\]")
@@ -34,15 +35,43 @@ def _unquote(name: str) -> str:
     return (name or "").strip().strip("'").replace("''", "'")
 
 
+_LINE_BREAK_CHARS = frozenset({"\r", "\n", "\u0085", "\u2028", "\u2029"})
+
+
+def _cs_comment_sanitize(value: str) -> str:
+    """Sanitize a string for single-line C# // comments (eliminates all newline/control code injection vectors)."""
+    out: list[str] = []
+    for ch in str(value or ""):
+        code = ord(ch)
+        if ch in _LINE_BREAK_CHARS or code < 0x20 or code == 0x7F:
+            out.append(" ")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _cs_escape(value: str) -> str:
-    """Escape a Python string for safe embedding inside a C# double-quoted literal."""
-    return (
-        (value or "")
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\r", "\\r")
-        .replace("\n", "\\n")
-    )
+    """Escape a Python string for safe embedding inside a C# double-quoted literal (identical to JS _csEscapeJs)."""
+    out: list[str] = []
+    for ch in str(value or ""):
+        code = ord(ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ch == "\0":
+            out.append("\\0")
+        elif ch in _LINE_BREAK_CHARS or code < 0x20 or code == 0x7F:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 _TOKEN_SPLIT_RE = re.compile(r'("(?:[^"]|"")*"|\'(?:[^\']|\'\')*\')')
@@ -163,6 +192,7 @@ def inspect_table_detail(
                 "is_calculated": is_calc,
                 "expr": mask_secrets(format_dax_pretty(c["expr"])) if is_calc else "",
                 "usage": usage,
+                **({"vpax": c["vpax"]} if isinstance(c.get("vpax"), dict) else {}),
             }
         )
 
@@ -278,6 +308,7 @@ def inspect_table_detail(
         "calculation_items": calc_items_out,
         "refresh_policy_code": mask_secrets(rp_code) if include_m_code else "",
         "has_refresh_policy": bool(rp_code),
+        **({"vpax": ts_match["vpax"]} if isinstance(ts_match.get("vpax"), dict) else {}),
         "relationships": {
             "inbound": inbound_rels,
             "outbound": outbound_rels,
@@ -386,7 +417,8 @@ def collect_unused_fields(
                     }
                 )
 
-    return {
+    vpax_info = analysis.get("vpax") or {}
+    out_unused: dict[str, Any] = {
         "model": analysis.get("name", ""),
         "workspace": analysis.get("workspace", ""),
         "dataset_id": analysis.get("dataset_id", ""),
@@ -396,11 +428,20 @@ def collect_unused_fields(
         "field_type": ft,
         "table_filter": table,
         "scope_caveat": UNUSED_SCOPE_CAVEAT,
+        "unused_audit_caveats": list(analysis.get("unused_audit_caveats") or [UNUSED_SCOPE_CAVEAT]),
         "unused_columns_count": len(unused_columns),
         "unused_measures_count": len(unused_measures),
         "unused_columns": unused_columns,
         "unused_measures": unused_measures,
     }
+    if isinstance(vpax_info, dict) and vpax_info.get("ram_savings_applicable"):
+        out_unused["reclaimable_ram_mb"] = vpax_info.get("reclaimable_ram_mb")
+        out_unused["reclaimable_ram_pct"] = vpax_info.get("reclaimable_ram_pct")
+        out_unused["reclaimable_ram_note"] = (
+            f"Potential savings: up to {vpax_info.get('reclaimable_ram_mb')} MB (Import VertiPaq RAM; "
+            "removing columns can alter dictionary/RLE compression of remaining columns)."
+        )
+    return out_unused
 
 
 def _order_measures_leaf_first(measures: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -432,6 +473,55 @@ def _order_measures_leaf_first(measures: list[dict[str, Any]]) -> list[dict[str,
             remaining.remove(pick)
 
     return ordered
+
+
+def compute_unused_dependents(
+    analysis: dict[str, Any],
+    unused_columns: list[dict[str, Any]],
+    unused_measures: list[dict[str, Any]],
+) -> dict[str, list[str]]:
+    """Compute transitive downstream dependent unused field refs for every unused column & measure.
+
+    Example: if unused measure ZBase is read by unused measure ZDerived, and ZDerived is read by ZTop,
+    then ZBase -> [ZDerived, ZTop] and ZDerived -> [ZTop].
+    """
+    lineage = analysis.get("lineage") or {}
+    all_unused_refs: set[str] = {c["ref"] for c in unused_columns if c.get("ref")} | {
+        m["ref"] for m in unused_measures if m.get("ref")
+    }
+    direct_deps: dict[str, set[str]] = collections.defaultdict(set)
+
+    # Measure -> downstream measure dependencies (direct from lineage graph)
+    for m in unused_measures:
+        m_ref = m.get("ref") or ""
+        if not m_ref:
+            continue
+        li = lineage.get(m_ref) or {}
+        for d_ref in li.get("downstream_measures") or []:
+            if d_ref and d_ref != m_ref:
+                direct_deps[m_ref].add(d_ref)
+        for u_ref in li.get("upstream_measures") or []:
+            if u_ref and u_ref != m_ref:
+                direct_deps[u_ref].add(m_ref)
+        for u_col in li.get("upstream_columns") or []:
+            if u_col and u_col in all_unused_refs:
+                direct_deps[u_col].add(m_ref)
+
+    # Transitive closure (BFS) per unused field
+    out: dict[str, list[str]] = {}
+    for start_ref in all_unused_refs:
+        visited: set[str] = set()
+        queue = list(direct_deps.get(start_ref, ()))
+        while queue:
+            cur = queue.pop(0)
+            if cur == start_ref or cur in visited:
+                continue
+            visited.add(cur)
+            for nxt in direct_deps.get(cur, ()):
+                if nxt != start_ref and nxt not in visited:
+                    queue.append(nxt)
+        out[start_ref] = sorted(visited, key=lambda s: s.lower())
+    return out
 
 
 def _matches_field_set(item: dict[str, Any], needle_set: set[str]) -> bool:
@@ -471,12 +561,12 @@ def generate_cleanup_csx(
         lines = [
             "// ============================================================================",
             f"// pbi-doc-generator Cleanup Script (BLOCKED BY SAFETY GUARD)",
-            f"// Model:     {model_name}",
-            f"// Workspace: {workspace_name}",
+            f"// Model:     {_cs_comment_sanitize(model_name)}",
+            f"// Workspace: {_cs_comment_sanitize(workspace_name)}",
             f"// Action:    {act}",
             "// ============================================================================",
-            f"// {warn}",
-            f"// {UNUSED_SCOPE_CAVEAT}",
+            f"// {_cs_comment_sanitize(warn)}",
+            f"// {_cs_comment_sanitize(UNUSED_SCOPE_CAVEAT)}",
             "// No mutations were emitted. Scan bound report layouts first and re-run.",
             f'Warning("Cleanup blocked: no bound report layouts were scanned for {_cs_escape(model_name)}.");',
         ]
@@ -509,6 +599,50 @@ def generate_cleanup_csx(
         cols = [c for c in cols if not _matches_field_set(c, exc_set)]
         measures = [m for m in measures if not _matches_field_set(m, exc_set)]
 
+    # Dependency safety guard on DELETE: never emit a delete script that leaves dependent fields broken!
+    if act == "delete" and (cols or measures):
+        all_unused = collect_unused_fields(
+            analysis, field_type="all", table="", include_hidden=True, include_calculated=True
+        )
+        deps_map = compute_unused_dependents(
+            analysis,
+            list(all_unused.get("unused_columns") or []),
+            list(all_unused.get("unused_measures") or []),
+        )
+        selected_refs = {m["ref"] for m in measures} | {c["ref"] for c in cols}
+        missing_deps: set[str] = set()
+        blocking_pairs: list[dict[str, Any]] = []
+        for sref in sorted(selected_refs, key=lambda s: s.lower()):
+            miss_for_ref = [d for d in deps_map.get(sref, []) if d not in selected_refs]
+            if miss_for_ref:
+                missing_deps.update(miss_for_ref)
+                blocking_pairs.append({"field": sref, "missing_dependents": miss_for_ref})
+        if missing_deps:
+            miss_sorted = sorted(missing_deps, key=lambda s: s.lower())
+            msg = (
+                "Delete blocked: selected field(s) have dependent field(s) that would break if left in the model: "
+                + ", ".join(miss_sorted)
+                + ". Also include those dependent field(s), or use action='hide'."
+            )
+            return {
+                "model": model_name,
+                "workspace": workspace_name,
+                "action": act,
+                "dry_run_comment": bool(dry_run_comment),
+                "has_parsed_layouts": True,
+                "blocked": True,
+                "error": msg,
+                "missing_dependents": miss_sorted,
+                "blocking_dependencies": blocking_pairs,
+                "scanned_reports_count": unused.get("scanned_reports_count", 0),
+                "targeted_columns_count": 0,
+                "targeted_measures_count": 0,
+                "targeted_fields": [],
+                "caveats": list(analysis.get("unused_audit_caveats") or [UNUSED_SCOPE_CAVEAT]),
+                "filename_suggestion": filename_suggestion,
+                "script_csx": "",
+            }
+
     measures = _order_measures_leaf_first(measures)
     cols.sort(key=lambda c: (c["table"].lower(), c["name"].lower()))
 
@@ -518,10 +652,10 @@ def generate_cleanup_csx(
         {"kind": "column", "ref": c["ref"], "table": c["table"], "name": c["name"]} for c in cols
     ]
 
-    caveats = [
-        UNUSED_SCOPE_CAVEAT,
-        "Back up your .bim / .pbip model definition or commit to Git before running this script in Tabular Editor.",
-    ]
+    caveats = list(analysis.get("unused_audit_caveats") or [UNUSED_SCOPE_CAVEAT])
+    caveats.append(
+        "Back up your .bim / .pbip model definition or commit to Git before running this script in Tabular Editor."
+    )
     if act == "delete":
         caveats.insert(
             0,
@@ -531,8 +665,8 @@ def generate_cleanup_csx(
     lines = [
         "// ============================================================================",
         "// pbi-doc-generator Tabular Editor 2/3 Cleanup Script (.csx)",
-        f"// Model:           {model_name}",
-        f"// Workspace:       {workspace_name}",
+        f"// Model:           {_cs_comment_sanitize(model_name)}",
+        f"// Workspace:       {_cs_comment_sanitize(workspace_name)}",
         f"// Action:          {act.upper()}" + (" (DRY RUN PREVIEW - MUTATIONS COMMENTED OUT)" if dry_run_comment else ""),
         f"// Scanned Reports: {unused.get('scanned_reports_count', 0)} of {unused.get('total_reports_count', 0)} bound report(s)",
         f"// Target Measures: {len(measures)} (ordered leaf-first for dependency safety)",
@@ -669,8 +803,17 @@ def _collect_impacted_base_reports(
     impacts: list[dict[str, str]] = []
     seen: set[tuple[str, str, str, str, str]] = set()
 
-    def _add(rep_name: str, rep_ws: str, page: str, visual: str, field_ref: str, reason: str) -> None:
-        sig = (rep_name, page, visual, field_ref, reason)
+    def _add(
+        rep_name: str,
+        rep_ws: str,
+        page: str,
+        visual: str,
+        field_ref: str,
+        reason: str,
+        impact_kind: str = "broken_visual",
+        severity: str = "high",
+    ) -> None:
+        sig = (rep_name, page, visual, field_ref, reason, impact_kind)
         if sig not in seen:
             seen.add(sig)
             impacts.append(
@@ -681,10 +824,22 @@ def _collect_impacted_base_reports(
                     "visual": visual,
                     "broken_field": field_ref,
                     "reason": reason,
+                    "impact_kind": impact_kind,
+                    "severity": severity,
                 }
             )
 
-    def _check_field(rep_name: str, rep_ws: str, page: str, visual: str, entity: str, prop: str, kind: str) -> None:
+    def _check_field(
+        rep_name: str,
+        rep_ws: str,
+        page: str,
+        visual: str,
+        entity: str,
+        prop: str,
+        kind: str,
+        impact_kind: str = "broken_visual",
+        severity: str = "high",
+    ) -> None:
         ent = (entity or "").strip()
         pr = (prop or "").strip()
         if not pr:
@@ -693,17 +848,17 @@ def _collect_impacted_base_reports(
         pl = pr.lower()
         ref = f"{ent}[{pr}]" if ent else f"[{pr}]"
         if el and el in removed_tables_low:
-            _add(rep_name, rep_ws, page, visual, ref, f"Table '{ent}' removed in target model")
+            _add(rep_name, rep_ws, page, visual, ref, f"Table '{ent}' removed in target model", impact_kind=impact_kind, severity=severity)
             return
         if kind == "measure":
             if (el, pl) in removed_measures_low or (not el and pl in removed_measure_names_low and pl not in target_measure_names_low):
-                _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model")
+                _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model", impact_kind=impact_kind, severity=severity)
             return
         if (el, pl) in removed_cols_low:
-            _add(rep_name, rep_ws, page, visual, ref, "Column removed in target model")
+            _add(rep_name, rep_ws, page, visual, ref, "Column removed in target model", impact_kind=impact_kind, severity=severity)
             return
         if (el, pl) in removed_measures_low:
-            _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model")
+            _add(rep_name, rep_ws, page, visual, ref, "Measure removed in target model", impact_kind=impact_kind, severity=severity)
 
     base_tables_low = {
         str(t.get("name") or "").lower(): str(t.get("name") or "")
@@ -720,11 +875,24 @@ def _collect_impacted_base_reports(
         visual: str,
         structured: list[dict] | None,
         raw_strs: list[str] | None,
+        level: str = "",
+        filter_items: list[dict] | None = None,
+        has_filter_items_key: bool = False,
     ) -> None:
         has_structured = False
         for sf in structured or []:
             if isinstance(sf, dict) and (sf.get("property") or sf.get("name")):
                 has_structured = True
+                if str(sf.get("origin") or "").strip().lower() == "bookmark":
+                    continue
+                has_cond = filter_field_has_condition(
+                    sf,
+                    filter_items=filter_items,
+                    has_filter_items_key=has_filter_items_key,
+                    level=level,
+                )
+                ik = "active_filter" if has_cond else "leftover"
+                sev = "medium" if has_cond else "low"
                 _check_field(
                     rep_name,
                     rep_ws,
@@ -733,12 +901,14 @@ def _collect_impacted_base_reports(
                     sf.get("entity") or sf.get("table") or "",
                     sf.get("property") or sf.get("name") or "",
                     (sf.get("kind") or "column").lower(),
+                    impact_kind=ik,
+                    severity=sev,
                 )
         if has_structured:
             return
         for rs in raw_strs or []:
             for ent_nm, prop_nm in parse_filter_string_refs(str(rs or ""), known_tables_low=base_tables_low):
-                _check_field(rep_name, rep_ws, page, visual, ent_nm, prop_nm, "column")
+                _check_field(rep_name, rep_ws, page, visual, ent_nm, prop_nm, "column", impact_kind="active_filter", severity="medium")
 
     for rep in base_analysis.get("reports") or []:
         rep_name = rep.get("name", "Report")
@@ -754,18 +924,34 @@ def _collect_impacted_base_reports(
             "Report Filter",
             layout.get("report_filter_fields"),
             layout.get("report_filters"),
+            level="report",
+            filter_items=layout.get("report_filter_items"),
+            has_filter_items_key="report_filter_items" in layout,
         )
+
+        # Track which report-level DAX measures are projected into visual data roles
+        data_role_rep_meas: set[str] = set()
+        for pg in layout.get("pages") or []:
+            for vis in pg.get("visuals") or []:
+                for fld in vis.get("fields") or []:
+                    if field_binding_kind(fld) == "data":
+                        p_nm = str(fld.get("property") or fld.get("name") or "").strip().lower()
+                        if p_nm:
+                            data_role_rep_meas.add(p_nm)
 
         # Report-level thin DAX measures
         for rm in layout.get("report_measures") or []:
             rm_name = rm.get("name", "Report Measure")
+            in_data_role = rm_name.lower() in data_role_rep_meas
+            rm_ik = "broken_visual" if in_data_role else "report_dax"
+            rm_sev = "high" if in_data_role else "medium"
             dax = _strip_dax_comments_and_strings(rm.get("expr") or "")
             spans: list[tuple[int, int]] = []
             for tm in _DAX_TBL_COL_RE.finditer(dax):
                 spans.append(tm.span())
                 ent = _unquote(tm.group(1))
                 pr = tm.group(2).replace("]]", "]").strip()
-                _check_field(rep_name, rep_ws, "Report Measures", f"Report DAX [{rm_name}]", ent, pr, "column")
+                _check_field(rep_name, rep_ws, "Report Measures", f"Report DAX [{rm_name}]", ent, pr, "column", impact_kind=rm_ik, severity=rm_sev)
             if spans:
                 chars = list(dax)
                 for s_i, e_i in spans:
@@ -785,14 +971,29 @@ def _collect_impacted_base_reports(
                         f"Report DAX [{rm_name}]",
                         f"[{pr}]",
                         "Referenced measure removed in target model",
+                        impact_kind=rm_ik,
+                        severity=rm_sev,
                     )
 
         for pg in layout.get("pages") or []:
             pg_name = pg.get("name", "Page")
-            _check_filters(rep_name, rep_ws, pg_name, "Page Filter", pg.get("filter_fields"), pg.get("filters"))
+            _check_filters(
+                rep_name,
+                rep_ws,
+                pg_name,
+                "Page Filter",
+                pg.get("filter_fields"),
+                pg.get("filters"),
+                level="page",
+                filter_items=pg.get("filter_items"),
+                has_filter_items_key="filter_items" in pg,
+            )
             for vis in pg.get("visuals") or []:
                 vis_label = vis.get("title") or vis.get("type_label") or vis.get("type") or "Visual"
                 for fld in vis.get("fields") or []:
+                    bk = field_binding_kind(fld)
+                    ik = "broken_visual" if bk == "data" else "leftover"
+                    sev = "high" if bk == "data" else "low"
                     _check_field(
                         rep_name,
                         rep_ws,
@@ -801,8 +1002,20 @@ def _collect_impacted_base_reports(
                         fld.get("entity") or fld.get("table") or "",
                         fld.get("property") or fld.get("name") or "",
                         (fld.get("kind") or "column").lower(),
+                        impact_kind=ik,
+                        severity=sev,
                     )
-                _check_filters(rep_name, rep_ws, pg_name, vis_label, vis.get("filter_fields"), vis.get("filters"))
+                _check_filters(
+                    rep_name,
+                    rep_ws,
+                    pg_name,
+                    vis_label,
+                    vis.get("filter_fields"),
+                    vis.get("filters"),
+                    level="visual",
+                    filter_items=vis.get("filter_items"),
+                    has_filter_items_key="filter_items" in vis,
+                )
 
     return impacts
 
@@ -1096,6 +1309,31 @@ def diff_semantic_models(
         if changes:
             roles_modified.append({"name": tr["name"], "changes": changes})
 
+    # DAX User-Defined Functions (`definition/functions.tmdl`)
+    b_funcs = {(f["name"].lower()): f for f in (b_parsed.get("functions") or [])}
+    t_funcs = {(f["name"].lower()): f for f in (t_parsed.get("functions") or [])}
+    funcs_added = [
+        {"name": t_funcs[k]["name"], "description": t_funcs[k].get("description", "")}
+        for k in sorted(set(t_funcs) - set(b_funcs))
+    ]
+    funcs_removed = [
+        {"name": b_funcs[k]["name"], "description": b_funcs[k].get("description", "")}
+        for k in sorted(set(b_funcs) - set(t_funcs))
+    ]
+    funcs_modified: list[dict[str, Any]] = []
+    for k in sorted(set(b_funcs) & set(t_funcs)):
+        bf = b_funcs[k]
+        tf = t_funcs[k]
+        b_ex = bf.get("expr") or ""
+        t_ex = tf.get("expr") or ""
+        if _norm_code(b_ex, ignore_formatting_only) != _norm_code(t_ex, ignore_formatting_only):
+            funcs_modified.append(
+                {
+                    "name": tf["name"],
+                    "changes": {"expression": {"base": mask_secrets(b_ex), "target": mask_secrets(t_ex)}},
+                }
+            )
+
     # Classify Breaking Changes & Silent Logic Risks (weighted by actual report/model usage)
     has_base_layouts = bool(base_analysis.get("has_parsed_layouts"))
     base_lineage = base_analysis.get("lineage") or {}
@@ -1269,6 +1507,25 @@ def diff_semantic_models(
                 "detail": f"RLS role '{role['name']}' security definition changed ({', '.join(sorted(role['changes']))}).",
             }
         )
+    for fn in funcs_removed:
+        breaking_changes.append(
+            {
+                "severity": "high",
+                "category": "function_removed",
+                "object": fn["name"],
+                "detail": f"DAX user-defined function '{fn['name']}' was removed.",
+            }
+        )
+    for fn in funcs_modified:
+        silent_logic_changes += 1
+        breaking_changes.append(
+            {
+                "severity": "medium",
+                "category": "function_expression_changed",
+                "object": fn["name"],
+                "detail": f"DAX user-defined function '{fn['name']}' expression changed (silent logic risk for dependent measures).",
+            }
+        )
 
     impacted_base_reports: list[dict[str, str]] = []
     if check_report_impact:
@@ -1294,9 +1551,13 @@ def diff_semantic_models(
         "partitions": {"added": len(parts_added), "removed": len(parts_removed), "modified": len(parts_modified)},
         "expressions": {"added": len(exprs_added), "removed": len(exprs_removed), "modified": len(exprs_modified)},
         "rls_roles": {"added": len(roles_added), "removed": len(roles_removed), "modified": len(roles_modified)},
+        "functions": {"added": len(funcs_added), "removed": len(funcs_removed), "modified": len(funcs_modified)},
         "breaking_changes": len(breaking_changes),
         "silent_logic_changes": silent_logic_changes,
         "impacted_base_reports": len(impacted_base_reports),
+        "impacted_broken_visuals": len(
+            {(imp.get("report"), imp.get("page"), imp.get("visual")) for imp in impacted_base_reports if imp.get("impact_kind") == "broken_visual"}
+        ),
     }
 
     return {
@@ -1324,6 +1585,7 @@ def diff_semantic_models(
         "partitions": {"added": parts_added, "removed": parts_removed, "modified": parts_modified},
         "expressions": {"added": exprs_added, "removed": exprs_removed, "modified": exprs_modified},
         "rls_roles": {"added": roles_added, "removed": roles_removed, "modified": roles_modified},
+        "functions": {"added": funcs_added, "removed": funcs_removed, "modified": funcs_modified},
     }
 
 
@@ -1352,6 +1614,7 @@ def render_diff_markdown(diff_payload: dict[str, Any]) -> str:
         f"| Partitions | {summary.get('partitions', {}).get('added', 0)} | {summary.get('partitions', {}).get('removed', 0)} | {summary.get('partitions', {}).get('modified', 0)} |",
         f"| Shared Expressions | {summary.get('expressions', {}).get('added', 0)} | {summary.get('expressions', {}).get('removed', 0)} | {summary.get('expressions', {}).get('modified', 0)} |",
         f"| RLS Roles | {summary.get('rls_roles', {}).get('added', 0)} | {summary.get('rls_roles', {}).get('removed', 0)} | {summary.get('rls_roles', {}).get('modified', 0)} |",
+        f"| DAX Functions | {summary.get('functions', {}).get('added', 0)} | {summary.get('functions', {}).get('removed', 0)} | {summary.get('functions', {}).get('modified', 0)} |",
         "",
     ]
 

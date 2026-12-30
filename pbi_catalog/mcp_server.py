@@ -382,8 +382,20 @@ TOOLS_SPEC: list[dict[str, Any]] = [
             "properties": {
                 "severity": {
                     "type": "string",
-                    "enum": ["bad", "warn"],
-                    "description": "Optional severity filter: 'bad' (critical) or 'warn'. Omit to return all severities.",
+                    "enum": ["bad", "warn", "info"],
+                    "description": "Optional severity filter: 'bad' (Critical), 'warn' (Warning), or 'info' (Advice / P2 BPA). Omit to return all severities.",
+                },
+                "category": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional category filter (e.g. 'broken_refs', 'broken_filters', 'broken_report_dax', 'leftover_refs', 'bpa', 'refresh', 'rls_bypass', 'hidden_filters', 'visual_perf', 'vertipaq').",
+                },
+                "limit": {
+                    "type": "integer",
+                    "default": 100,
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "Maximum number of findings to return (default: 100, max: 500).",
                 },
             },
             "additionalProperties": False,
@@ -752,6 +764,34 @@ def _clamp_limit(raw: Any, default: int, maximum: int) -> int:
 class CatalogMcpEngine:
     def __init__(self, store: CatalogStore):
         self.store = store
+        self._cache_sig: tuple | None = None
+        self._cached_analyses: list[dict[str, Any]] | None = None
+
+    def _compute_catalog_fingerprint(self) -> tuple:
+        """Fast mtime + size fingerprint over catalog_state.json and sidecar dirs for automatic cache invalidation."""
+        parts: list[tuple[str, int, int]] = []
+        cat_f = self.store.state_file
+        try:
+            st = cat_f.stat()
+            parts.append(("catalog_state.json", st.st_mtime_ns, st.st_size))
+        except OSError:
+            parts.append(("catalog_state.json", 0, 0))
+        for sub_name, sub_dir in (
+            ("defs", self.store.defs_dir),
+            ("layouts", self.store.root / "report_layouts"),
+            ("dataflows", self.store.root / "dataflows"),
+        ):
+            if sub_dir.is_dir():
+                try:
+                    for p in sorted(sub_dir.iterdir(), key=lambda x: x.name):
+                        try:
+                            st = p.stat()
+                            parts.append((f"{sub_name}/{p.name}", st.st_mtime_ns, st.st_size))
+                        except OSError:
+                            pass
+                except OSError:
+                    pass
+        return tuple(parts)
 
     def _load_enriched_dataflows(self, state: dict[str, Any]) -> dict[str, dict[str, Any]]:
         enriched: dict[str, dict[str, Any]] = {}
@@ -767,12 +807,20 @@ class CatalogMcpEngine:
         return enriched
 
     def _load_analyses(self, state: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        use_cache = state is None
+        sig = self._compute_catalog_fingerprint() if use_cache else None
+        if use_cache and sig == self._cache_sig and self._cached_analyses is not None:
+            return self._cached_analyses
+
         st = state if state is not None else self.store.load_scoped()
         enriched_dfs = self._load_enriched_dataflows(st)
         reports_by_ds: dict[str, list[dict]] = collections.defaultdict(list)
+        reports_by_ws: dict[str, list[dict]] = collections.defaultdict(list)
         for r in st["reports"].values():
-            if r.get("dataset_id"):
-                rc = dict(r)
+            rc = dict(r)
+            if rc.get("workspace_id"):
+                reports_by_ws[rc["workspace_id"]].append(rc)
+            if rc.get("dataset_id"):
                 lay = self.store.read_report_layout(rc["id"])
                 if lay:
                     rc["layout"] = lay
@@ -783,6 +831,7 @@ class CatalogMcpEngine:
             bundle = self.store.read_tmdl_bundle(m["name"], ds_id)
             if not bundle:
                 continue
+            vpax_m = self.store.read_vpax_metrics(ds_id)
             out.append(
                 analyze_model(
                     m,
@@ -791,8 +840,13 @@ class CatalogMcpEngine:
                     dataflows=enriched_dfs,
                     fabric_items=st.get("fabric_items"),
                     dataset_dataflow_links=(st.get("dataset_dataflow_links") or {}).get(ds_id, []),
+                    vpax_metrics=vpax_m,
+                    workspace_reports=reports_by_ws.get(m.get("workspace_id", ""), []),
                 )
             )
+        if use_cache:
+            self._cache_sig = sig
+            self._cached_analyses = out
         return out
 
     @staticmethod
@@ -862,12 +916,13 @@ class CatalogMcpEngine:
         }
 
     def call_tool(self, name: str, args: dict[str, Any]) -> Any:
+        raw_name = name
         name = TOOL_NAME_ALIASES.get(name, name)
         args = args or {}
         state = self.store.load_scoped()
 
         if name == "pbi_get_catalog_summary":
-            analyses = self._load_analyses(state)
+            analyses = self._load_analyses()
             fabric_items = state.get("fabric_items") or {}
             notebooks_cnt = sum(
                 1 for it in fabric_items.values() if str(it.get("type") or "").lower() == "notebook"
@@ -890,31 +945,49 @@ class CatalogMcpEngine:
             ws_q = (args.get("workspace") or "").lower()
             s_q = (args.get("search") or "").lower()
             items = []
-            for a in self._load_analyses(state):
+            for a in self._load_analyses():
                 if ws_q and ws_q not in a["workspace"].lower():
                     continue
                 blob = f"{a['name']} {' '.join(a['source_types'])}".lower()
                 if s_q and s_q not in blob:
                     continue
-                items.append(
-                    {
-                        "dataset_id": a["dataset_id"],
-                        "name": a["name"],
-                        "workspace": a["workspace"],
-                        "source_types": a["source_types"],
-                        "tables": a["stats"]["tables"],
-                        "measures": a["stats"]["measures"],
-                        "relationships": a["stats"]["relationships"],
-                        "reports": len(a["reports"]),
-                        "upstream_dataflows": len(a.get("upstream_dataflows") or []),
-                        "refresh_status": (a.get("last_refresh") or {}).get("status", ""),
-                        "findings_count": len(a["findings"]),
-                    }
-                )
+                crit_cnt = sum(1 for f in a["findings"] if f.get("severity") == "bad")
+                warn_cnt = sum(1 for f in a["findings"] if f.get("severity") == "warn")
+                info_cnt = sum(1 for f in a["findings"] if f.get("severity") == "info")
+                vp = a.get("vpax") or {}
+                rt = a.get("refresh_telemetry") or {}
+                row: dict[str, Any] = {
+                    "dataset_id": a["dataset_id"],
+                    "name": a["name"],
+                    "workspace": a["workspace"],
+                    "source_types": a["source_types"],
+                    "tables": a["stats"]["tables"],
+                    "measures": a["stats"]["measures"],
+                    "relationships": a["stats"]["relationships"],
+                    "reports": len(a["reports"]),
+                    "broken_reports": a["stats"].get("broken_reports", 0),
+                    "broken_visuals": a["stats"].get("broken_visuals", 0),
+                    "broken_active_filters": a["stats"].get("broken_active_filters", 0),
+                    "broken_report_dax": a["stats"].get("broken_report_dax", 0),
+                    "leftover_report_refs": a["stats"].get("leftover_report_refs", 0),
+                    "upstream_dataflows": len(a.get("upstream_dataflows") or []),
+                    "refresh_status": (a.get("last_refresh") or {}).get("status", ""),
+                    "verdict": (a.get("bpa") or {}).get("verdict") or ("Action required" if crit_cnt else ("Needs attention" if warn_cnt else "Healthy")),
+                    "findings_count": crit_cnt + warn_cnt,
+                    "critical_count": crit_cnt,
+                    "warning_count": warn_cnt,
+                    "advice_count": info_cnt,
+                }
+                if vp.get("source"):
+                    row["size_source"] = vp.get("source")
+                    row["total_size_mb"] = vp.get("total_size_mb")
+                if rt.get("failure_rate_pct") is not None:
+                    row["refresh_failure_rate_pct"] = rt.get("failure_rate_pct")
+                items.append(row)
             return items
 
         if name == "pbi_inspect_model":
-            analyses = self._load_analyses(state)
+            analyses = self._load_analyses()
             a, err = self.resolve_model(
                 analyses,
                 str(args.get("model") or ""),
@@ -939,11 +1012,13 @@ class CatalogMcpEngine:
                                     "type": c.get("type", ""),
                                 }
                             )
+            bpa_raw = a.get("bpa") or {}
             return {
                 "dataset_id": a["dataset_id"],
                 "name": a["name"],
                 "workspace": a["workspace"],
                 "has_parsed_layouts": bool(a.get("has_parsed_layouts")),
+                "verdict": bpa_raw.get("verdict") or "Healthy",
                 "stats": a["stats"],
                 "source_types": a["source_types"],
                 "source_endpoints": a["source_endpoints"],
@@ -962,6 +1037,15 @@ class CatalogMcpEngine:
                 "relationships": a["parsed"]["relationships"],
                 "rls_roles": a["parsed"]["roles"],
                 "reports": [r["name"] for r in a["reports"]],
+                "vpax": a.get("vpax"),
+                "refresh_telemetry": a.get("refresh_telemetry"),
+                "bpa": {
+                    "verdict": bpa_raw.get("verdict"),
+                    "p1_count": bpa_raw.get("p1_count", 0),
+                    "p2_count": bpa_raw.get("p2_count", 0),
+                    "not_evaluated_rules": bpa_raw.get("not_evaluated_rules") or [],
+                },
+                "unused_audit_caveats": a.get("unused_audit_caveats") or [],
                 "findings": a["findings"],
             }
 
@@ -1027,6 +1111,18 @@ class CatalogMcpEngine:
                                     "expression_truncated": len(p_code) > 1200,
                                 }
                             )
+                for fn in a["parsed"].get("functions") or []:
+                    fn_expr = fn.get("expr") or ""
+                    if q in (fn.get("name") or "").lower() or q in fn_expr.lower() or q in (fn.get("description") or "").lower():
+                        hits.append(
+                            {
+                                "kind": "DAX Function",
+                                "model": a["name"],
+                                "workspace": a["workspace"],
+                                "name": fn.get("name", ""),
+                                "expression": mask_secrets(format_dax_pretty(fn_expr)),
+                            }
+                        )
             enriched_dfs = self._load_enriched_dataflows(state)
             for df in enriched_dfs.values():
                 for qry in df.get("queries") or df.get("entities") or []:
@@ -1061,12 +1157,25 @@ class CatalogMcpEngine:
             for df_id, df in enriched_dfs.items():
                 df_hit = q in (df.get("name") or "").lower() or q == df_id.lower()
                 for qry in df.get("queries") or df.get("entities") or []:
-                    m_txt = qry.get("m_code") or qry.get("expression") or ""
+                    m_txt = qry.get("m_code") or qry.get("code") or qry.get("expression") or ""
                     sql_txt = " ".join((sq.get("sql") or "") for sq in (qry.get("native_sql") or []))
-                    src_txt = " ".join(
-                        f"{s.get('kind', '')} {s.get('server', '')} {s.get('database', '')}" for s in (qry.get("sources") or [])
+                    ep_txt = " ".join(
+                        f"{ep.get('connector', '')} {ep.get('label', '')} {ep.get('server', '')} {ep.get('database', '')}"
+                        for ep in (qry.get("endpoints") or [])
+                        if isinstance(ep, dict)
                     )
-                    if q in (qry.get("name") or "").lower() or q in m_txt.lower() or q in sql_txt.lower() or q in src_txt.lower():
+                    src_txt = " ".join(
+                        f"{s.get('type', '')} {s.get('detail', '')}"
+                        for s in (qry.get("sources") or [])
+                        if isinstance(s, dict)
+                    )
+                    if (
+                        q in (qry.get("name") or "").lower()
+                        or q in m_txt.lower()
+                        or q in sql_txt.lower()
+                        or q in ep_txt.lower()
+                        or q in src_txt.lower()
+                    ):
                         df_hit = True
                 if df_hit:
                     matched_df_ids.add(df_id)
@@ -1225,7 +1334,11 @@ class CatalogMcpEngine:
                         }
                         for rm in (lay.get("report_measures") or [])
                     ]
+                    entry["broken_visuals_count"] = int(enr.get("broken_visuals_count") or 0)
                     entry["broken_refs"] = enr.get("broken_refs") or []
+                    entry["broken_active_filters"] = enr.get("broken_active_filters") or []
+                    entry["broken_report_dax"] = enr.get("broken_report_dax") or []
+                    entry["leftover_refs"] = enr.get("leftover_refs") or []
                     if include_vis:
                         pages_out = []
                         for p in pages_raw:
@@ -1278,13 +1391,34 @@ class CatalogMcpEngine:
 
         if name == "pbi_audit_catalog_health":
             sev = (args.get("severity") or "").strip().lower()
+            cat_q = (args.get("category") or "").strip().lower()
+            limit = _clamp_limit(args.get("limit"), default=100, maximum=500)
+            sev_order = {"bad": 0, "warn": 1, "info": 2}
             findings = []
-            for a in self._load_analyses(state):
+            for a in self._load_analyses():
                 for f in a["findings"]:
-                    if sev and f["severity"] != sev:
+                    f_sev = (f.get("severity") or "warn").lower()
+                    f_cat = (f.get("category") or "general").lower()
+                    if sev and f_sev != sev:
+                        continue
+                    if cat_q and f_cat != cat_q:
                         continue
                     findings.append({"model": a["name"], "workspace": a["workspace"], **f})
-            return findings
+            findings.sort(key=lambda x: (sev_order.get((x.get("severity") or "warn").lower(), 9), (x.get("model") or "").lower()))
+            sliced = findings[:limit]
+            # Legacy v1.1 alias MUST keep returning the bare list for backwards compatibility
+            if raw_name == "pbi_health_audit":
+                return sliced
+            by_sev = dict(collections.Counter((f.get("severity") or "warn").lower() for f in findings))
+            by_cat = dict(collections.Counter((f.get("category") or "general").lower() for f in findings))
+            return {
+                "total_matches": len(findings),
+                "returned": len(sliced),
+                "truncated": len(findings) > limit,
+                "counts_by_severity": by_sev,
+                "counts_by_category": by_cat,
+                "findings": sliced,
+            }
 
         if name == "pbi_find_unused_fields":
             analyses = self._load_analyses(state)

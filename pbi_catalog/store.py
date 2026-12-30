@@ -20,6 +20,22 @@ from .security import safe_filename
 _STATE_LOCK = threading.RLock()
 LOCAL_WORKSPACE_IDS = {"", "local-workspace"}
 CURRENT_SCHEMA_VERSION = "1.1"
+MIN_COMPATIBLE_SCHEMA_VERSION = (1, 1)
+
+
+def _parse_schema_version(ver: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for seg in str(ver or "").strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in seg if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+        else:
+            break
+    if not parts:
+        return (1, 0)
+    if len(parts) == 1:
+        parts.append(0)
+    return tuple(parts)
 
 
 def utc_now_iso() -> str:
@@ -63,7 +79,7 @@ def scoped_state(state: dict) -> dict:
     out = dict(state)
     out["models"] = {k: v for k, v in (state.get("models") or {}).items() if keep(k, v, True)}
     out["reports"] = {k: v for k, v in (state.get("reports") or {}).items() if keep(k, v, True)}
-    out["dataflows"] = {k: v for k, v in (state.get("dataflows") or {}).items() if keep(k, v, False)}
+    out["dataflows"] = {k: v for k, v in (state.get("dataflows") or {}).items() if keep(k, v, True)}
     out["fabric_items"] = {k: v for k, v in (state.get("fabric_items") or {}).items() if keep(k, v, True)}
     out["fabric_notebooks"] = {k: v for k, v in (state.get("fabric_notebooks") or {}).items() if keep(k, v, True)}
     out["lakehouse_tables"] = {k: v for k, v in (state.get("lakehouse_tables") or {}).items() if keep(k, v, True)}
@@ -158,7 +174,7 @@ class CatalogStore:
         df_cnt = len(st.get("dataflows") or {})
         has_artifacts = (m_cnt + w_cnt + r_cnt + df_cnt) > 0
         return {
-            "is_legacy": bool(has_artifacts and ver != CURRENT_SCHEMA_VERSION),
+            "is_legacy": bool(has_artifacts and _parse_schema_version(ver) < MIN_COMPATIBLE_SCHEMA_VERSION),
             "schema_version": ver,
             "models_count": m_cnt,
             "workspaces_count": w_cnt,
@@ -260,6 +276,29 @@ class CatalogStore:
         out_path = self.tmdl_path(model_name, dataset_id)
         out_path.write_text("\n\n".join(blocks), encoding="utf-8")
         return out_path
+
+    def vpax_path(self, dataset_id: str) -> Path:
+        self.ensure_dirs()
+        return self.defs_dir / f"vpax__{safe_filename(dataset_id)}.json"
+
+    def write_vpax_metrics(self, dataset_id: str, payload: dict) -> Path:
+        p = self.vpax_path(dataset_id)
+        p.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def read_vpax_metrics(self, dataset_id: str) -> dict | None:
+        p = self.defs_dir / f"vpax__{safe_filename(dataset_id)}.json"
+        if not p.is_file():
+            return None
+        try:
+            data = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    def delete_vpax_metrics(self, dataset_id: str) -> None:
+        p = self.defs_dir / f"vpax__{safe_filename(dataset_id)}.json"
+        p.unlink(missing_ok=True)
 
     def read_tmdl_bundle(self, model_name: str, dataset_id: str) -> str:
         p = self.tmdl_path(model_name, dataset_id)

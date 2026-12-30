@@ -1097,11 +1097,12 @@ def _read_platform_meta(folder: Path, suffix: str) -> tuple[str, str]:
 
 
 def scan_local_fabric_workspace(root_dir: str | Path) -> dict[str, Any]:
-    """Scan a local directory for Fabric Git items (*.Notebook, *.Lakehouse, *.Warehouse, *.SemanticModel, *.Report)."""
+    """Scan a local directory for Fabric Git items (*.Notebook, *.Lakehouse, *.Warehouse, *.Dataflow, *.SemanticModel, *.Report)."""
     root = Path(root_dir).expanduser().resolve()
     notebooks: list[dict[str, Any]] = []
     lakehouses: list[dict[str, Any]] = []
     warehouses: list[dict[str, Any]] = []
+    dataflows: list[dict[str, Any]] = []
     semantic_models: list[str] = []
     reports: list[str] = []
 
@@ -1203,6 +1204,29 @@ def scan_local_fabric_workspace(root_dir: str | Path) -> dict[str, Any]:
             )
             return
 
+        if name.endswith(".Dataflow"):
+            df_name, df_id = _read_platform_meta(cur, ".Dataflow")
+            parts: dict[str, str] = {}
+            for f in sorted(cur.rglob("*")):
+                if f.is_file() and (
+                    f.name in (".platform", "mashup.pq", "queryMetadata.json", "model.json")
+                    or f.suffix.lower() in (".pq", ".json")
+                ):
+                    try:
+                        rel_k = f.relative_to(cur).as_posix()
+                        parts[rel_k] = f.read_text(encoding="utf-8-sig", errors="replace")
+                    except OSError:
+                        pass
+            dataflows.append(
+                {
+                    "id": df_id,
+                    "name": df_name,
+                    "path": str(cur),
+                    "parts": parts,
+                }
+            )
+            return
+
         if name.endswith(".SemanticModel"):
             semantic_models.append(str(cur))
             return
@@ -1225,6 +1249,7 @@ def scan_local_fabric_workspace(root_dir: str | Path) -> dict[str, Any]:
         "notebooks": notebooks,
         "lakehouses": lakehouses,
         "warehouses": warehouses,
+        "dataflows": dataflows,
         "semantic_models": semantic_models,
         "reports": reports,
     }
