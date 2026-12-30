@@ -71,7 +71,9 @@ SHELL_JS = r"""
         var w = waits[d.id]; delete waits[d.id];
         if (d.error) w[1](new Error(d.error)); else w[0](d.text);
       } else if (d.type === "pbidoc-set-hash" && typeof d.hash === "string") {
+        if (window.PBIDOC_SHELL) window.PBIDOC_SHELL.hash = d.hash;
         if (location.hash.slice(1) !== d.hash) location.hash = d.hash;
+        try { window.dispatchEvent(new HashChangeEvent("hashchange")); } catch (e) {}
       }
     });
     function ask(msg) {
@@ -93,7 +95,7 @@ SHELL_JS = r"""
       try { Object.defineProperty(window, "localStorage", { value: shim, configurable: true }); } catch (e2) { /* ignore */ }
     }
     window.PBIDOC_SHELL = {
-      path: cfg.path, query: cfg.query || "", depth: cfg.depth,
+      path: cfg.path, query: cfg.query || "", hash: cfg.hash || "", depth: cfg.depth,
       load: function (rel) { return ask({ type: "pbidoc-shell-load", path: rel, from: cfg.path }); },
       nav: function (rel, hash) { root.postMessage({ type: "pbidoc-shell-nav", path: rel, hash: hash || "", from: cfg.path }, "*"); },
       print: function () { root.postMessage({ type: "pbidoc-shell-print" }, "*"); }

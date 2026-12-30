@@ -19,7 +19,7 @@ from typing import Any
 
 from .security import mask_secrets
 
-LAYOUT_VERSION = 2
+LAYOUT_VERSION = 3
 
 VISUAL_TYPE_LABELS: dict[str, str] = {
     "barChart": "Bar Chart",
@@ -819,11 +819,20 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                     v_item["selection"] = sel_info
             visuals.append(v_item)
 
+        sec_cfg = _loads(sec.get("config"), {})
+        p_page_type = "Default"
+        if isinstance(sec_cfg, dict):
+            raw_pt = str(sec_cfg.get("type") or (sec_cfg.get("pageBinding") or {}).get("type") or "").strip().lower()
+            if "tooltip" in raw_pt or sec_cfg.get("type") == 1:
+                p_page_type = "Tooltip"
+            elif "drillthrough" in raw_pt or sec_cfg.get("type") == 2:
+                p_page_type = "Drillthrough"
         pages.append(
             {
                 "id": str(sec.get("name") or f"page_{s_idx}"),
                 "name": p_name,
                 "hidden": p_hidden,
+                "page_type": p_page_type,
                 "width": pw,
                 "height": ph,
                 "filters": p_filters,
@@ -978,6 +987,14 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
         ph = float(pdata.get("height") or (pdata.get("displayOption") or {}).get("height") or 720)
         vis_flag = pdata.get("visibility")
         p_hidden = vis_flag in (1, "HiddenInViewMode", True)
+        pb_obj = pdata.get("pageBinding") if isinstance(pdata.get("pageBinding"), dict) else {}
+        raw_pt = str(pdata.get("type") or pb_obj.get("type") or "").strip().lower()
+        if "tooltip" in raw_pt:
+            p_page_type = "Tooltip"
+        elif "drillthrough" in raw_pt:
+            p_page_type = "Drillthrough"
+        else:
+            p_page_type = "Default"
         p_filters, p_filter_items, p_filter_fields = _parse_filters_full(
             (pdata.get("filterConfig") or {}).get("filters") or pdata.get("filters"),
             "page",
@@ -994,6 +1011,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             "id": pid,
             "name": str(pdata.get("displayName") or pid),
             "hidden": p_hidden,
+            "page_type": p_page_type,
             "width": pw,
             "height": ph,
             "filters": p_filters,

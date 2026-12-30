@@ -8,13 +8,14 @@ import hashlib
 import json
 import re
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Callable
 
 from .analyzer import bundle_from_local_tmdl_dir
-from .api import PowerBiReadOnlyClient
+from .api import CapacityLimitExceededError, PowerBiReadOnlyClient
 from .dataflows import (
     definition_dataflow_refs,
     parse_dataflow_definition,
@@ -22,6 +23,7 @@ from .dataflows import (
     strip_data_locations,
 )
 from .fabric_notebooks import parse_notebook_content, scan_local_fabric_workspace
+from .governance_extras import normalize_refresh_entry
 from .report_parser import (
     LAYOUT_VERSION,
     parse_pbip_report_dir,
@@ -36,10 +38,16 @@ from .store import (
     set_scan_scope,
     utc_now_iso,
 )
+from .vpax_parser import (
+    extract_pbix_storage_stats,
+    match_vpax_to_model,
+    parse_vpax_file,
+    summary_from_vpax,
+)
 
 
-def _pbix_or_xlsx_to_tmdl_files(path: Path) -> dict[str, str]:
-    """Convert a `.pbix` or `.xlsx` file (via PBIXRay / excel_extractor) into a TMDL parts dict."""
+def _pbix_or_xlsx_to_tmdl_and_stats(path: Path) -> tuple[dict[str, str], dict | None]:
+    """Convert a `.pbix` or `.xlsx` file into `(tmdl_files_dict, optional_pbix_storage_stats)`."""
     import sys as _sys
 
     p = Path(path).resolve()
@@ -59,6 +67,13 @@ def _pbix_or_xlsx_to_tmdl_files(path: Path) -> dict[str, str]:
     except Exception as exc:
         if not is_excel:
             raise ValueError(f"Could not read PBIX data model from '{p.name}': {exc}") from exc
+
+    pbix_storage = None
+    if not is_excel and model is not None:
+        try:
+            pbix_storage = extract_pbix_storage_stats(model, file_name=p.name)
+        except Exception:
+            pbix_storage = None
 
     pq_override = None
     mashup_fallback_df = None
@@ -284,6 +299,12 @@ def _pbix_or_xlsx_to_tmdl_files(path: Path) -> dict[str, str]:
                 tlines.append(f"\t\tsource = {_fenced(m_expr, 3)}")
         files_dict[f"definition/tables/{idx:03d}_{safe_file}.tmdl"] = "\n".join(tlines) + "\n"
 
+    return files_dict, pbix_storage
+
+
+def _pbix_or_xlsx_to_tmdl_files(path: Path) -> dict[str, str]:
+    """Convert a `.pbix` or `.xlsx` file (via PBIXRay / excel_extractor) into a TMDL parts dict."""
+    files_dict, _ = _pbix_or_xlsx_to_tmdl_and_stats(path)
     return files_dict
 
 
@@ -648,9 +669,13 @@ class WorkspaceScanner:
             same_ws = [r for r in cands if r.get("workspace_id") == ws_id]
             return same_ws[0] if same_ws else cands[0]
 
+        stop_cap_models = threading.Event()
+
         def _fetch_one_model(
             m_item: dict,
-        ) -> tuple[dict, str | None, str, str, tuple[str, dict] | None, dict | None, list[dict] | None]:
+        ) -> tuple[dict, str | None, str, str, tuple[str, dict] | None, dict | None, list[dict] | None, bool]:
+            if stop_cap_models.is_set():
+                return m_item, None, "fabric_tmdl", "", None, None, None, True
             w_id = m_item["workspace_id"]
             d_id = m_item["id"]
             err_msg: str | None = None
@@ -660,6 +685,9 @@ class WorkspaceScanner:
             try:
                 files = self.client.get_model_tmdl_files(w_id, d_id)
                 self.store.write_tmdl_bundle(m_item["name"], d_id, files)
+            except CapacityLimitExceededError as cap_exc:
+                stop_cap_models.set()
+                return m_item, str(cap_exc), def_source, "", None, None, None, True
             except Exception as exc:
                 err_msg = str(exc)
                 if pro_export_fallback:
@@ -693,6 +721,9 @@ class WorkspaceScanner:
                                 f"Extracted '{m_item['name']}' via opt-in Pro .pbix export fallback "
                                 f"(report '{linked_rep.get('name', rep_id)}'; temporary file deleted)."
                             )
+                        except CapacityLimitExceededError as cap_exc:
+                            stop_cap_models.set()
+                            return m_item, str(cap_exc), def_source, "", None, None, None, True
                         except Exception as fb_exc:
                             fb_note = (
                                 f"PBIX export fallback failed for '{m_item['name']}': {fb_exc} "
@@ -701,7 +732,7 @@ class WorkspaceScanner:
 
             last_ref: dict | None = None
             perms: list[dict] | None = None
-            if include_access:
+            if include_access and not stop_cap_models.is_set():
                 try:
                     refs = self.client.pbi_get_list(f"groups/{w_id}/datasets/{d_id}/refreshes?$top=1")
                     if refs:
@@ -711,20 +742,36 @@ class WorkspaceScanner:
                             "end_time": r0.get("endTime", ""),
                             "refresh_type": r0.get("refreshType", ""),
                         }
+                except CapacityLimitExceededError:
+                    stop_cap_models.set()
                 except Exception:
                     pass
                 try:
                     perms = self.client.pbi_get_list(f"groups/{w_id}/datasets/{d_id}/users")
+                except CapacityLimitExceededError:
+                    stop_cap_models.set()
                 except Exception:
                     pass
-            return m_item, err_msg, def_source, fb_note, rep_layout_update, last_ref, perms
+            return m_item, err_msg, def_source, fb_note, rep_layout_update, last_ref, perms, False
 
         pool = ThreadPoolExecutor(max_workers=max(1, self.definition_workers))
         last_save = time.monotonic()
+        cap_logged = False
         try:
             futs = [pool.submit(_fetch_one_model, m) for m in models]
             for done_idx, fut in enumerate(as_completed(futs), 1):
-                m, err_txt, def_source, fb_note, rep_layout_update, last_ref, perms = fut.result()
+                m, err_txt, def_source, fb_note, rep_layout_update, last_ref, perms, hit_cap = fut.result()
+                if hit_cap:
+                    if not cap_logged:
+                        cap_logged = True
+                        msg = err_txt or "CapacityLimitExceeded (429) persisted after retries"
+                        self.log(f"  Stopping semantic model definition scan early due to capacity limit: {msg}")
+                        state["errors"].append(
+                            {"step": "getDefinition", "workspace": m["workspace"], "model": m["name"], "error": msg}
+                        )
+                    for pending_f in futs:
+                        pending_f.cancel()
+                    break
                 ws_id = m["workspace_id"]
                 self.log(f"  [{done_idx}/{total_models}] {m['workspace']} / {m['name']}")
                 if fb_note:
@@ -811,7 +858,11 @@ class WorkspaceScanner:
             self.log(f"Reading visual layouts & thin-report DAX for {total_reps} Power BI report(s) ({self.report_workers} parallel workers)...")
             self._emit(phase="reports", done=0, total=total_reps, item=todo[0].get("name", ""))
 
-            def _fetch_one_report(r_item: dict) -> tuple[dict, dict | None, str | None]:
+            stop_cap_reps = threading.Event()
+
+            def _fetch_one_report(r_item: dict) -> tuple[dict, dict | None, str | None, bool]:
+                if stop_cap_reps.is_set():
+                    return r_item, None, None, True
                 r_id = r_item["id"]
                 try:
                     parts = self.client.get_report_definition_files(r_item["workspace_id"], r_id)
@@ -820,17 +871,32 @@ class WorkspaceScanner:
                     layout["report_id"] = r_id
                     layout["dataset_id"] = ds_id
                     self.store.write_report_layout(r_id, layout)
-                    return r_item, layout, None
+                    return r_item, layout, None, False
+                except CapacityLimitExceededError as cap_exc:
+                    stop_cap_reps.set()
+                    return r_item, None, str(cap_exc), True
                 except Exception as exc:
-                    return r_item, None, str(exc)
+                    return r_item, None, str(exc), False
 
             pool = ThreadPoolExecutor(max_workers=max(1, self.report_workers))
             found_measures = 0
             last_save = time.monotonic()
+            cap_rep_logged = False
             try:
                 futs = [pool.submit(_fetch_one_report, r) for r in todo]
                 for done_idx, fut in enumerate(as_completed(futs), 1):
-                    rep, layout, err_raw = fut.result()
+                    rep, layout, err_raw, hit_cap = fut.result()
+                    if hit_cap:
+                        if not cap_rep_logged:
+                            cap_rep_logged = True
+                            msg = err_raw or "CapacityLimitExceeded (429) persisted after retries"
+                            self.log(f"  Stopping report definition scan early due to capacity limit: {msg}")
+                            state["errors"].append(
+                                {"step": "reportDefinition", "workspace": rep.get("workspace", ""), "report": rep.get("name", ""), "error": msg}
+                            )
+                        for pending_f in futs:
+                            pending_f.cancel()
+                        break
                     if err_raw is None and layout is not None:
                         ds_id = rep.get("dataset_id") or layout.get("dataset_ref") or ""
                         if ds_id and not rep.get("dataset_id"):
@@ -1064,6 +1130,12 @@ class WorkspaceScanner:
                     meta["definition_read_at"] = utc_now_iso()
                     fetched += 1
                     self.log(f"  Dataflow ({meta.get('generation', 'Gen1')}): {meta.get('workspace', '')} / {meta.get('name', df_id)}")
+                except CapacityLimitExceededError as cap_exc:
+                    self.log(f"  Stopping dataflow definition scan early due to capacity limit: {cap_exc}")
+                    state["errors"].append(
+                        {"step": "dataflowDefinition", "workspace": meta.get("workspace", ""), "dataflow": meta.get("name", df_id), "error": str(cap_exc)}
+                    )
+                    break
                 except Exception as exc:
                     err_txt = str(exc)
                     if any(tok in err_txt.lower() for tok in ("403", "401", "forbidden", "unauthorized")):
@@ -1256,6 +1328,12 @@ class WorkspaceScanner:
                                 "format": "Delta",
                                 "location": "",
                             }
+            except CapacityLimitExceededError as cap_exc:
+                self.log(f"  Stopping Fabric notebook scan early due to capacity limit: {cap_exc}")
+                state["errors"].append(
+                    {"step": "fabricNotebook", "workspace": ws_name, "notebook": nb_name, "error": str(cap_exc)}
+                )
+                break
             except Exception as exc:
                 self.log(f"    Skipped Fabric notebook '{nb_name}': {str(exc)[:140]}")
             done_steps += 1
@@ -1392,6 +1470,362 @@ class WorkspaceScanner:
         store.save(state)
         return state["models"][ds_id]
 
+    def scan_refresh_telemetry(
+        self,
+        workspace_filter: str = "",
+        workspace_ids: list[str] | None = None,
+        deep_scan: bool = False,
+        schedule_cache_hours: float = 24.0,
+    ) -> dict:
+        """Separate scan phase: refresh history ($top=20), 24h-cached schedule, upstream Dataflow transactions, and opt-in deep metadata."""
+        from datetime import datetime, timezone
+
+        state = self.store.load()
+        models = [
+            m
+            for m in state.get("models", {}).values()
+            if m.get("workspace_id") != "local-workspace" and m.get("is_refreshable", True)
+        ]
+        if workspace_ids:
+            ws_set = set(workspace_ids)
+            models = [m for m in models if m.get("workspace_id") in ws_set]
+        elif workspace_filter:
+            needle = workspace_filter.lower()
+            models = [m for m in models if needle in (m.get("workspace") or "").lower()]
+
+        if not models:
+            self._emit(phase="refresh", done=0, total=0, item="No refreshable models in scope")
+            return state
+
+        def _schedule_stale(m_item: dict) -> bool:
+            raw_ts = str(m_item.get("refresh_schedule_read_at") or "").strip()
+            if not raw_ts or not m_item.get("refresh_schedule"):
+                return True
+            try:
+                ts = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+                age_h = (datetime.now(timezone.utc) - ts).total_seconds() / 3600.0
+                return age_h >= schedule_cache_hours
+            except ValueError:
+                return True
+
+        total_m = len(models)
+        self.log(f"Reading refresh history ($top=20) & schedules for {total_m} refreshable model(s)...")
+        self._emit(phase="refresh", done=0, total=total_m, item=models[0].get("name", ""))
+
+        aborted_capacity = False
+        for idx, m in enumerate(models, 1):
+            ws_id = m["workspace_id"]
+            ds_id = m["id"]
+            try:
+                status_ref, runs = self.client.get_dataset_refreshes(ws_id, ds_id, top=20)
+                if status_ref == 403:
+                    m["refresh_access"] = "role_restricted"
+                    m["refresh_history"] = []
+                elif status_ref == 200:
+                    m["refresh_access"] = "ok"
+                    norm_runs = [normalize_refresh_entry(r) for r in runs if isinstance(r, dict)]
+                    m["refresh_history"] = norm_runs
+                    if norm_runs:
+                        m["last_refresh"] = {
+                            "status": norm_runs[0].get("status", ""),
+                            "end_time": norm_runs[0].get("end_time", ""),
+                            "start_time": norm_runs[0].get("start_time", ""),
+                            "refresh_type": norm_runs[0].get("refresh_type", ""),
+                        }
+                else:
+                    msg = f"HTTP {status_ref} reading refresh history for '{m.get('name', ds_id)}' (existing history preserved)"
+                    self.log(f"    {msg}")
+                    state["errors"].append({"step": "refresh_telemetry", "workspace": m.get("workspace", ""), "model": m.get("name", ""), "error": msg})
+
+                if _schedule_stale(m):
+                    status_sch, sched = self.client.get_dataset_refresh_schedule(ws_id, ds_id)
+                    if status_sch == 403:
+                        m["refresh_schedule"] = {"access_status": "role_restricted"}
+                        m["refresh_schedule_read_at"] = utc_now_iso()
+                    elif status_sch == 200 and isinstance(sched, dict):
+                        m["refresh_schedule"] = sched
+                        m["refresh_schedule_read_at"] = utc_now_iso()
+                    else:
+                        msg_s = f"HTTP {status_sch} reading refresh schedule for '{m.get('name', ds_id)}' (existing schedule preserved)"
+                        self.log(f"    {msg_s}")
+                        state["errors"].append({"step": "refresh_schedule", "workspace": m.get("workspace", ""), "model": m.get("name", ""), "error": msg_s})
+
+                if deep_scan:
+                    m["parameters"] = self.client.get_dataset_parameters(ws_id, ds_id)
+                    m["gateway_datasources"] = self.client.get_dataset_gateways(ws_id, ds_id)
+            except CapacityLimitExceededError as cap_exc:
+                aborted_capacity = True
+                self.log(f"  Stopping refresh telemetry phase early: {cap_exc}")
+                state["errors"].append({"step": "refresh_telemetry", "workspace": m.get("workspace", ""), "model": m.get("name", ""), "error": str(cap_exc)})
+                break
+            except Exception as exc:
+                state["errors"].append({"step": "refresh_telemetry", "workspace": m.get("workspace", ""), "model": m.get("name", ""), "error": str(exc)})
+            self._emit(phase="refresh", done=idx, total=total_m, item=m.get("name", ""))
+
+        # Upstream Dataflow recent transactions (for text-only overlap clash detection)
+        if not aborted_capacity:
+            in_scope_ws = {m["workspace_id"] for m in models}
+            dfs = [
+                df
+                for df in (state.get("dataflows") or {}).values()
+                if df.get("workspace_id") in in_scope_ws and df.get("workspace_id") != "local-workspace"
+            ]
+            for df in dfs:
+                try:
+                    txs = self.client.get_dataflow_transactions(df["workspace_id"], df["id"], top=5)
+                    if txs:
+                        df["transactions"] = txs
+                except CapacityLimitExceededError:
+                    break
+                except Exception:
+                    pass
+
+            if deep_scan:
+                reps = [
+                    r
+                    for r in (state.get("reports") or {}).values()
+                    if r.get("workspace_id") in in_scope_ws and r.get("workspace_id") != "local-workspace"
+                ]
+                for rep in reps:
+                    try:
+                        rds = self.client.get_report_datasources(rep["workspace_id"], rep["id"])
+                        if rds:
+                            rep["datasources"] = rds
+                    except CapacityLimitExceededError:
+                        break
+                    except Exception:
+                        pass
+
+        self.store.save(state)
+        return state
+
+    def scan_service_model_sizes(
+        self,
+        workspace_filter: str = "",
+        workspace_ids: list[str] | None = None,
+        pace_requests: bool = True,
+        max_workers: int = 4,
+        save_every: int = 8,
+        save_interval_sec: float = 12.0,
+    ) -> dict:
+        """Opt-in phase: query Power BI Service model sizes via executeDaxQueries (INFO.STORAGETABLE*).
+
+        Parallelism: runs up to `max_workers` (default 4) models concurrently behind one shared rate limiter
+        enforcing <= 120 calls/min on dedicated capacity (0.505s gap) and <= 40 calls/min on Pro/PPU (1.505s gap).
+        Precedence: manually attached `.vpax` always wins; `service` wins over `pbix_storage`.
+        Fault isolation: an error on one model never stops the scan; CapacityLimitExceeded stops all workers cleanly.
+        State is checkpointed periodically to disk so large scans preserve progress.
+        """
+        from .arrow_ipc import build_service_size_metrics
+        from .security import mask_secrets
+
+        state = self.store.load()
+        models = [
+            m
+            for m in state.get("models", {}).values()
+            if m.get("workspace_id") != "local-workspace" and m.get("definition_status") == "ok"
+        ]
+        if workspace_ids:
+            ws_set = set(workspace_ids)
+            models = [m for m in models if m.get("workspace_id") in ws_set]
+        elif workspace_filter:
+            needle = workspace_filter.lower()
+            models = [m for m in models if needle in (m.get("workspace") or "").lower()]
+
+        if not models:
+            self._emit(phase="model_size", done=0, total=0, item="No Service models in scope for size metrics")
+            return state
+
+        total_m = len(models)
+        workers = max(1, min(int(max_workers or 4), total_m))
+        self.log(f"Querying Power BI Service model sizes (INFO.STORAGETABLE*) for {total_m} model(s) ({workers} worker(s))...")
+        self._emit(phase="model_size", done=0, total=total_m, item=models[0].get("name", ""))
+
+        stop_event = threading.Event()
+        rate_lock = threading.Lock()
+        state_lock = threading.Lock()
+        next_any_slot = 0.0
+        next_pro_slot = 0.0
+        done_count = 0
+        since_save = 0
+        last_save_ts = time.monotonic()
+
+        def _acquire_slot(is_dedicated: bool) -> bool:
+            """Reserve next rate-limited call slot across all workers. Returns False if stopped."""
+            nonlocal next_any_slot, next_pro_slot
+            if stop_event.is_set():
+                return False
+            if not pace_requests:
+                return True
+            with rate_lock:
+                now = time.monotonic()
+                if is_dedicated:
+                    wait_until = max(now, next_any_slot)
+                    next_any_slot = wait_until + 0.505  # <= 120 calls/min
+                else:
+                    wait_until = max(now, next_any_slot, next_pro_slot)
+                    next_any_slot = wait_until + 0.505
+                    next_pro_slot = wait_until + 1.505  # <= 40 calls/min for Pro/PPU
+            delay = wait_until - time.monotonic()
+            if delay > 0:
+                if stop_event.wait(delay):
+                    return False
+            return not stop_event.is_set()
+
+        def _checkpoint_if_needed(force: bool = False) -> None:
+            nonlocal since_save, last_save_ts
+            now = time.monotonic()
+            if force or since_save >= max(1, int(save_every)) or (now - last_save_ts) >= float(save_interval_sec):
+                self.store.save(state)
+                since_save = 0
+                last_save_ts = now
+
+        def _process_one(m: dict) -> None:
+            nonlocal done_count, since_save
+            if stop_event.is_set():
+                return
+            ws_id = m["workspace_id"]
+            ds_id = m["id"]
+            m_name = m.get("name") or ds_id
+            ws_meta = state.get("workspaces", {}).get(ws_id) or {}
+            sku_low = str(ws_meta.get("capacity_sku") or "").lower()
+            is_dedicated = bool(ws_meta.get("is_dedicated")) and ("ppu" not in sku_low and "per user" not in sku_low)
+
+            existing = self.store.read_vpax_metrics(ds_id)
+            if isinstance(existing, dict) and existing.get("source") == "vpax":
+                with state_lock:
+                    done_count += 1
+                    cur_i = done_count
+                    self.log(f"  [{cur_i}/{total_m}] {m_name}: kept existing manual .vpax size snapshot")
+                    self._emit(phase="model_size", done=cur_i, total=total_m, item=m_name)
+                return
+
+            try:
+                if not _acquire_slot(is_dedicated):
+                    return
+                _st_c, col_rows, err_c = self.client.execute_dax_info_query(ws_id, ds_id, "columns")
+                if err_c:
+                    reason = mask_secrets(err_c)[:240]
+                    with state_lock:
+                        m["model_size_status"] = "unavailable"
+                        m["model_size_error"] = reason
+                        done_count += 1
+                        since_save += 1
+                        cur_i = done_count
+                        self.log(f"  [{cur_i}/{total_m}] {m_name}: model size unavailable ({reason})")
+                        self._emit(phase="model_size", done=cur_i, total=total_m, item=m_name)
+                        _checkpoint_if_needed()
+                    return
+
+                if not _acquire_slot(is_dedicated):
+                    return
+                _st_s, seg_rows, err_s = self.client.execute_dax_info_query(ws_id, ds_id, "segments")
+                if err_s:
+                    reason = mask_secrets(err_s)[:240]
+                    with state_lock:
+                        m["model_size_status"] = "unavailable"
+                        m["model_size_error"] = reason
+                        done_count += 1
+                        since_save += 1
+                        cur_i = done_count
+                        self.log(f"  [{cur_i}/{total_m}] {m_name}: model size unavailable ({reason})")
+                        self._emit(phase="model_size", done=cur_i, total=total_m, item=m_name)
+                        _checkpoint_if_needed()
+                    return
+
+                metrics = build_service_size_metrics(col_rows, seg_rows, model_name=m_name)
+                self.store.write_vpax_metrics(ds_id, metrics)
+                vpax_sum = summary_from_vpax(metrics)
+                with state_lock:
+                    m["vpax"] = vpax_sum
+                    m["model_size_status"] = "ok"
+                    m.pop("model_size_error", None)
+                    done_count += 1
+                    since_save += 1
+                    cur_i = done_count
+                    self.log(f"  [{cur_i}/{total_m}] {m_name}: {metrics['model']['total_size_mb']} MB (Power BI Service)")
+                    self._emit(phase="model_size", done=cur_i, total=total_m, item=m_name)
+                    _checkpoint_if_needed()
+            except CapacityLimitExceededError as cap_exc:
+                stop_event.set()
+                reason = mask_secrets(str(cap_exc))[:240]
+                with state_lock:
+                    m["model_size_status"] = "unavailable"
+                    m["model_size_error"] = "Capacity limit exceeded (429) while querying model size"
+                    done_count += 1
+                    since_save += 1
+                    self.log(f"  Stopping all model size workers due to capacity limit: {reason}")
+                    state["errors"].append(
+                        {"step": "model_size", "workspace": m.get("workspace", ""), "model": m_name, "error": reason}
+                    )
+                    self._emit(phase="model_size", done=done_count, total=total_m, item=m_name)
+                    _checkpoint_if_needed(force=True)
+            except Exception as exc:
+                reason = mask_secrets(str(exc))[:240]
+                with state_lock:
+                    m["model_size_status"] = "unavailable"
+                    m["model_size_error"] = reason
+                    done_count += 1
+                    since_save += 1
+                    cur_i = done_count
+                    self.log(f"  [{cur_i}/{total_m}] {m_name}: model size unavailable ({reason})")
+                    self._emit(phase="model_size", done=cur_i, total=total_m, item=m_name)
+                    _checkpoint_if_needed()
+
+        if workers == 1:
+            for m in models:
+                if stop_event.is_set():
+                    break
+                _process_one(m)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [pool.submit(_process_one, m) for m in models]
+                for fut in futs:
+                    fut.result()
+
+        self.store.save(state)
+        return state
+
+    @staticmethod
+    def register_local_vpax(
+        store: CatalogStore,
+        vpax_path: str,
+        model_query: str = "",
+        workspace_filter: str = "",
+    ) -> dict:
+        """Parse a local `.vpax` archive, strictly match it to a catalog model, and persist sidecar metrics."""
+        vpax_data = parse_vpax_file(vpax_path)
+        state = store.load()
+        match_res = match_vpax_to_model(
+            vpax_data,
+            state.get("models") or {},
+            store,
+            explicit_model=model_query,
+            workspace_filter=workspace_filter,
+        )
+        if match_res.get("status") != "matched":
+            return {
+                **match_res,
+                "file_name": vpax_data.get("file_name", ""),
+                "total_size_mb": (vpax_data.get("model") or {}).get("total_size_mb", 0.0),
+            }
+
+        ds_id = match_res["dataset_id"]
+        overlap_pct = match_res.get("overlap_pct", 0.0)
+        store.write_vpax_metrics(ds_id, vpax_data)
+        summary = summary_from_vpax(vpax_data, overlap_pct=overlap_pct)
+        if ds_id in state.get("models", {}):
+            state["models"][ds_id]["vpax"] = summary
+            store.save(state)
+        return {
+            "status": "matched",
+            "dataset_id": ds_id,
+            "model_name": (state["models"].get(ds_id) or {}).get("name", ""),
+            "workspace": (state["models"].get(ds_id) or {}).get("workspace", ""),
+            "overlap_pct": overlap_pct,
+            "summary": summary,
+        }
+
     @staticmethod
     def register_local_pbix_or_xlsx(store: CatalogStore, path: str, workspace_name: str = "Local Projects") -> dict:
         """Convert a local `.pbix` or `.xlsx` file (via PBIXRay / excel_extractor) into a catalog TMDL bundle."""
@@ -1400,7 +1834,7 @@ class WorkspaceScanner:
             raise FileNotFoundError(f"File not found: {p}")
 
         is_excel = p.suffix.lower() == ".xlsx"
-        files_dict = _pbix_or_xlsx_to_tmdl_files(p)
+        files_dict, pbix_storage = _pbix_or_xlsx_to_tmdl_and_stats(p)
 
         model_name = p.stem
         h12 = hashlib.sha1(str(p).lower().encode("utf-8")).hexdigest()[:12]
@@ -1420,8 +1854,15 @@ class WorkspaceScanner:
         }
         store.write_tmdl_bundle(model_name, ds_id, files_dict)
 
+        prev_m = state["models"].get(ds_id) or {}
+        existing_vpax = store.read_vpax_metrics(ds_id)
+        vpax_meta = prev_m.get("vpax")
+        if pbix_storage is not None and not is_excel and (not existing_vpax or existing_vpax.get("source") not in ("vpax", "service")):
+            store.write_vpax_metrics(ds_id, pbix_storage)
+            vpax_meta = summary_from_vpax(pbix_storage)
+
         fmt_label = "Excel Data Model (.xlsx)" if is_excel else "PBIX Binary (.pbix)"
-        state["models"][ds_id] = {
+        model_rec = {
             "id": ds_id,
             "name": model_name,
             "workspace_id": ws_id,
@@ -1437,6 +1878,9 @@ class WorkspaceScanner:
             "definition_status": "ok",
             "definition_read_at": utc_now_iso(),
         }
+        if vpax_meta:
+            model_rec["vpax"] = vpax_meta
+        state["models"][ds_id] = model_rec
 
         if not is_excel:
             rep_id = f"rep-{ds_id}"
@@ -1468,7 +1912,12 @@ class WorkspaceScanner:
         is_direct_sm = p.is_dir() and (p.name.endswith(".SemanticModel") or (p / "definition").is_dir())
         if p.is_dir() and not is_direct_sm:
             fabric_scan = scan_local_fabric_workspace(p)
-            has_fabric = bool(fabric_scan["notebooks"] or fabric_scan["lakehouses"] or fabric_scan["warehouses"])
+            has_fabric = bool(
+                fabric_scan["notebooks"]
+                or fabric_scan["lakehouses"]
+                or fabric_scan["warehouses"]
+                or fabric_scan.get("dataflows")
+            )
             has_workspace_items = has_fabric or bool(fabric_scan["semantic_models"] or fabric_scan["reports"])
             if has_workspace_items:
                 ws_id = "local-workspace"
@@ -1628,6 +2077,44 @@ class WorkspaceScanner:
                                 "location": "",
                             }
 
+                for ldf in fabric_scan.get("dataflows") or []:
+                    df_id = ldf["id"]
+                    df_name = ldf["name"]
+                    raw_parts = ldf.get("parts") or {}
+                    raw_def: dict = {}
+                    if "model.json" in raw_parts:
+                        try:
+                            raw_def = json.loads(raw_parts["model.json"])
+                        except ValueError:
+                            raw_def = {"parts": raw_parts}
+                    else:
+                        raw_def = {"format": "fabric_parts", "parts": raw_parts}
+                    df_meta_in = {
+                        "id": df_id,
+                        "name": df_name,
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                        "generation": "Gen2" if "mashup.pq" in raw_parts else "Gen1",
+                    }
+                    parsed_df = parse_dataflow_definition(df_meta_in, raw_def)
+                    store.write_dataflow_definition(df_id, strip_data_locations(raw_def))
+                    state["dataflows"][df_id] = {
+                        "id": df_id,
+                        "name": parsed_df.get("name") or df_name,
+                        "description": parsed_df.get("description") or "",
+                        "generation": parsed_df.get("generation") or df_meta_in["generation"],
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                        "configured_by": "Local Developer",
+                        "modified_at": utc_now_iso(),
+                        "upstream": [],
+                        "datasources": [],
+                        "entities": parsed_df.get("entities") or [],
+                        "source_types": parsed_df.get("source_types") or [],
+                        "definition_status": "ok",
+                        "definition_read_at": utc_now_iso(),
+                    }
+
                 store.save(state)
 
                 registered_models: list[dict] = []
@@ -1749,6 +2236,7 @@ class WorkspaceScanner:
                     res["fabric_notebooks_count"] = len(fabric_scan["notebooks"])
                     res["lakehouses_count"] = len(fabric_scan["lakehouses"])
                     res["warehouses_count"] = len(fabric_scan["warehouses"])
+                    res["dataflows_count"] = len(fabric_scan.get("dataflows") or [])
                     return res
                 return {
                     "id": hashlib.sha1(str(p).lower().encode("utf-8")).hexdigest()[:12] + "-fabric",
@@ -1759,8 +2247,9 @@ class WorkspaceScanner:
                     "reports_bound_count": bound_reports_count,
                     "reports_unbound_count": unbound_reports_count,
                     "fabric_notebooks_count": len(fabric_scan["notebooks"]),
-                    "lakehouses_count": len(fabric_scan["lakehouses"]) ,
+                    "lakehouses_count": len(fabric_scan["lakehouses"]),
                     "warehouses_count": len(fabric_scan["warehouses"]),
+                    "dataflows_count": len(fabric_scan.get("dataflows") or []),
                 }
 
         if p.is_dir() or p.suffix.lower() in (".pbip", ".tmdl"):

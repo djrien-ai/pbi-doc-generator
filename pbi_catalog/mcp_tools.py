@@ -21,9 +21,9 @@ DEPRECATED_TAG = "[Deprecated by pbi-doc-generator audit]"
 UNUSED_SCOPE_CAVEAT = (
     "Unused detection covers intra-model references (DAX, relationships, SortBy, "
     "Field Parameters, Hierarchies, RLS/OLS, Incremental Refresh, Derived M) and "
-    "bound report layouts scanned into this local catalog. Always verify unscanned "
-    "workspaces, Analyze in Excel workbooks, Paginated Reports, and external XMLA "
-    "consumers before removing fields."
+    "bound report layouts scanned into this local catalog. Analyze in Excel, live "
+    "Excel PivotTables, Paginated Reports (.rdl), external XMLA clients, and "
+    "downstream composite models that connect to this model cannot be observed statically."
 )
 
 _DAX_TBL_COL_RE = re.compile(r"('(?:[^']|'')+'|[^\W\d]\w*)\s*\[((?:[^\]]|\]\])+)\]")
@@ -163,6 +163,7 @@ def inspect_table_detail(
                 "is_calculated": is_calc,
                 "expr": mask_secrets(format_dax_pretty(c["expr"])) if is_calc else "",
                 "usage": usage,
+                **({"vpax": c["vpax"]} if isinstance(c.get("vpax"), dict) else {}),
             }
         )
 
@@ -278,6 +279,7 @@ def inspect_table_detail(
         "calculation_items": calc_items_out,
         "refresh_policy_code": mask_secrets(rp_code) if include_m_code else "",
         "has_refresh_policy": bool(rp_code),
+        **({"vpax": ts_match["vpax"]} if isinstance(ts_match.get("vpax"), dict) else {}),
         "relationships": {
             "inbound": inbound_rels,
             "outbound": outbound_rels,
@@ -386,7 +388,8 @@ def collect_unused_fields(
                     }
                 )
 
-    return {
+    vpax_info = analysis.get("vpax") or {}
+    out_unused: dict[str, Any] = {
         "model": analysis.get("name", ""),
         "workspace": analysis.get("workspace", ""),
         "dataset_id": analysis.get("dataset_id", ""),
@@ -396,11 +399,20 @@ def collect_unused_fields(
         "field_type": ft,
         "table_filter": table,
         "scope_caveat": UNUSED_SCOPE_CAVEAT,
+        "unused_audit_caveats": list(analysis.get("unused_audit_caveats") or [UNUSED_SCOPE_CAVEAT]),
         "unused_columns_count": len(unused_columns),
         "unused_measures_count": len(unused_measures),
         "unused_columns": unused_columns,
         "unused_measures": unused_measures,
     }
+    if isinstance(vpax_info, dict) and vpax_info.get("ram_savings_applicable"):
+        out_unused["reclaimable_ram_mb"] = vpax_info.get("reclaimable_ram_mb")
+        out_unused["reclaimable_ram_pct"] = vpax_info.get("reclaimable_ram_pct")
+        out_unused["reclaimable_ram_note"] = (
+            f"Potential savings: up to {vpax_info.get('reclaimable_ram_mb')} MB (Import VertiPaq RAM; "
+            "removing columns can alter dictionary/RLE compression of remaining columns)."
+        )
+    return out_unused
 
 
 def _order_measures_leaf_first(measures: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -518,10 +530,10 @@ def generate_cleanup_csx(
         {"kind": "column", "ref": c["ref"], "table": c["table"], "name": c["name"]} for c in cols
     ]
 
-    caveats = [
-        UNUSED_SCOPE_CAVEAT,
-        "Back up your .bim / .pbip model definition or commit to Git before running this script in Tabular Editor.",
-    ]
+    caveats = list(analysis.get("unused_audit_caveats") or [UNUSED_SCOPE_CAVEAT])
+    caveats.append(
+        "Back up your .bim / .pbip model definition or commit to Git before running this script in Tabular Editor."
+    )
     if act == "delete":
         caveats.insert(
             0,

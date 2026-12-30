@@ -1898,6 +1898,15 @@ XRAY_DRAWER_JS = r"""
     var pageFilter = "";
     var backdropEl = null;
     var drawerEl = null;
+    var lastTriggerEl = null;
+
+    function getActiveReportOrder() {
+        if (typeof window.PbiGetVisibleReportIds === "function") {
+            var vis = window.PbiGetVisibleReportIds();
+            if (Array.isArray(vis) && vis.length) return vis;
+        }
+        return reportOrder;
+    }
 
     function visualTag(vtype) {
         var t = String(vtype || "").toLowerCase();
@@ -2130,12 +2139,15 @@ XRAY_DRAWER_JS = r"""
                 return;
             }
             var navBtn = e.target.closest("[data-xray-step]");
-            if (navBtn && reportOrder.length > 1) {
-                var dir = parseInt(navBtn.getAttribute("data-xray-step"), 10);
-                var idx = reportOrder.indexOf(activeItemId);
-                if (idx !== -1) {
-                    var nxt = (idx + dir + reportOrder.length) % reportOrder.length;
-                    openDrawer(reportOrder[nxt]);
+            if (navBtn) {
+                var activeOrder = getActiveReportOrder();
+                if (activeOrder.length > 1) {
+                    var dir = parseInt(navBtn.getAttribute("data-xray-step"), 10);
+                    var idx = activeOrder.indexOf(activeItemId);
+                    if (idx !== -1) {
+                        var nxt = (idx + dir + activeOrder.length) % activeOrder.length;
+                        openDrawer(activeOrder[nxt], false, lastTriggerEl);
+                    }
                 }
                 return;
             }
@@ -2147,17 +2159,46 @@ XRAY_DRAWER_JS = r"""
                 renderDrawerContent();
                 return;
             }
+            var openPgBtn = e.target.closest("[data-xray-open-page]");
+            if (openPgBtn) {
+                var pIdxOpen = parseInt(openPgBtn.getAttribute("data-xray-open-page"), 10);
+                if (!isNaN(pIdxOpen) && pIdxOpen >= 0) {
+                    activePageIdx = pIdxOpen;
+                    var curIt2 = registry[activeItemId];
+                    activeVisIdx = defaultVisIndex(curIt2 && curIt2.pages ? curIt2.pages[activePageIdx] : null);
+                    renderDrawerContent();
+                }
+                return;
+            }
             var visGrp = e.target.closest("[data-xray-vis]");
             if (visGrp) {
                 activeVisIdx = parseInt(visGrp.getAttribute("data-xray-vis"), 10) || 0;
                 renderDrawerContent();
                 return;
             }
+            var navModelBtn = e.target.closest("[data-xray-nav-model]");
+            if (navModelBtn) {
+                var mHref = navModelBtn.getAttribute("data-xray-nav-model");
+                closeDrawer();
+                if (mHref) {
+                    var ctxM = (window.PbiGetReturnHashParams ? window.PbiGetReturnHashParams() : "");
+                    var fullMHref = ctxM ? (mHref + (mHref.indexOf("#") === -1 ? "#sec-overview" : "") + ctxM) : mHref;
+                    if (window.PbiNavigate) window.PbiNavigate(fullMHref);
+                    else window.location.href = fullMHref;
+                }
+                return;
+            }
             var traceBtn = e.target.closest("[data-trace-e2e]");
             if (traceBtn) {
                 var e2eId = traceBtn.getAttribute("data-trace-e2e");
+                var curRep = registry[activeItemId] || {};
                 closeDrawer();
-                if (window.PbiFocusLineage && e2eId) {
+                if (e2eId && curRep.from_index && curRep.model_slug) {
+                    var ctxSuffix = (window.PbiGetReturnHashParams ? window.PbiGetReturnHashParams() : "");
+                    var targetUrl = "models/" + curRep.model_slug + ".html#sec-lineage&focus=" + encodeURIComponent(e2eId) + ctxSuffix;
+                    if (window.PbiNavigate) window.PbiNavigate(targetUrl);
+                    else window.location.href = targetUrl;
+                } else if (window.PbiFocusLineage && e2eId) {
                     window.PbiFocusLineage(e2eId);
                 }
                 return;
@@ -2179,7 +2220,10 @@ XRAY_DRAWER_JS = r"""
                         target.scrollIntoView({ behavior: "smooth", block: "center" });
                     }
                 } else if (href) {
-                    window.location.href = href;
+                    var ctxJ = (window.PbiGetReturnHashParams ? window.PbiGetReturnHashParams() : "");
+                    var finalHref = (ctxJ && href.indexOf("#") !== -1) ? (href + ctxJ) : href;
+                    if (window.PbiNavigate) window.PbiNavigate(finalHref);
+                    else window.location.href = finalHref;
                 }
             }
         });
@@ -2197,6 +2241,10 @@ XRAY_DRAWER_JS = r"""
         backdropEl.classList.remove("is-open");
         drawerEl.classList.remove("is-open");
         document.body.classList.remove("xray-open-lock");
+        if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
+            try { lastTriggerEl.focus(); } catch (e) {}
+        }
+        lastTriggerEl = null;
     }
 
     function defaultVisIndex(pg) {
@@ -2209,9 +2257,10 @@ XRAY_DRAWER_JS = r"""
         return nonGrp >= 0 ? nonGrp : 0;
     }
 
-    function openDrawer(itemId, autoJumpBroken) {
+    function openDrawer(itemId, autoJumpBroken, triggerEl) {
         ensureDrawerDom();
         if (!registry[itemId]) return;
+        if (triggerEl !== undefined) lastTriggerEl = triggerEl;
         activeItemId = itemId;
         activePageIdx = 0;
         var firstPg = (registry[itemId].pages || [])[0] || null;
@@ -2426,11 +2475,12 @@ XRAY_DRAWER_JS = r"""
         }
 
         // Report X-Ray Drawer
-        var posIdx = reportOrder.indexOf(activeItemId);
-        var navHtml = reportOrder.length > 1 && posIdx !== -1
-            ? '<button type="button" class="lin-btn" data-xray-step="-1">&larr; Prev</button>' +
-              '<span style="font-size:11.5px;color:var(--fg-muted);padding:0 4px">' + (posIdx + 1) + ' / ' + reportOrder.length + '</span>' +
-              '<button type="button" class="lin-btn" data-xray-step="1">Next &rarr;</button>'
+        var activeOrder = getActiveReportOrder();
+        var posIdx = activeOrder.indexOf(activeItemId);
+        var navHtml = activeOrder.length > 1 && posIdx !== -1
+            ? '<button type="button" class="lin-btn" data-xray-step="-1" title="Previous report">&larr; Prev</button>' +
+              '<span style="font-size:11.5px;color:var(--fg-muted);padding:0 4px">' + (posIdx + 1) + ' / ' + activeOrder.length + '</span>' +
+              '<button type="button" class="lin-btn" data-xray-step="1" title="Next report">Next &rarr;</button>'
             : '';
 
         var pages = item.pages || [];
@@ -2468,7 +2518,7 @@ XRAY_DRAWER_JS = r"""
                         if (!f.broken && f.anchor_href) {
                             btnRow.push('<button type="button" class="lin-btn" style="padding:2px 7px;font-size:10.5px" data-xray-jump-anchor="' + escHtml(f.anchor_href) + '">View in Model &rarr;</button>');
                         }
-                        if (!f.broken && f.e2e_id) {
+                        if (!f.broken && f.e2e_id && (!item.from_index || item.model_slug)) {
                             btnRow.push('<button type="button" class="lin-btn" style="padding:2px 7px;font-size:10.5px;border-color:var(--accent);color:var(--accent)" data-trace-e2e="' + escHtml(f.e2e_id) + '">Trace to SQL &rarr;</button>');
                         }
                         var btnsMarkup = btnRow.length ? '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">' + btnRow.join("") + '</div>' : '';
@@ -2630,14 +2680,25 @@ XRAY_DRAWER_JS = r"""
                     }).join("") +
                     '</div>';
             } else {
-                brokenBadge = '<span class="badge badge-bad">' + item.broken_count + ' broken field(s)</span>';
+                brokenBadge = '<span class="badge badge-bad">' + item.broken_count + ' broken reference(s)</span>';
                 if (item.broken_refs && item.broken_refs.length) {
+                    var pageIdxByName = {};
+                    (item.pages || []).forEach(function (pgObj, pIdx2) {
+                        if (pgObj && pgObj.name) pageIdxByName[String(pgObj.name).toLowerCase()] = pIdx2;
+                    });
                     brokenStripHtml =
                         '<div style="padding:8px 14px;border-radius:9px;background:var(--bad-bg);border:1px solid rgba(185,28,28,0.28);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px">' +
-                        '<b style="color:var(--bad)">Broken Filter / DAX Bindings (' + item.broken_refs.length + '):</b>' +
+                        '<b style="color:var(--bad)">Broken Filter / Bookmark / DAX References (' + item.broken_refs.length + '):</b>' +
                         item.broken_refs.slice(0, 12).map(function (br) {
+                            var pgNm = br.page || "Report";
+                            var whereLbl = pgNm + " > " + (br.visual || "Filter") + ": " + (br.ref || "");
+                            var matchedPgIdx = pageIdxByName[String(pgNm).toLowerCase()];
+                            if (typeof matchedPgIdx === "number") {
+                                return '<button type="button" class="dep-chip" style="cursor:pointer;border-color:var(--bad);color:var(--bad);background:var(--surface)" data-xray-open-page="' + matchedPgIdx + '" title="Open page ' + escHtml(pgNm) + '">' +
+                                    escHtml(whereLbl) + ' &rarr;</button>';
+                            }
                             return '<span class="dep-chip" style="border-color:var(--bad);color:var(--bad);background:var(--surface)">' +
-                                escHtml((br.page || "Report") + " > " + (br.visual || "Filter") + ": " + (br.ref || "")) +
+                                escHtml(whereLbl) +
                                 '</span>';
                         }).join("") +
                         '</div>';
@@ -2645,13 +2706,16 @@ XRAY_DRAWER_JS = r"""
             }
         }
         var shadowBadge = item.report_measures_count ? '<span class="badge badge-warn">' + item.report_measures_count + ' report-level DAX</span>' : '';
+        var modelLinkHtml = (item.from_index && item.model_slug)
+            ? '<button type="button" class="lin-btn" style="padding:1px 7px;font-size:11.5px;border-color:var(--accent);color:var(--accent);font-weight:700" data-xray-nav-model="models/' + escHtml(item.model_slug) + '.html">' + escHtml(item.model_name) + ' &rarr;</button>'
+            : '<b>' + escHtml(item.model_name) + '</b>';
 
         drawerEl.innerHTML =
             '<div class="xray-header">' +
               '<div>' +
                 '<div class="model-meta">' + crossBadge + '<span class="badge">Workspace: ' + escHtml(item.workspace) + '</span>' + brokenBadge + shadowBadge + '</div>' +
                 '<h3>' + escHtml(item.name) + '</h3>' +
-                '<div style="font-size:12px;color:var(--fg-muted)">Bound Semantic Model: <b>' + escHtml(item.model_name) + '</b> (' + escHtml(item.model_workspace) + ')</div>' +
+                '<div style="font-size:12px;color:var(--fg-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap">Bound Semantic Model: ' + modelLinkHtml + ' <span>(' + escHtml(item.model_workspace) + ')</span></div>' +
               '</div>' +
               '<div class="xray-header-controls">' +
                 navHtml +
@@ -2723,7 +2787,7 @@ XRAY_DRAWER_JS = r"""
         var btn = e.target.closest("[data-open-xray]");
         if (!btn) return;
         e.preventDefault();
-        openDrawer(btn.getAttribute("data-open-xray"), btn.hasAttribute("data-xray-jump-broken"));
+        openDrawer(btn.getAttribute("data-open-xray"), btn.hasAttribute("data-xray-jump-broken"), btn);
     });
 
     window.PbiOpenXray = openDrawer;
@@ -2954,7 +3018,9 @@ def build_report_xray_entry(
         "name": rep.get("name", "Report"),
         "workspace": rep.get("workspace", ""),
         "model_name": model_name,
+        "model_slug": model_slug,
         "model_workspace": model_workspace,
+        "from_index": bool(from_index),
         "cross_workspace": cross,
         "broken_count": broken_cnt,
         "broken_refs": rep.get("broken_refs") or [],
@@ -3121,12 +3187,14 @@ def render_model_reports_html(analysis: dict) -> str:
 
         struct_txt = f"{pg_cnt} page(s) &bull; {vis_cnt} visual(s)" if pg_cnt else f"<code>{esc(r.get('report_type', 'PowerBIReport'))}</code>"
         dax_txt = f'<span class="badge badge-warn">{rm_cnt} local DAX</span>' if rm_cnt else '<span style="color:var(--fg-muted)">0 (Clean)</span>'
+        br_vis_cnt = int(r.get("broken_visuals_count") or 0)
+        br_lbl = "Inspect broken visual" if br_vis_cnt > 0 else "Inspect broken reference"
         status_pill = (
-            f'<button type="button" class="badge-bad-btn" data-open-xray="rep:{esc(rid)}" data-xray-jump-broken="0" title="Jump directly to broken visual field">{br_cnt} broken ref(s) &rarr;</button> '
+            f'<button type="button" class="badge-bad-btn" data-open-xray="rep:{esc(rid)}" data-xray-jump-broken="0" title="Open Report X-Ray on broken reference">{br_lbl} ({br_cnt})</button> '
             if br_cnt
             else ""
         )
-        btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid)}">Inspect Layout &rarr;</button>'
+        btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid)}">Open Report X-Ray &rarr;</button>'
         search_txt = f"{r.get('name', '')} {r.get('workspace', '')} {'broken' if br_cnt else ''} {'local dax' if rm_cnt else ''}".lower()
 
         rows.append(
@@ -3156,7 +3224,7 @@ def render_model_reports_html(analysis: dict) -> str:
         f'<div class="{wrap_cls}">'
         f'<table class="data-table fixed-table">'
         f'<colgroup><col style="width:32%"><col style="width:20%"><col style="width:17%"><col style="width:13%"><col style="width:18%"></colgroup>'
-        f"<thead><tr><th>Downstream Report</th><th>Report Workspace</th><th>Pages &amp; Visuals</th><th>Report DAX</th><th style='text-align:right'>Inspector</th></tr></thead>"
+        f"<thead><tr><th>Downstream Report</th><th>Report Workspace</th><th>Pages &amp; Visuals</th><th>Report DAX</th><th style='text-align:right'>Report X-Ray</th></tr></thead>"
         f'<tbody id="boundReportsBody">{"".join(rows)}</tbody></table></div>'
     )
 

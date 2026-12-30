@@ -19,6 +19,7 @@ from . import __version__
 from .analyzer import analyze_model, split_qualified_ref
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import build_e2e_graph
+from .governance_extras import format_duration_short
 from .portal_widgets import (
     STAR_SCHEMA_WIDGET_JS,
     V11_WIDGETS_CSS,
@@ -428,7 +429,150 @@ code, pre {
 .catalog-wrap {
   max-width: 1560px;
   margin: 0 auto;
-  padding: 24px 32px 56px 32px;
+  padding: 20px 32px 56px 32px;
+}
+.scope-bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 9px 32px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  font-size: 12.5px;
+}
+.scope-bar-left, .scope-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.scope-bar-label {
+  font-weight: 650;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.scope-link-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.scope-link-btn:hover { border-color: var(--accent); color: var(--accent); }
+.scope-link-btn.has-alert { border-color: rgba(185,28,28,0.35); background: var(--bad-bg); color: var(--bad); }
+.scope-lineage-note {
+  display: none;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.scope-lineage-note.is-visible { display: inline-flex; align-items: center; }
+.toc-group-label {
+  font-size: 10.5px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+  padding: 10px 10px 3px 10px;
+  list-style: none;
+}
+.toc-group-label:first-child { padding-top: 2px; }
+.sidebar-filter-count {
+  font-size: 11px;
+  color: var(--fg-muted);
+  margin: -8px 2px 2px 2px;
+  display: none;
+}
+.sidebar-filter-count.is-visible { display: block; }
+.overview-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.status-pill:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.status-pill.is-ok { background: var(--ok-bg); border-color: rgba(21,128,61,0.3); color: var(--ok); }
+.status-pill.is-warn { background: var(--warn-bg); border-color: rgba(180,83,9,0.3); color: var(--warn); }
+.status-pill.is-bad { background: var(--bad-bg); border-color: rgba(185,28,28,0.35); color: var(--bad); }
+.overview-critical-box {
+  background: var(--bad-bg);
+  border: 1px solid rgba(185,28,28,0.28);
+  border-radius: var(--radius);
+  padding: 12px 15px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.overview-critical-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 12.5px;
+}
+.finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+  align-items: center;
+}
+.model-card-title {
+  color: var(--fg);
+  text-decoration: none;
+}
+.model-card-title:hover { color: var(--accent); text-decoration: underline; }
+.kpi-card.is-link {
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  text-align: left;
+  width: 100%;
+  font-family: inherit;
+}
+.kpi-card.is-link:hover {
+  border-color: var(--accent);
+  box-shadow: 0 3px 10px rgba(11,99,206,0.1);
+}
+.lin-not-found-note {
+  display: none;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.lin-not-found-note.is-visible { display: block; }
+@media print {
+  .scope-bar, .finding-actions, .overview-critical-box button { display: none !important; }
 }
 .tab-pane { display: none; }
 .tab-pane.active { display: block; }
@@ -618,8 +762,53 @@ code, pre {
 .finding.bad { border-left: 4px solid var(--bad); background: var(--bad-bg); }
 .finding.warn { border-left: 4px solid var(--warn); background: var(--warn-bg); }
 .finding.ok { border-left: 4px solid var(--ok); background: var(--ok-bg); }
+.finding.info { border-left: 4px solid var(--fg-muted); background: var(--surface-alt); }
 .finding strong { display: block; font-size: 13.5px; }
 .finding span { font-size: 12.5px; color: var(--fg-muted); }
+.size-summary-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 12.5px;
+}
+.size-summary-banner.is-muted {
+  color: var(--fg-muted);
+  background: var(--surface);
+}
+.refresh-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.refresh-kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 15px;
+  box-shadow: var(--shadow);
+}
+.refresh-kpi-card .rval { font-size: 18px; font-weight: 750; color: var(--fg); line-height: 1.2; }
+.refresh-kpi-card .rval.is-ok { color: var(--ok); }
+.refresh-kpi-card .rval.is-bad { color: var(--bad); }
+.refresh-kpi-card .rval.is-warn { color: var(--warn); }
+.refresh-kpi-card .rval.is-muted { font-size: 13px; font-weight: 600; color: var(--fg-muted); }
+.refresh-kpi-card .rlbl { font-size: 11.5px; color: var(--fg-muted); margin-top: 4px; }
+.caveat-list {
+  margin: 8px 0 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  display: grid;
+  gap: 4px;
+}
 
 /* Filter Bar & Cards */
 .filter-bar {
@@ -2064,7 +2253,7 @@ LINEAGE_WIDGET_JS = r"""
                 rightEl.innerHTML = insp;
             } else {
                 var hintScope = isPortfolio
-                    ? "Portfolio Architecture view hides intermediate DAX KPIs by default so cross-workspace Source &rarr; Dataflow &rarr; Semantic Model &rarr; Report chains stay clean. Click any model or toggle <b>+ Show Core KPIs</b> to drill deeper."
+                    ? "Cross-workspace Lineage hides intermediate DAX KPIs by default so Source &rarr; Dataflow &rarr; Semantic Model &rarr; Report chains stay clean. Click any model or toggle <b>+ Show Core KPIs</b> to drill deeper."
                     : "Click any source, SQL query, dataflow Gen1/Gen2 entity, table, column, DAX measure, or thin report to trace its upstream origins and downstream impact in real time.";
                 rightEl.innerHTML = '<h4>Interactive Live Lineage</h4><div class="lin-kv">' + hintScope + '</div>';
             }
@@ -2211,16 +2400,18 @@ LINEAGE_WIDGET_JS = r"""
         });
     };
     window.PbiFocusLineage = function (targetId) {
-        if (!targetId) return;
+        if (!targetId) return false;
         var tabBtn = document.querySelector('.top-tab[data-tab="tab-lineage"]');
         if (tabBtn && !tabBtn.classList.contains("active")) {
             tabBtn.click();
         }
         var secLin = document.getElementById("sec-lineage");
+        var noteEl = document.getElementById("lineageNotFoundNote");
+        if (noteEl) noteEl.classList.remove("is-visible");
         var matched = false;
         document.querySelectorAll(".lineage-app").forEach(function (el) {
             if (!matched && typeof el._focusNode === "function") {
-                matched = el._focusNode(targetId);
+                matched = !!el._focusNode(targetId);
                 if (matched) {
                     setTimeout(function () {
                         (secLin || el).scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2228,6 +2419,14 @@ LINEAGE_WIDGET_JS = r"""
                 }
             }
         });
+        if (!matched && noteEl) {
+            noteEl.textContent = "This field is not in the lineage of this model";
+            noteEl.classList.add("is-visible");
+            if (secLin) {
+                setTimeout(function () { secLin.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40);
+            }
+        }
+        return matched;
     };
 })();
 """
@@ -2251,6 +2450,56 @@ PORTAL_COMMON_JS = r"""
             return;
         }
         window.location.href = href;
+    };
+
+    window.PbiHash = {
+        raw: function () {
+            var h = "";
+            try { h = String(window.location.hash || "").replace(/^#/, ""); } catch (e) {}
+            if (!h && window.PBIDOC_SHELL && window.PBIDOC_SHELL.hash) {
+                h = String(window.PBIDOC_SHELL.hash || "").replace(/^#/, "");
+            }
+            return h;
+        },
+        parse: function (overrideRaw) {
+            var s = (overrideRaw !== undefined ? String(overrideRaw || "") : window.PbiHash.raw()).replace(/^#/, "");
+            var out = { base: "", params: {} };
+            if (!s) return out;
+            var parts = s.split("&");
+            out.base = parts[0] || "";
+            for (var i = 1; i < parts.length; i++) {
+                var seg = parts[i];
+                if (!seg) continue;
+                var eq = seg.indexOf("=");
+                if (eq > 0) {
+                    var k = decodeURIComponent(seg.slice(0, eq));
+                    var v = decodeURIComponent(seg.slice(eq + 1));
+                    out.params[k] = v;
+                }
+            }
+            return out;
+        },
+        build: function (base, params) {
+            var out = String(base || "");
+            if (params && typeof params === "object") {
+                Object.keys(params).forEach(function (k) {
+                    var v = params[k];
+                    if (v !== undefined && v !== null && String(v) !== "" && String(v) !== "all") {
+                        out += "&" + encodeURIComponent(k) + "=" + encodeURIComponent(String(v));
+                    }
+                });
+            }
+            return out;
+        },
+        set: function (hashStr) {
+            var clean = String(hashStr || "").replace(/^#/, "");
+            if (window.PBIDOC_SHELL) window.PBIDOC_SHELL.hash = clean;
+            try {
+                if (window.history && typeof window.history.replaceState === "function") {
+                    window.history.replaceState(null, "", clean ? ("#" + clean) : (location.pathname + location.search));
+                }
+            } catch (e) {}
+        }
     };
 
     var saved = safeGet("pbidoc-v1-theme");
@@ -2707,16 +2956,25 @@ PORTAL_COMMON_JS = r"""
 
             var chaptersHtml = "";
             if (scope === "model" && meta.isModelPage && curSlug === getPageModelMeta().slug) {
-                chaptersHtml =
-                    '<div class="print-chap-pills">' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-overview" checked> 1. Overview</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-schema" checked> 2. Star Schema</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-tables" checked> 3. Tables &amp; SQL</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-dax" checked> 4. DAX Catalog</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-lineage"> 5. Lineage</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-security" checked> 6. RLS &amp; Reports</label>' +
-                      '<label><input type="checkbox" class="pub-ch-chk" value="sec-health" checked> 7. Health Checks</label>' +
-                    '</div>';
+                var chapDefs = [
+                    ["sec-overview", "Overview", true],
+                    ["sec-schema", "Star Schema", true],
+                    ["sec-tables", "Sources & Tables", true],
+                    ["sec-dax", "DAX Measures", true],
+                    ["sec-lineage", "Model Lineage", false],
+                    ["sec-reports", "Bound Reports", true],
+                    ["sec-security", "RLS & Access", true],
+                    ["sec-health", "Health & Governance", true],
+                    ["sec-refresh", "Refresh Reliability", true],
+                    ["sec-cleanup", "Cleanup & Maintenance", true]
+                ];
+                var pillsArr = [];
+                chapDefs.forEach(function (cd) {
+                    if (document.getElementById(cd[0])) {
+                        pillsArr.push('<label><input type="checkbox" class="pub-ch-chk" value="' + cd[0] + '"' + (cd[2] ? " checked" : "") + '> ' + cd[1] + '</label>');
+                    }
+                });
+                chaptersHtml = '<div class="print-chap-pills">' + pillsArr.join("") + '</div>';
             }
 
             var validInitialSp = /^https:\/\//i.test((savedSpUrl || "").trim());
@@ -2753,7 +3011,7 @@ PORTAL_COMMON_JS = r"""
                       '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
                         '<div class="view-toggle" role="group" aria-label="Export scope">' +
                           (models.length > 0 || meta.isModelPage
-                            ? '<button type="button" class="view-btn ' + (scope === "model" ? "active" : "") + '" data-pub-scope="model">This Semantic Model</button>'
+                            ? '<button type="button" class="view-btn ' + (scope === "model" ? "active" : "") + '" data-pub-scope="model">' + (meta.isModelPage ? "This Semantic Model" : "Selected Semantic Model") + '</button>'
                             : '') +
                           '<button type="button" class="view-btn ' + (scope === "catalog" ? "active" : "") + '" data-pub-scope="catalog">Entire Catalog (' + (models.length || 1) + ')</button>' +
                         '</div>' +
@@ -2799,10 +3057,10 @@ PORTAL_COMMON_JS = r"""
                       '</div>' +
 
                       '<div class="publish-card">' +
-                        '<h4>' + (scope === "model" ? "4. Editable Spec &amp; Data Dictionary" : "4. Portfolio Inventory &amp; Governance Backlog") + '</h4>' +
+                        '<h4>' + (scope === "model" ? "4. Editable Spec &amp; Data Dictionary" : "4. Catalog Inventory &amp; Governance Backlog") + '</h4>' +
                         '<p>' + (scope === "model"
                           ? "Generate handover files for Confluence, Word, Git, or Excel governance reviews."
-                          : "Export portfolio inventory &amp; prioritized governance findings.") + '</p>' +
+                          : "Export catalog inventory &amp; prioritized governance findings.") + '</p>' +
                         '<div class="publish-card-actions">' +
                           (scope === "model"
                             ? ('<button type="button" class="lin-btn" data-pub-spec="doc">Word Spec (.doc)</button>' +
@@ -3083,6 +3341,19 @@ PORTAL_COMMON_JS = r"""
             el.style.display = match ? "" : "none";
             if (q && match && el.tagName === "DETAILS") el.open = true;
         });
+
+        var cntEl = document.getElementById("modelFilterCount");
+        if (cntEl) {
+            if (q) {
+                var visTbls = Array.from(document.querySelectorAll("details.table-blueprint")).filter(function (d) { return d.style.display !== "none"; }).length;
+                var visMeas = Array.from(document.querySelectorAll("#daxListContainer tr[data-measure-usage]")).filter(function (r) { return r.style.display !== "none"; }).length;
+                cntEl.textContent = visTbls + " table(s), " + visMeas + " measure(s) matched";
+                cntEl.classList.add("is-visible");
+            } else {
+                cntEl.textContent = "";
+                cntEl.classList.remove("is-visible");
+            }
+        }
     };
 
     function activateTopTab(target, syncHash) {
@@ -3090,33 +3361,150 @@ PORTAL_COMMON_JS = r"""
         if (!btn) return;
         document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
         document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
+        var linNote = document.getElementById("scopeLineageNote");
+        if (linNote) linNote.classList.toggle("is-visible", target === "tab-lineage");
         if (syncHash) {
-            try {
-                if (window.history && window.history.replaceState) {
-                    window.history.replaceState(null, "", "#" + target);
-                }
-            } catch (err) {}
+            var curWsVal = (typeof window.PbiGetScopeWs === "function") ? window.PbiGetScopeWs() : "";
+            window.PbiHash.set(window.PbiHash.build(target, { ws: curWsVal }));
         }
+        try { window.scrollTo(0, 0); } catch (e) {}
         if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
     }
+    window.PbiActivateTopTab = activateTopTab;
 
-    (function syncInitialTabFromHash() {
-        try {
-            var h = (window.location.hash || "").replace(/^#/, "");
-            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
-                activateTopTab(h, false);
+    (function initHashAndModelScrollspy() {
+        var parsedInit = window.PbiHash.parse();
+        var isIndexPage = !!document.querySelector(".top-tab[data-tab]");
+        if (isIndexPage) {
+            if (parsedInit.base && document.querySelector('.top-tab[data-tab="' + parsedInit.base + '"]')) {
+                activateTopTab(parsedInit.base, false);
             }
-        } catch (err) {}
+            window.addEventListener("hashchange", function () {
+                var ph = window.PbiHash.parse();
+                if (ph.base && document.querySelector('.top-tab[data-tab="' + ph.base + '"]')) {
+                    activateTopTab(ph.base, false);
+                }
+                if (typeof window.PbiApplyHashScope === "function") {
+                    window.PbiApplyHashScope(ph.params.ws || "");
+                }
+            });
+            return;
+        }
+
+        // Model page: remember originating tab & workspace in memory once at load
+        var returnTab = parsedInit.params.from || "";
+        var returnWs = parsedInit.params.ws || "";
+        var modelWsKey = (document.querySelector('meta[name="pbi-model-ws-key"]') || {}).content || "";
+        var homeHash = window.PbiHash.build(returnTab || "tab-portfolio", { ws: returnWs });
+        var homeHref = "../index.html" + (homeHash && homeHash !== "tab-portfolio" ? ("#" + homeHash) : "");
+        var wsHash = window.PbiHash.build("tab-portfolio", { ws: modelWsKey || returnWs });
+        var wsHref = "../index.html#" + wsHash;
+
+        document.querySelectorAll('a[data-crumb-home="1"]').forEach(function (a) { a.setAttribute("href", homeHref); });
+        document.querySelectorAll('a[data-crumb-ws="1"]').forEach(function (a) { a.setAttribute("href", wsHref); });
+
+        function setActiveToc(secId) {
+            document.querySelectorAll(".toc-list a[href^='#']").forEach(function (a) {
+                a.classList.toggle("active", a.getAttribute("href") === ("#" + secId));
+            });
+        }
+
+        // Scrollspy via IntersectionObserver with explicit pin on click/hash (keeps short bottom sections active)
+        var secEls = Array.from(document.querySelectorAll('main.doc-main section[id^="sec-"]'));
+        var pinnedSecId = null;
+        var pinClearTimer = null;
+        function pinActiveToc(secId) {
+            pinnedSecId = secId;
+            setActiveToc(secId);
+            if (pinClearTimer) { clearTimeout(pinClearTimer); pinClearTimer = null; }
+        }
+        function releasePinnedToc() {
+            pinnedSecId = null;
+        }
+        window.addEventListener("wheel", releasePinnedToc, { passive: true });
+        window.addEventListener("touchmove", releasePinnedToc, { passive: true });
+        window.addEventListener("keydown", function (ke) {
+            var tag = (ke.target && ke.target.tagName) ? ke.target.tagName.toUpperCase() : "";
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].indexOf(ke.key) !== -1) {
+                releasePinnedToc();
+            }
+        });
+
+        function updateScrollspyFromViewport(visibleMap) {
+            if (pinnedSecId) return;
+            if (!secEls.length) return;
+            var docEl = document.documentElement;
+            var atBottom = (window.innerHeight + window.scrollY) >= ((docEl.scrollHeight || document.body.scrollHeight) - 8);
+            if (atBottom) {
+                setActiveToc(secEls[secEls.length - 1].id);
+                return;
+            }
+            var bestId = null;
+            for (var i = 0; i < secEls.length; i++) {
+                if (visibleMap[secEls[i].id] > 0) { bestId = secEls[i].id; break; }
+            }
+            if (bestId) setActiveToc(bestId);
+        }
+
+        if (secEls.length) {
+            var initSecId = (parsedInit.base && document.getElementById(parsedInit.base)) ? parsedInit.base : secEls[0].id;
+            if (parsedInit.base && document.getElementById(parsedInit.base)) {
+                pinActiveToc(initSecId);
+            } else {
+                setActiveToc(initSecId);
+            }
+            var visibleMap = {};
+            if (typeof IntersectionObserver === "function") {
+                var obs = new IntersectionObserver(function (entries) {
+                    entries.forEach(function (en) {
+                        visibleMap[en.target.id] = en.isIntersecting ? en.intersectionRatio : 0;
+                    });
+                    updateScrollspyFromViewport(visibleMap);
+                }, { rootMargin: "-12% 0px -65% 0px", threshold: [0, 0.1, 0.5] });
+                secEls.forEach(function (s) { obs.observe(s); });
+            }
+            window.addEventListener("scroll", function () {
+                updateScrollspyFromViewport(visibleMap);
+            }, { passive: true });
+        }
+
+        document.addEventListener("click", function (ev) {
+            var tocA = ev.target.closest('.toc-list a[href^="#sec-"], a.status-pill[href^="#sec-"], button[data-jump-sec]');
+            if (!tocA) return;
+            var targetId = tocA.getAttribute("data-jump-sec") || (tocA.getAttribute("href") || "").replace(/^#/, "");
+            var targetEl = targetId ? document.getElementById(targetId) : null;
+            if (!targetEl) return;
+            ev.preventDefault();
+            pinActiveToc(targetId);
+            window.PbiHash.set(targetId);
+            targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+
+        function applyModelHash(ph) {
+            if (!ph || !ph.base) return;
+            if (ph.base === "sec-lineage" && ph.params && ph.params.focus) {
+                pinActiveToc("sec-lineage");
+                setTimeout(function () {
+                    pinActiveToc("sec-lineage");
+                    if (window.PbiFocusLineage) window.PbiFocusLineage(ph.params.focus);
+                }, 80);
+                return;
+            }
+            var targetEl = document.getElementById(ph.base);
+            if (targetEl) {
+                pinActiveToc(ph.base);
+                setTimeout(function () { targetEl.scrollIntoView({ behavior: "auto", block: "start" }); }, 40);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", function () {
+            applyModelHash(window.PbiHash.parse());
+        });
+        window.addEventListener("hashchange", function () {
+            applyModelHash(window.PbiHash.parse());
+        });
     })();
-
-    window.addEventListener("hashchange", function () {
-        try {
-            var h = (window.location.hash || "").replace(/^#/, "");
-            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
-                activateTopTab(h, false);
-            }
-        } catch (err) {}
-    });
 
     document.addEventListener("click", function (e) {
         var openPub = e.target.closest("[data-open-publish-modal]");
@@ -4138,6 +4526,61 @@ def _build_workspace_lineage_json(
     }
 
 
+def _ws_scope_key(ws_id: str | None, ws_name: str | None, anonymous: bool = False) -> str:
+    """Return a stable workspace scope key for URL hashes (never leaks raw tenant GUIDs when anonymous)."""
+    if anonymous:
+        return slugify(ws_name or "workspace")
+    wid = str(ws_id or "").strip()
+    if wid:
+        return wid
+    return str(ws_name or "").strip()
+
+
+def _render_finding_action_buttons(f: dict[str, Any], slug: str = "", from_index: bool = False) -> str:
+    """Render direct Report X-Ray action buttons for a governance finding (Claude Decision 3)."""
+    targets = f.get("report_targets") or []
+    if not targets:
+        return ""
+    is_broken = f.get("category") == "broken_refs"
+    btns: list[str] = []
+    if is_broken:
+        shown = targets[:3]
+        multi = len(targets) > 1
+        for t in shown:
+            rid = str(t.get("report_id") or "")
+            if not rid:
+                continue
+            rname = str(t.get("report_name") or "Report")
+            has_vis = int(t.get("broken_visuals") or 0) > 0
+            base_lbl = "Inspect broken visual" if has_vis else "Inspect broken reference"
+            lbl = f"{base_lbl}: {middle_truncate(rname, 28)}" if multi else base_lbl
+            btns.append(
+                f'<button type="button" class="badge-bad-btn" data-open-xray="rep:{esc(rid)}" '
+                f'data-xray-jump-broken="0" title="{esc(base_lbl + " in " + rname)}">{esc(lbl)}</button>'
+            )
+        if len(targets) > 3:
+            all_href = f"models/{slug}.html#sec-reports" if (from_index and slug) else "#sec-reports"
+            btns.append(
+                f'<a class="lin-btn" href="{esc(all_href)}" style="text-decoration:none">Show all broken reports ({len(targets)})</a>'
+            )
+    else:
+        shown = targets[:2]
+        multi = len(targets) > 1
+        for t in shown:
+            rid = str(t.get("report_id") or "")
+            if not rid:
+                continue
+            rname = str(t.get("report_name") or "Report")
+            lbl = f"Open Report X-Ray: {middle_truncate(rname, 28)}" if multi else "Open Report X-Ray"
+            btns.append(
+                f'<button type="button" class="lin-btn" data-open-xray="rep:{esc(rid)}" '
+                f'title="Open Report X-Ray for {esc(rname)}">{esc(lbl)}</button>'
+            )
+    if not btns:
+        return ""
+    return f'<div class="finding-actions">{"".join(btns)}</div>'
+
+
 def render_model_html(
     analysis: dict,
     slug: str,
@@ -4153,6 +4596,7 @@ def render_model_html(
     ref = analysis.get("last_refresh") or {}
     ref_status = ref.get("status") or "Unknown"
     ref_badge = "badge-ok" if ref_status in ("Completed", "Local") else ("badge-bad" if ref_status == "Failed" else "badge-warn")
+    model_ws_key = _ws_scope_key(analysis.get("workspace_id"), analysis.get("workspace"), anonymous=anonymous)
 
     # Sticky Breadcrumb & Quick Model Switcher options
     switcher_html = ""
@@ -4168,18 +4612,141 @@ def render_model_html(
             + "</select>"
         )
 
-    # 7. Health Checks & Governance Findings HTML (placed at bottom as Section 7)
-    if findings:
-        findings_html = '<div class="finding-list">' + "".join(
-            f'<div class="finding {esc(f["severity"])}"><div><strong>{esc(f["title"])}</strong><span>{esc(_finding_detail_for_portal(f, anonymous))}</span></div></div>'
-            for f in findings
-        ) + "</div>"
-        health_badge_cls = "badge-bad" if any(f.get("severity") == "bad" for f in findings) else "badge-warn"
-        health_badge_lbl = f"{len(findings)} Finding{'s' if len(findings) != 1 else ''}"
+    # Actionable vs Advice findings (Advice does not count in "N findings" or verdict)
+    crit_findings = sorted(
+        [f for f in findings if f.get("severity") == "bad"],
+        key=lambda f: 0 if f.get("report_targets") else 1,
+    )
+    warn_findings = [f for f in findings if f.get("severity") == "warn"]
+    advice_findings = [f for f in findings if f.get("severity") == "info"]
+    actionable_findings = crit_findings + warn_findings
+    bpa_info = analysis.get("bpa") or {}
+    bpa_verdict = bpa_info.get("verdict") or (
+        "Action required" if crit_findings else ("Needs attention" if warn_findings else "Healthy")
+    )
+    verdict_pill_cls = "is-bad" if bpa_verdict == "Action required" else ("is-warn" if bpa_verdict == "Needs attention" else "is-ok")
+
+    def _render_finding_card(f: dict[str, Any]) -> str:
+        f_sev = str(f.get("severity") or "warn")
+        card_sev_cls = "bad" if f_sev == "bad" else ("ok" if f_sev == "ok" else ("info" if f_sev == "info" else "warn"))
+        sev_tag = (
+            '<span class="badge badge-bad" style="margin-right:6px">Critical</span>'
+            if f_sev == "bad"
+            else ('<span class="badge" style="margin-right:6px">Advice</span>' if f_sev == "info" else '<span class="badge badge-warn" style="margin-right:6px">Warning</span>')
+        )
+        acts_html = _render_finding_action_buttons(f, slug=slug, from_index=False)
+        return (
+            f'<div class="finding {card_sev_cls}" data-finding-sev="{esc(f_sev)}">'
+            f'<div><strong>{sev_tag}{esc(f["title"])}</strong>'
+            f'<span>{esc(_finding_detail_for_portal(f, anonymous))}</span>'
+            f'{acts_html}</div></div>'
+        )
+
+    # Health & Governance Findings HTML (#sec-health): actionable shown directly, Advice & Not Evaluated collapsed by default
+    if actionable_findings:
+        findings_html = '<div class="finding-list">' + "".join(_render_finding_card(f) for f in actionable_findings) + "</div>"
+        health_badge_cls = "badge-bad" if crit_findings else "badge-warn"
+        health_badge_lbl = bpa_verdict
     else:
-        findings_html = '<div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or local file dependencies detected.</span></div></div>'
+        findings_html = '<div class="finding ok"><div><strong>Healthy model architecture</strong><span>Zero refresh errors, non-production endpoints, bidirectional filter traps, broken report bindings, or critical governance findings detected.</span></div></div>'
         health_badge_cls = "badge-ok"
         health_badge_lbl = "Healthy"
+
+    advice_section_html = ""
+    if advice_findings:
+        advice_cards_html = '<div class="finding-list">' + "".join(_render_finding_card(f) for f in advice_findings) + "</div>"
+        advice_section_html = (
+            f'<details class="section-accordion" id="modelAdviceAccordion" style="margin-top:14px">'
+            f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Advice (Optional Best-Practice Improvements)</span>'
+            f'<span class="badge">{len(advice_findings)} advice item{"s" if len(advice_findings) != 1 else ""}</span></summary>'
+            f'<div class="accordion-body">'
+            f'<p style="font-size:12px;color:var(--fg-muted);margin:0 0 10px 0">Advice items are optional improvements and do not affect the model health verdict.</p>'
+            f'{advice_cards_html}</div></details>'
+        )
+
+    bpa_not_eval = bpa_info.get("not_evaluated_rules") or []
+    not_eval_html = ""
+    if bpa_not_eval:
+        ne_rows = "".join(
+            f'<tr><td><code>{esc(r.get("rule_id") or "")}</code></td>'
+            f'<td><b>{esc(r.get("title") or "")}</b></td>'
+            f'<td style="color:var(--fg-muted)">{esc(r.get("reason") or "Metadata not available in this export.")}</td></tr>'
+            for r in bpa_not_eval
+        )
+        not_eval_html = (
+            f'<details class="section-accordion" id="modelBpaNotEval" style="margin-top:12px">'
+            f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Best-Practice Rules Not Evaluated</span>'
+            f'<span class="badge">{len(bpa_not_eval)}</span></summary>'
+            f'<div class="accordion-body"><div class="table-scroll"><table class="data-table">'
+            f'<thead><tr><th>Rule</th><th>Check</th><th>Why Not Evaluated</th></tr></thead>'
+            f'<tbody>{ne_rows}</tbody></table></div></div></details>'
+        )
+
+    # Overview Status Row + top Critical Findings Callout (at most 3, X-Ray targets first, omitted when 0)
+    broken_reports_on_model = [r for r in (analysis.get("reports") or []) if r.get("broken_refs")]
+    broken_rep_cnt = len(broken_reports_on_model)
+    rt = analysis.get("refresh_telemetry") or {}
+    has_refresh_section = bool(
+        rt.get("access_status") == "role_restricted"
+        or (rt.get("runs_count") or 0) > 0
+        or bool(rt.get("schedule_summary"))
+    )
+    vpax_info = analysis.get("vpax") or {}
+    has_size_info = bool(vpax_info.get("source"))
+    size_unavailable = (not has_size_info) and (str(analysis.get("model_size_status") or "") == "unavailable")
+    size_error_reason = str(analysis.get("model_size_error") or "").strip()
+
+    status_pills: list[str] = [
+        f'<a class="status-pill {verdict_pill_cls}" href="#sec-health">Health: {esc(bpa_verdict)}'
+        + (f" ({len(actionable_findings)})" if actionable_findings else "")
+        + "</a>",
+        f'<a class="status-pill" href="#sec-reports">Bound reports: {len(analysis["reports"])}</a>',
+    ]
+    if broken_rep_cnt > 0:
+        status_pills.append(
+            f'<a class="status-pill is-bad" href="#sec-reports">{broken_rep_cnt} broken report{"s" if broken_rep_cnt != 1 else ""}</a>'
+        )
+    if has_refresh_section:
+        if rt.get("access_status") == "role_restricted":
+            status_pills.append('<a class="status-pill" href="#sec-refresh">Refresh: Not available with your role</a>')
+        else:
+            r_cls = "is-bad" if str(rt.get("last_status") or "").lower() == "failed" else ("is-ok" if str(rt.get("last_status") or "").lower() == "completed" else "")
+            r_lbl = rt.get("last_status") or rt.get("schedule_summary") or "Scheduled"
+            status_pills.append(f'<a class="status-pill {r_cls}" href="#sec-refresh">Refresh: {esc(r_lbl)}</a>')
+    elif ref_status and ref_status != "Unknown":
+        r_cls = "is-bad" if ref_status == "Failed" else ("is-ok" if ref_status in ("Completed", "Local") else "")
+        status_pills.append(f'<span class="status-pill {r_cls}">Refresh: {esc(ref_status)}</span>')
+    if has_size_info:
+        sz_mb = vpax_info.get("total_size_mb")
+        sz_tag = str(vpax_info.get("source_label") or "Model size")
+        if sz_mb is not None:
+            status_pills.append(f'<a class="status-pill" href="#sec-tables">{esc(sz_tag)}: {sz_mb} MB</a>')
+    elif size_unavailable:
+        status_pills.append(
+            f'<a class="status-pill" href="#sec-tables" style="color:var(--fg-muted)" title="{esc(size_error_reason)}">Model size not available</a>'
+        )
+    overview_status_row_html = f'<div class="overview-status-row">{"".join(status_pills)}</div>'
+
+    overview_critical_html = ""
+    if crit_findings:
+        crit_items = []
+        for cf in crit_findings[:3]:
+            c_acts = _render_finding_action_buttons(cf, slug=slug, from_index=False)
+            if not c_acts:
+                c_acts = '<div class="finding-actions"><a class="lin-btn" href="#sec-health" style="text-decoration:none">View in Health &amp; Governance</a></div>'
+            crit_items.append(
+                f'<div class="overview-critical-item">'
+                f'<div><b style="color:var(--bad)">Critical:</b> <b>{esc(cf["title"])}</b></div>'
+                f'{c_acts}'
+                f'</div>'
+            )
+        if len(crit_findings) > 3:
+            crit_items.append(
+                f'<div style="padding-top:4px">'
+                f'<a class="lin-btn" href="#sec-health" style="text-decoration:none">Show all {len(crit_findings)} critical findings</a>'
+                f'</div>'
+            )
+        overview_critical_html = f'<div class="overview-critical-box">{"".join(crit_items)}</div>'
 
     # 2. Modern HTML+SVG Star-Schema Explorer + Relationships Table
     star_payload, facts, dims = build_star_schema_json(analysis)
@@ -4215,8 +4782,68 @@ def render_model_html(
     else:
         rel_table_html = '<p style="color:var(--fg-muted)">Single-table or standalone model (0 relationships defined).</p>'
 
-    # 3. Data Sources, Upstream Dataflows & Tables Blueprint
+    # 3. Data Sources, Upstream Dataflows, Model Size & Tables Blueprint
     upstream_df_html = render_upstream_dataflows_banner(analysis)
+
+    def _fmt_bytes_short(b_val: int | None) -> str:
+        if b_val is None:
+            return "-"
+        b_int = int(b_val)
+        if b_int >= 1024 * 1024:
+            return f"{round(b_int / (1024 * 1024), 2)} MB"
+        if b_int >= 1024:
+            return f"{round(b_int / 1024, 1)} KB"
+        return f"{b_int} B"
+
+    model_size_banner_html = ""
+    if has_size_info:
+        sz_src = str(vpax_info.get("source") or "")
+        sz_lbl = str(vpax_info.get("source_label") or "Model size")
+        sz_total_mb = vpax_info.get("total_size_mb", 0.0)
+        sz_ts_raw = str(vpax_info.get("imported_at") or "").strip()
+        sz_ts_disp = sz_ts_raw[:19].replace("T", " ") + (" UTC" if sz_ts_raw.endswith("Z") else "") if sz_ts_raw else ""
+        sz_meta_parts: list[str] = [f"<b>{esc(sz_lbl)}</b>: <b>{sz_total_mb} MB</b>"]
+        if sz_src == "pbix_storage":
+            sz_meta_parts.append("Storage estimate from local .pbix file (not live VertiPaq RAM)")
+        else:
+            d_mb = round(int(vpax_info.get("data_size_bytes") or 0) / (1024 * 1024), 2)
+            dict_mb = round(int(vpax_info.get("dictionary_size_bytes") or 0) / (1024 * 1024), 2)
+            sz_meta_parts.append(f"Data: {d_mb} MB &bull; Dictionary: {dict_mb} MB")
+        if sz_ts_disp:
+            sz_meta_parts.append(f"Measured: {esc(sz_ts_disp)}")
+        sz_right_badges: list[str] = []
+        if vpax_info.get("ram_savings_applicable") and (vpax_info.get("reclaimable_ram_mb") or 0) > 0:
+            pct_s = f" ({vpax_info['reclaimable_ram_pct']}%)" if vpax_info.get("reclaimable_ram_pct") is not None else ""
+            sz_right_badges.append(
+                f'<span class="badge badge-warn">Unused Import/Dual columns: up to {vpax_info["reclaimable_ram_mb"]} MB{pct_s}</span>'
+            )
+        ri_cnt_banner = vpax_info.get("ri_violations_count")
+        if ri_cnt_banner is not None and int(ri_cnt_banner) > 0:
+            sz_right_badges.append(f'<span class="badge badge-warn">{int(ri_cnt_banner)} RI violation(s)</span>')
+        model_size_banner_html = (
+            f'<div class="size-summary-banner" id="modelSizeBanner">'
+            f'<div>{" &bull; ".join(sz_meta_parts)}</div>'
+            f'<div style="display:flex;gap:6px;flex-wrap:wrap">{"".join(sz_right_badges)}</div>'
+            f'</div>'
+        )
+    elif size_unavailable:
+        reason_txt = size_error_reason or "Metadata query did not succeed for this semantic model."
+        model_size_banner_html = (
+            f'<div class="size-summary-banner is-muted" id="modelSizeBanner">'
+            f'<div><b>Model size not available:</b> {esc(reason_txt)}</div>'
+            f'</div>'
+        )
+
+    ri_rels_by_table: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
+    for r_ri in (vpax_info.get("ri_violation_relationships") or []):
+        if isinstance(r_ri, dict):
+            ft_l = str(r_ri.get("from_table") or "").lower()
+            tt_l = str(r_ri.get("to_table") or "").lower()
+            if ft_l:
+                ri_rels_by_table[ft_l].append(r_ri)
+            if tt_l and tt_l != ft_l:
+                ri_rels_by_table[tt_l].append(r_ri)
+
     summary_rows = []
     for ts in analysis["table_summaries"]:
         role_badge = (
@@ -4226,6 +4853,12 @@ def render_model_html(
         )
         sql_badge = f' <span class="badge badge-warn">{len(ts["native_queries"])} Native SQL</span>' if ts["native_queries"] else ""
         hid_tbl_badge = ' <span class="badge">Hidden</span>' if ts["hidden"] else ""
+        ts_vpax = ts.get("vpax") or {}
+        size_tds = ""
+        if has_size_info:
+            t_sz_txt = _fmt_bytes_short(ts_vpax.get("total_size_bytes")) if ts_vpax else "-"
+            t_pct_txt = f"{ts_vpax.get('pct_of_model', 0.0)}%" if ts_vpax and ts_vpax.get("pct_of_model") is not None else "-"
+            size_tds = f"<td><b>{esc(t_sz_txt)}</b></td><td>{esc(t_pct_txt)}</td>"
         summary_rows.append(
             f"<tr>"
             f'<td><a href="#{_table_anchor(ts["name"])}"><b>{esc(ts["name"])}</b></a>{hid_tbl_badge}</td>'
@@ -4237,6 +4870,7 @@ def render_model_html(
             f"<td>{ts['columns_count']}</td>"
             f"<td>{ts['measures_count']}</td>"
             f"<td>{ts['pq_steps']}</td>"
+            f"{size_tds}"
             f"</tr>"
         )
 
@@ -4274,6 +4908,10 @@ def render_model_html(
             continue
         key_set = rel_key_cols.get(ts["name"], set())
         hid_col_badge_html = ' <span class="badge">Hidden</span>'
+        tbl_has_col_size = has_size_info and any(isinstance(c.get("vpax"), dict) for c in raw_t["columns"])
+        tbl_has_col_card = tbl_has_col_size and any(
+            (c.get("vpax") or {}).get("cardinality") is not None for c in raw_t["columns"]
+        )
         col_row_items = []
         for c in raw_t["columns"]:
             c_usage = c.get("usage") or {}
@@ -4292,6 +4930,14 @@ def render_model_html(
                 usage_cell_html = '<span style="color:var(--fg-muted)">-</span>'
             sort_note = f' <span class="badge badge-dim" title="Sorted by column {esc(c["sort_by"])}">Sort: {esc(c["sort_by"])}</span>' if c.get("sort_by") else ""
             row_usage_attr = "unused" if (has_layouts and c_status == "unused") else "used"
+            c_vpax = c.get("vpax") or {}
+            c_sz_td = f"<td>{esc(_fmt_bytes_short(c_vpax.get('total_size_bytes')))}</td>" if tbl_has_col_size else ""
+            c_card_val = c_vpax.get("cardinality")
+            c_card_td = (
+                f"<td>{f'{int(c_card_val):,}' if c_card_val is not None else '-'}</td>"
+                if tbl_has_col_card
+                else ""
+            )
             col_row_items.append(
                 f'<tr data-column-usage="{row_usage_attr}">'
                 f"<td><b>{esc(c['name'])}</b>{hid_col_badge_html if c['hidden'] else ''}{sort_note}</td>"
@@ -4300,16 +4946,30 @@ def render_model_html(
                 f"<td>{esc(c['source'] or ('Calculated DAX' if c['expr'] else '-'))}</td>"
                 f"<td>{esc(c['format'] or '-')}</td>"
                 f"<td>{esc(c['description'] or '-')}</td>"
+                f"{c_sz_td}{c_card_td}"
                 f"</tr>"
             )
         col_rows = "".join(col_row_items)
+        extra_col_ths = ("<th>Size</th>" if tbl_has_col_size else "") + ("<th>Cardinality</th>" if tbl_has_col_card else "")
         cols_html = (
             '<div class="table-scroll"><table class="data-table">'
-            "<thead><tr><th>Column</th><th>Data Type</th><th>Usage</th><th>Origin / Source Column</th><th>Format</th><th>Description</th></tr></thead>"
+            f"<thead><tr><th>Column</th><th>Data Type</th><th>Usage</th><th>Origin / Source Column</th><th>Format</th><th>Description</th>{extra_col_ths}</tr></thead>"
             f"<tbody>{col_rows}</tbody></table></div>"
             if col_rows
             else '<p style="margin:0;color:var(--fg-muted)">Measure-only container table (0 physical columns).</p>'
         )
+        tbl_ri_rels = ri_rels_by_table.get(ts["name"].lower()) or []
+        tbl_ri_note = ""
+        if tbl_ri_rels:
+            ri_parts = ", ".join(
+                f"{r.get('from_table')}[{r.get('from_column')}] -> {r.get('to_table')}[{r.get('to_column')}]"
+                for r in tbl_ri_rels[:4]
+            )
+            tbl_ri_note = (
+                f'<div class="finding warn" style="margin-bottom:10px"><div>'
+                f'<strong>Referential Integrity violation detected on this table</strong>'
+                f'<span>Missing dimension keys in: {esc(ri_parts)}.</span></div></div>'
+            )
 
         calc_col_blocks = "".join(
             f'<div style="margin-top:12px"><b>Calculated Column: <code>{esc(c["name"])}</code></b>'
@@ -4361,13 +5021,21 @@ def render_model_html(
             if (has_layouts and tbl_unused_cnt > 0)
             else ""
         )
+        ts_vpax_hdr = ts.get("vpax") or {}
+        tbl_size_badge = ""
+        if has_size_info and ts_vpax_hdr:
+            t_mb_s = _fmt_bytes_short(ts_vpax_hdr.get("total_size_bytes"))
+            t_pct_s = f" ({ts_vpax_hdr['pct_of_model']}%)" if ts_vpax_hdr.get("pct_of_model") is not None else ""
+            tbl_size_badge = f'<span class="badge">{esc(t_mb_s)}{esc(t_pct_s)}</span>'
+            if ts_vpax_hdr.get("row_count") is not None:
+                tbl_size_badge += f'<span class="badge">{int(ts_vpax_hdr["row_count"]):,} rows</span>'
         unused_tbl_tokens = " unused unreferenced unused columns unreferenced columns" if (has_layouts and tbl_unused_cnt > 0) else ""
         tbl_search_blob = (ts["name"] + " " + ts["description"] + " " + " ".join(c["name"] for c in raw_t["columns"]) + unused_tbl_tokens).lower()
         blueprint_cards.append(
             f'<details class="table-blueprint" id="{_table_anchor(ts["name"])}"{consistent_tbl_open} data-searchable="{esc(tbl_search_blob)}">'
             f"<summary><span>{esc(ts['name'])}{desc_suffix}</span>"
-            f'<div class="model-meta"><span class="badge badge-accent">{role_txt}</span><span class="badge">{ts["columns_count"]} cols</span>{tbl_unused_badge}<span class="badge">{ts["pq_steps"]} PQ steps</span></div></summary>'
-            f'<div class="blueprint-body">{cols_html}{hier_html}{calc_col_blocks}{"".join(part_blocks)}</div>'
+            f'<div class="model-meta"><span class="badge badge-accent">{role_txt}</span><span class="badge">{ts["columns_count"]} cols</span>{tbl_size_badge}{tbl_unused_badge}<span class="badge">{ts["pq_steps"]} PQ steps</span></div></summary>'
+            f'<div class="blueprint-body">{tbl_ri_note}{cols_html}{hier_html}{calc_col_blocks}{"".join(part_blocks)}</div>'
             f"</details>"
         )
 
@@ -4672,6 +5340,149 @@ def render_model_html(
 
     xray_json = json.dumps({"items": xray_items, "reportOrder": report_order}, ensure_ascii=False).replace("</", "<\\/")
 
+    # Conditional #sec-refresh and #sec-cleanup sections (flat siblings; full Step B1 data)
+    refresh_section_html = ""
+    refresh_toc_li = ""
+    if has_refresh_section:
+        if rt.get("access_status") == "role_restricted":
+            ref_body = (
+                '<div class="card" style="color:var(--fg-muted)">'
+                '<p style="margin:0 0 4px 0;font-size:13.5px;font-weight:650;color:var(--fg)">Not available with your role</p>'
+                '<p style="margin:0;font-size:12.5px">Power BI returned HTTP 403 for refresh history and schedule. Dataset Write or workspace Contributor+ access is required to read refresh telemetry.</p>'
+                '</div>'
+            )
+            ref_toc_badge = "403"
+        else:
+            last_st = str(rt.get("last_status") or ref_status or "Unknown")
+            last_cls = "is-ok" if last_st.lower() == "completed" else ("is-bad" if last_st.lower() == "failed" else "")
+            runs_c = int(rt.get("runs_count") or 0)
+            comp_c = int(rt.get("completed_count") or 0)
+            fail_c = int(rt.get("failed_count") or 0)
+            fail_pct = rt.get("failure_rate_pct")
+            fail_disp = f"{fail_pct}%" if fail_pct is not None else "-"
+            fail_cls = "is-bad" if (fail_pct or 0) >= 25 else ("is-warn" if (fail_pct or 0) > 0 else "is-ok")
+            med_disp = format_duration_short(rt.get("median_duration_sec"))
+            p95_val = rt.get("p95_duration_sec")
+            if comp_c >= 10 and p95_val is not None:
+                p95_disp = format_duration_short(p95_val)
+                p95_cls = ""
+                p95_sub = f"Across {comp_c} completed runs"
+            else:
+                p95_disp = "Shown after 10+ completed runs"
+                p95_cls = "is-muted"
+                p95_sub = f"{comp_c} completed run{'s' if comp_c != 1 else ''} recorded"
+
+            sched_html = (
+                f'<div style="margin-bottom:12px;font-size:12.5px;color:var(--fg-muted)">Schedule: <b style="color:var(--fg)">{esc(rt["schedule_summary"])}</b></div>'
+                if rt.get("schedule_summary")
+                else ""
+            )
+            clash_html = ""
+            if rt.get("dataflow_clash_warnings"):
+                clash_cards = "".join(
+                    f'<div class="finding warn"><div><strong>Upstream Dataflow timing overlap</strong><span>{esc(w)}</span></div></div>'
+                    for w in rt["dataflow_clash_warnings"]
+                )
+                clash_html = f'<div class="finding-list" style="margin-bottom:12px">{clash_cards}</div>'
+
+            hist_runs = (rt.get("history") or [])[:20]
+            hist_html = ""
+            if hist_runs:
+                h_rows = []
+                for hr in hist_runs:
+                    hst = str(hr.get("status") or "Unknown")
+                    hb_cls = "badge-ok" if hst.lower() == "completed" else ("badge-bad" if hst.lower() == "failed" else "badge-warn")
+                    st_str = str(hr.get("start_time") or "-")[:19].replace("T", " ")
+                    h_rows.append(
+                        f"<tr>"
+                        f"<td><code>{esc(st_str)}</code></td>"
+                        f"<td>{esc(hr.get('refresh_type') or '-')}</td>"
+                        f'<td><span class="badge {hb_cls}">{esc(hst)}</span></td>'
+                        f"<td>{esc(format_duration_short(hr.get('duration_sec')))}</td>"
+                        f"<td style='color:var(--fg-muted)'>{esc(hr.get('error_summary') or '-')}</td>"
+                        f"</tr>"
+                    )
+                hist_html = (
+                    f'<details class="section-accordion">'
+                    f'<summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Recent Refresh History</span>'
+                    f'<span class="badge">{len(hist_runs)} run{"s" if len(hist_runs) != 1 else ""}</span></summary>'
+                    f'<div class="accordion-body"><div class="table-scroll"><table class="data-table">'
+                    f'<thead><tr><th>Started (UTC)</th><th>Type</th><th>Status</th><th>Duration</th><th>Error Excerpt</th></tr></thead>'
+                    f'<tbody>{"".join(h_rows)}</tbody></table></div></div></details>'
+                )
+
+            ref_body = (
+                f'<div class="refresh-kpi-grid">'
+                f'<div class="refresh-kpi-card"><div class="rval {last_cls}">{esc(last_st)}</div><div class="rlbl">Last Refresh Status</div></div>'
+                f'<div class="refresh-kpi-card"><div class="rval {fail_cls}">{esc(fail_disp)}</div><div class="rlbl">Failure Rate ({fail_c} of {runs_c} runs)</div></div>'
+                f'<div class="refresh-kpi-card"><div class="rval">{esc(med_disp)}</div><div class="rlbl">Median Duration</div></div>'
+                f'<div class="refresh-kpi-card"><div class="rval {p95_cls}">{esc(p95_disp)}</div><div class="rlbl">p95 Duration ({esc(p95_sub)})</div></div>'
+                f'</div>'
+                f'{sched_html}{clash_html}{hist_html}'
+            )
+            ref_toc_badge = str(runs_c or "Sched")
+        refresh_section_html = (
+            f'\n    <section class="section" id="sec-refresh">\n'
+            f'      <div class="section-header">\n'
+            f'        <div><h2>Refresh Reliability</h2><div class="hint">Recent refresh runs, duration percentiles, and scheduled refresh settings</div></div>\n'
+            f'      </div>\n'
+            f'      {ref_body}\n'
+            f'    </section>\n'
+        )
+        refresh_toc_li = f'      <li><a href="#sec-refresh"><span>Refresh Reliability</span><span class="toc-count">{esc(ref_toc_badge)}</span></a></li>\n'
+
+    total_unused_fields = int(unused_cols_stat) + int(unused_measures_stat)
+    has_cleanup_section = bool((has_layouts and total_unused_fields > 0) or (not has_layouts))
+    cleanup_section_html = ""
+    cleanup_toc_li = ""
+    if has_cleanup_section:
+        caveats_list = analysis.get("unused_audit_caveats") or [
+            "Analyze in Excel, Paginated Reports (.rdl), external XMLA clients, and downstream composite models cannot be observed statically."
+        ]
+        caveats_ul = '<ul class="caveat-list">' + "".join(f"<li>{esc(cv)}</li>" for cv in caveats_list) + "</ul>"
+        if has_layouts:
+            ram_line_html = ""
+            if vpax_info.get("ram_savings_applicable"):
+                rec_mb = vpax_info.get("reclaimable_ram_mb") or 0.0
+                rec_pct = vpax_info.get("reclaimable_ram_pct")
+                pct_part = f" ({rec_pct}% of model)" if rec_pct is not None else ""
+                ram_line_html = (
+                    f'<p style="margin:6px 0 8px 0;font-size:13px">'
+                    f'<b>Estimated Import/Dual RAM savings:</b> up to <b>{rec_mb} MB</b>{esc(pct_part)} '
+                    f'<span style="color:var(--fg-muted)">(upper bound; actual memory reclaimed depends on dictionary and encoding overlap).</span></p>'
+                )
+            elif has_size_info:
+                if vpax_info.get("source") == "pbix_storage":
+                    ram_line_html = '<p style="margin:6px 0 8px 0;font-size:12.5px;color:var(--fg-muted)">RAM savings are not estimated from .pbix storage files (storage size does not equal live VertiPaq RAM).</p>'
+                else:
+                    ram_line_html = '<p style="margin:6px 0 8px 0;font-size:12.5px;color:var(--fg-muted)">RAM savings are not estimated for Direct Lake or DirectQuery tables.</p>'
+            cleanup_body = (
+                f'<div class="card">'
+                f'<p style="margin:0 0 6px 0;font-size:13.5px"><b>{unused_cols_stat}</b> unused column(s) and <b>{unused_measures_stat}</b> unused measure(s) detected across {rep_scope_html}.</p>'
+                f'{ram_line_html}'
+                f'<div style="font-size:12.5px;font-weight:650;margin-top:8px">What static analysis cannot observe:</div>'
+                f'{caveats_ul}'
+                f'</div>'
+            )
+            cleanup_toc_badge = str(total_unused_fields)
+        else:
+            cleanup_body = (
+                '<div class="card">'
+                '<p style="margin:0 0 6px 0;font-size:13px;color:var(--fg-muted)">Unused field detection is unavailable because bound report layouts were not scanned for this model. Re-scan with <b>Include report visual layouts &amp; report-level DAX</b> enabled (Contributor+ role).</p>'
+                f'{caveats_ul}'
+                '</div>'
+            )
+            cleanup_toc_badge = "N/A"
+        cleanup_section_html = (
+            f'\n    <section class="section" id="sec-cleanup">\n'
+            f'      <div class="section-header">\n'
+            f'        <div><h2>Cleanup &amp; Maintenance</h2><div class="hint">Unreferenced columns and DAX measures across scanned bound reports</div></div>\n'
+            f'      </div>\n'
+            f'      {cleanup_body}\n'
+            f'    </section>\n'
+        )
+        cleanup_toc_li = f'      <li><a href="#sec-cleanup"><span>Cleanup &amp; Maintenance</span><span class="toc-count">{esc(cleanup_toc_badge)}</span></a></li>\n'
+
     tbl_scroll_cls = "table-scroll sticky-table-scroll" if len(summary_rows) > 10 else "table-scroll"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -4682,27 +5493,35 @@ def render_model_html(
   <meta name="pbi-model-name" content="{esc(analysis['name'])}">
   <meta name="pbi-model-id" content="{esc(analysis.get('dataset_id') or '')}">
   <meta name="pbi-model-ws" content="{esc(analysis.get('workspace') or '')}">
+  <meta name="pbi-model-ws-key" content="{esc(model_ws_key)}">
   <title>{esc(analysis['name'])} - Semantic Model Documentation</title>
   <link rel="stylesheet" href="../assets/portal.css">
 </head>
 <body>
 <div class="doc-shell">
   <aside class="doc-sidebar">
-    <a class="doc-back" href="../index.html">&larr; Catalog Home (All Models)</a>
+    <a class="doc-back" data-crumb-home="1" href="../index.html">&larr; All workspaces</a>
     <div class="doc-brand">
       <h2>{esc(analysis['name'])}</h2>
       <div class="sub">Workspace: <b>{esc(analysis['workspace'])}</b></div>
     </div>
     <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter measures &amp; tables (Ctrl+K)">
+    <div id="modelFilterCount" class="sidebar-filter-count" aria-live="polite"></div>
     <ul class="toc-list">
-      <li><a href="#sec-overview"><span>1. Executive Overview</span><span class="toc-count">Summary</span></a></li>
-      <li><a href="#sec-schema"><span>2. Data Model &amp; Star Schema</span><span class="toc-count">{stats['relationships']}</span></a></li>
-      <li><a href="#sec-tables"><span>3. Sources &amp; Tables</span><span class="toc-count">{stats['tables']}</span></a></li>
-      <li><a href="#sec-dax"><span>4. DAX Measure Catalog</span><span class="toc-count">{stats['measures']}</span></a></li>
-      <li><a href="#sec-lineage"><span>5. Live Lineage Explorer</span><span class="toc-count">Interactive</span></a></li>
-      <li><a href="#sec-security"><span>6. Security &amp; Reports</span><span class="toc-count">{len(analysis['reports'])}</span></a></li>
-      <li><a href="#sec-health"><span>7. Health Checks</span><span class="toc-count">{len(findings)}</span></a></li>
-    </ul>
+      <li class="toc-group-label">1. Overview</li>
+      <li><a href="#sec-overview"><span>Executive Overview</span><span class="toc-count">Summary</span></a></li>
+      <li class="toc-group-label">2. Structure</li>
+      <li><a href="#sec-schema"><span>Data Model &amp; Star Schema</span><span class="toc-count">{stats['relationships']}</span></a></li>
+      <li><a href="#sec-tables"><span>Sources &amp; Tables</span><span class="toc-count">{stats['tables']}</span></a></li>
+      <li class="toc-group-label">3. Measures and lineage</li>
+      <li><a href="#sec-dax"><span>DAX Measure Catalog</span><span class="toc-count">{stats['measures']}</span></a></li>
+      <li><a href="#sec-lineage"><span>Model Lineage</span><span class="toc-count">Interactive</span></a></li>
+      <li class="toc-group-label">4. Reports and access</li>
+      <li><a href="#sec-reports"><span>Bound Reports</span><span class="toc-count">{len(analysis['reports'])}</span></a></li>
+      <li><a href="#sec-security"><span>Row-Level Security &amp; Access</span><span class="toc-count">{stats['rls_roles']}</span></a></li>
+      <li class="toc-group-label">5. Health and maintenance</li>
+      <li><a href="#sec-health"><span>Health &amp; Governance</span><span class="toc-count">{len(actionable_findings)}</span></a></li>
+{refresh_toc_li}{cleanup_toc_li}    </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
       <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v{__version__}</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
     </div>
@@ -4722,9 +5541,9 @@ def render_model_html(
     </div>
     <div class="doc-topbar">
       <nav class="doc-crumbs" aria-label="Breadcrumb">
-        <a href="../index.html">Catalog Home</a>
+        <a data-crumb-home="1" href="../index.html">All workspaces</a>
         <span class="crumb-sep">/</span>
-        <a href="../index.html?ws={urllib.parse.quote(analysis['workspace'])}">{esc(analysis['workspace'])}</a>
+        <a data-crumb-ws="1" href="../index.html#tab-portfolio&amp;ws={urllib.parse.quote(model_ws_key)}">{esc(analysis['workspace'])}</a>
         <span class="crumb-sep">/</span>
         <span class="crumb-current" title="{esc(analysis['name'])}">{esc(middle_truncate(analysis['name'], 48))}</span>
       </nav>
@@ -4743,26 +5562,26 @@ def render_model_html(
     <section class="section" id="sec-overview">
       <div class="section-header">
         <div>
-          <h2>1. Executive Overview</h2>
+          <h2>Executive Overview</h2>
           <div class="hint">Owner: <b>{esc(owner_txt)}</b> &bull; Upstream Connectors: <b>{esc(', '.join(analysis['source_types']) or 'Internal')}</b></div>
         </div>
-        <span class="badge {ref_badge}">Refresh: {esc(ref_status)}</span>
       </div>
-
+      {overview_status_row_html}
+      {overview_critical_html}
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="val">{stats['tables']}</div><div class="lbl">Tables ({stats['import_tables']} Import / {stats['directquery_tables']} DQ)</div></div>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-tables"><div class="val">{stats['tables']}</div><div class="lbl">Tables ({stats['import_tables']} Import / {stats['directquery_tables']} DQ)</div></button>
         <div class="kpi-card"><div class="val">{stats['columns']}</div><div class="lbl">Columns ({stats['calc_columns']} Calculated)</div></div>
-        <div class="kpi-card"><div class="val">{stats['measures']}</div><div class="lbl">DAX Measures</div></div>
-        <div class="kpi-card"><div class="val">{stats['relationships']}</div><div class="lbl">Relationships ({stats['bidirectional_relationships']} Bi-Di)</div></div>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-dax"><div class="val">{stats['measures']}</div><div class="lbl">DAX Measures</div></button>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-schema"><div class="val">{stats['relationships']}</div><div class="lbl">Relationships ({stats['bidirectional_relationships']} Bi-Di)</div></button>
         <div class="kpi-card"><div class="val">{stats['pq_steps']}</div><div class="lbl">Power Query Steps</div></div>
-        <div class="kpi-card"><div class="val">{len(analysis['reports'])}</div><div class="lbl">Bound Reports</div></div>
+        <button type="button" class="kpi-card is-link" data-jump-sec="sec-reports"><div class="val">{len(analysis['reports'])}</div><div class="lbl">Bound Reports</div></button>
       </div>
     </section>
 
     <section class="section" id="sec-schema">
       <div class="section-header">
         <div>
-          <h2>2. Data Model &amp; Star Schema</h2>
+          <h2>Data Model &amp; Star Schema</h2>
           <div class="hint">Switch between Focused Stars per Fact table or All Tables &bull; Click any table card to isolate its join keys</div>
         </div>
       </div>
@@ -4774,17 +5593,18 @@ def render_model_html(
     <section class="section" id="sec-tables">
       <div class="section-header">
         <div>
-          <h2>3. Data Sources &amp; Tables Blueprint</h2>
+          <h2>Sources &amp; Tables</h2>
           <div class="hint">Storage modes, source endpoints, upstream Dataflows, visual Power Query pipelines, and column definitions</div>
         </div>
         {('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + col_usage_pills_html + '<button type="button" class="lin-btn" data-details-toggle="tablesBlueprintContainer" data-open="1">Expand All</button><button type="button" class="lin-btn" data-details-toggle="tablesBlueprintContainer" data-open="0">Collapse All</button></div>') if blueprint_cards else ''}
       </div>
       {col_unused_scope_html}
       {upstream_df_html}
+      {model_size_banner_html}
       <div class="{tbl_scroll_cls}" style="margin-bottom:18px">
         <table class="data-table">
           <thead>
-            <tr><th>Table</th><th>Role</th><th>Mode</th><th>Connector</th><th>Endpoint / Database</th><th>Description</th><th>Cols</th><th>Measures</th><th>PQ Steps</th></tr>
+            <tr><th>Table</th><th>Role</th><th>Mode</th><th>Connector</th><th>Endpoint / Database</th><th>Description</th><th>Cols</th><th>Measures</th><th>PQ Steps</th>{('<th>Size</th><th>Share of model</th>' if has_size_info else '')}</tr>
           </thead>
           <tbody>{''.join(summary_rows)}</tbody>
         </table>
@@ -4796,7 +5616,7 @@ def render_model_html(
     <section class="section" id="sec-dax">
       <div class="section-header">
         <div>
-          <h2>4. DAX Measure Catalog</h2>
+          <h2>DAX Measure Catalog</h2>
           <div class="hint">Auto-formatted multi-line DAX &bull; Organized by Table &rarr; Collapsible Display Folder &rarr; Base vs. Derived KPIs</div>
         </div>
         {('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + dax_usage_pills_html + '<div class="view-toggle"><button type="button" class="view-btn active" data-dax-view="list">Compact Table</button><button type="button" class="view-btn" data-dax-view="cards">Formatted Cards</button></div><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="1">Expand All</button><button type="button" class="lin-btn" data-details-toggle="daxCardsContainer" data-open="0">Collapse All</button></div>') if stats['measures'] > 0 else ''}
@@ -4807,33 +5627,43 @@ def render_model_html(
 
     <section class="section" id="sec-lineage">
       <div class="section-header">
-        <h2>5. Interactive End-to-End Live Lineage</h2>
-        <span class="hint">Click any source, dataflow, table, column, DAX measure, or report to trace live upstream &amp; downstream impact</span>
+        <h2>Model Lineage</h2>
+        <span class="hint">Click any source, dataflow, table, column, DAX measure, or report to trace upstream &amp; downstream impact</span>
       </div>
+      <div id="lineageNotFoundNote" class="lin-not-found-note" role="status"></div>
       <div class="lineage-app" data-lineage-id="modelLineageData"></div>
       <script type="application/json" id="modelLineageData">{lineage_json}</script>
     </section>
 
+    <section class="section" id="sec-reports">
+      <div class="section-header">
+        <h2>Bound Reports</h2>
+        <span class="hint">{len(analysis['reports'])} bound report(s) &bull; Open Report X-Ray to inspect visuals, filters, and broken bindings</span>
+      </div>
+      {reports_html}
+    </section>
+
     <section class="section" id="sec-security">
       <div class="section-header">
-        <h2>6. Row-Level Security (RLS), Downstream Reports &amp; Access</h2>
-        <span class="hint">{stats['rls_roles']} RLS role(s) &bull; {len(analysis['reports'])} bound report(s)</span>
+        <h2>Row-Level Security &amp; Access</h2>
+        <span class="hint">{stats['rls_roles']} RLS role(s)</span>
       </div>
       {rls_html}
-      {reports_html}
       {access_html}
     </section>
 
     <section class="section" id="sec-health">
       <div class="section-header">
         <div>
-          <h2>7. Health Checks &amp; Governance Findings</h2>
+          <h2>Health &amp; Governance</h2>
           <div class="hint">Refresh health, architecture best practices, broken references, and governance checks</div>
         </div>
         <span class="badge {health_badge_cls}">{health_badge_lbl}</span>
       </div>
       {findings_html}
-    </section>
+      {advice_section_html}
+      {not_eval_html}
+    </section>{refresh_section_html}{cleanup_section_html}
   </main>
 </div>
 
@@ -4927,11 +5757,15 @@ def generate_portal(
         enriched_dataflows[df_id] = df_copy
 
     reports_by_ds: dict[str, list[dict]] = collections.defaultdict(list)
+    reports_by_ws: dict[str, list[dict]] = collections.defaultdict(list)
     for rep in state["reports"].values():
         rep_with_layout = dict(rep)
         layout_obj = store.read_report_layout(rep.get("id", ""))
         if layout_obj:
             rep_with_layout["layout"] = layout_obj
+        ws_id_r = rep.get("workspace_id")
+        if ws_id_r:
+            reports_by_ws[ws_id_r].append(rep_with_layout)
         ds_id = rep.get("dataset_id")
         if ds_id:
             reports_by_ds[ds_id].append(rep_with_layout)
@@ -4966,6 +5800,8 @@ def generate_portal(
                 dataflows=enriched_dataflows,
                 fabric_items=state.get("fabric_items"),
                 dataset_dataflow_links=(state.get("dataset_dataflow_links") or {}).get(ds_id, []),
+                vpax_metrics=store.read_vpax_metrics(ds_id),
+                workspace_reports=reports_by_ws.get(m_meta.get("workspace_id", ""), []),
             )
         except Exception as exc:
             portal_warnings.append(f"[ERR_MODEL_ANALYZE] Semantic model '{m_meta.get('name') or ds_id}': {mask_secrets(str(exc))}")
@@ -5081,6 +5917,25 @@ def generate_portal(
 
     catalog_xray_json = json.dumps({"items": catalog_xray_items, "reportOrder": catalog_report_order}, ensure_ascii=False).replace("</", "<\\/")
 
+    # Build Workspace Scope Directory (includes report-only workspaces too)
+    ws_dir_map: dict[str, dict[str, Any]] = {}
+    for ws_id, ws in (state.get("workspaces") or {}).items():
+        ws_nm = ws.get("name") or ws_id or "Workspace"
+        ws_k = _ws_scope_key(ws_id, ws_nm, anonymous=anonymous)
+        ws_dir_map[ws_k] = {"key": ws_k, "name": ws_nm, "reports": 0, "models": 0}
+    for _, a in analyses:
+        ws_nm = a.get("workspace") or "Local"
+        ws_k = _ws_scope_key(a.get("workspace_id"), ws_nm, anonymous=anonymous)
+        entry = ws_dir_map.setdefault(ws_k, {"key": ws_k, "name": ws_nm, "reports": 0, "models": 0})
+        entry["models"] += 1
+    for rep in (state.get("reports") or {}).values():
+        ws_nm = rep.get("workspace") or "Local"
+        ws_k = _ws_scope_key(rep.get("workspace_id"), ws_nm, anonymous=anonymous)
+        entry = ws_dir_map.setdefault(ws_k, {"key": ws_k, "name": ws_nm, "reports": 0, "models": 0})
+        entry["reports"] += 1
+
+    ws_scope_list = sorted(ws_dir_map.values(), key=lambda x: x["name"].lower())
+
     # Build Workspaces & Reports Map (Tab 2 - Collapsible Scannable Accordions)
     ws_rows = []
     for ws_id, ws in sorted(state["workspaces"].items(), key=lambda kv: (kv[1].get("name") or "").lower()):
@@ -5090,8 +5945,9 @@ def generate_portal(
         sku = ws.get("capacity_sku") or ("Dedicated" if ws.get("is_dedicated") else "Shared (Pro)")
         sku_cls = "badge-accent" if ws.get("is_dedicated") else ""
         ws_nm = ws.get("name") or ""
+        ws_k = _ws_scope_key(ws_id, ws_nm, anonymous=anonymous)
         ws_rows.append(
-            f'<tr data-wstab-row="1" data-wstab-search="{esc((ws_nm + " " + sku).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+            f'<tr data-wstab-row="1" data-ws-id="{esc(ws_k)}" data-wstab-search="{esc((ws_nm + " " + sku).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
             f"<td><b>{esc(ws_nm)}</b></td>"
             f"<td><span class='badge {sku_cls}'>{esc(sku)}</span></td>"
             f"<td><b>{len(ws_models)}</b></td>"
@@ -5116,6 +5972,7 @@ def generate_portal(
     )
 
     report_map_rows = []
+    rep_models_for_select: dict[str, str] = {}
     for rep, enr_rep, br_c in report_entries_raw:
         rid_raw = rep.get("id", "")
         ds_id = rep.get("dataset_id", "")
@@ -5124,6 +5981,8 @@ def generate_portal(
         ds_ws = ds_meta.get("workspace") or rep.get("workspace") or ""
         slug = slug_by_ds_id.get(ds_id)
         ds_link = f'<a href="models/{slug}.html"><b>{esc(ds_name)}</b></a>' if slug else esc(ds_name)
+        if ds_name:
+            rep_models_for_select[ds_name.lower()] = ds_name
         cross = bool(ds_ws and rep.get("workspace") and ds_ws != rep.get("workspace"))
         if cross:
             cross_reports_total += 1
@@ -5137,16 +5996,19 @@ def generate_portal(
         pg_c = enr_rep.get("pages_count") or len((store.read_report_layout(rid_raw) or {}).get("pages", []))
         vis_c = enr_rep.get("visuals_count") or sum(len(p.get("visuals", [])) for p in (store.read_report_layout(rid_raw) or {}).get("pages", []))
         struct_cell = f"{pg_c} page(s) &bull; {vis_c} visual(s)" if pg_c else f"<code>{esc(rep.get('report_type', 'PowerBIReport'))}</code>"
+        br_vis_cnt = int(enr_rep.get("broken_visuals_count") or 0)
+        br_btn_lbl = "Inspect broken visual" if br_vis_cnt > 0 else "Inspect broken reference"
         br_pill = (
-            f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="Jump directly to broken visual binding">! {br_c} broken</button>'
+            f'<button type="button" class="badge badge-bad badge-bad-btn" data-open-xray="rep:{esc(rid_raw)}" data-xray-jump-broken="0" title="{esc(br_btn_lbl)}">{esc(br_btn_lbl)} ({br_c})</button>'
             if br_c
             else ""
         )
-        insp_btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid_raw)}">Inspect Layout &rarr;</button>'
+        insp_btn = f'<button type="button" class="xray-trigger-btn" data-open-xray="rep:{esc(rid_raw)}">Open Report X-Ray &rarr;</button>'
         rep_nm = rep.get("name") or ""
         rep_ws = rep.get("workspace") or ""
+        rep_ws_k = _ws_scope_key(rep.get("workspace_id"), rep_ws, anonymous=anonymous)
         report_map_rows.append(
-            f'<tr data-wstab-row="1" data-wstab-search="{esc((rep_nm + " " + rep_ws + " " + ds_name).lower())}" data-wstab-broken="{"1" if br_c else "0"}" data-wstab-cross="{"1" if cross else "0"}">'
+            f'<tr data-wstab-row="1" data-wstab-report="1" data-report-id="rep:{esc(rid_raw)}" data-ws-id="{esc(rep_ws_k)}" data-rep-model="{esc(ds_name.lower())}" data-wstab-search="{esc((rep_nm + " " + rep_ws + " " + ds_name).lower())}" data-wstab-broken="{"1" if br_c else "0"}" data-wstab-cross="{"1" if cross else "0"}">'
             f"<td><b>{esc(middle_truncate(rep_nm, 48))}</b></td>"
             f"<td>{esc(rep_ws)}</td>"
             f"<td>{ds_link}</td>"
@@ -5184,8 +6046,9 @@ def generate_portal(
             )
             df_nm = df.get("name") or ""
             df_ws = df.get("workspace") or ""
+            df_ws_k = _ws_scope_key(df.get("workspace_id"), df_ws, anonymous=anonymous)
             df_rows.append(
-                f'<tr data-wstab-row="1" data-wstab-search="{esc((df_nm + " " + df_ws + " dataflow").lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f'<tr data-wstab-row="1" data-ws-id="{esc(df_ws_k)}" data-wstab-search="{esc((df_nm + " " + df_ws + " dataflow").lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(df_nm)}</b></td>"
                 f"<td>{gen_badge}</td>"
                 f"<td>{esc(df_ws)}</td>"
@@ -5218,8 +6081,9 @@ def generate_portal(
                 else:
                     notes_cell = esc(fi.get("description") or "Auto-detected workspace item")
                 action_cell = '<span style="font-size:11.5px;color:var(--fg-muted)">Cataloged</span>'
+            fi_ws_k = _ws_scope_key(fi.get("workspace_id"), fi_ws, anonymous=anonymous)
             df_rows.append(
-                f'<tr data-wstab-row="1" data-wstab-search="{esc((fi_nm + " " + fi_ws + " " + fi_tp).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f'<tr data-wstab-row="1" data-ws-id="{esc(fi_ws_k)}" data-wstab-search="{esc((fi_nm + " " + fi_ws + " " + fi_tp).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(fi_nm)}</b></td>"
                 f"<td><span class='badge badge-accent'>{esc(fi_tp)}</span></td>"
                 f"<td>{esc(fi_ws)}</td>"
@@ -5235,8 +6099,9 @@ def generate_portal(
             nb_lang = "Spark SQL" if str(nb_meta.get("language") or "").lower() == "sql" else "PySpark"
             r_c = len(nb_meta.get("reads") or [])
             w_c = len(nb_meta.get("writes") or [])
+            nb_ws_k = _ws_scope_key(nb_meta.get("workspace_id"), nb_ws, anonymous=anonymous)
             df_rows.append(
-                f'<tr data-wstab-row="1" data-wstab-search="{esc((nb_nm + " " + nb_ws + " notebook " + nb_lang).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+                f'<tr data-wstab-row="1" data-ws-id="{esc(nb_ws_k)}" data-wstab-search="{esc((nb_nm + " " + nb_ws + " notebook " + nb_lang).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
                 f"<td><b>{esc(nb_nm)}</b></td>"
                 f"<td><span class='badge badge-accent'>Notebook</span></td>"
                 f"<td>{esc(nb_ws)}</td>"
@@ -5260,7 +6125,7 @@ def generate_portal(
     orphan_html = ""
     if orphan_models:
         o_rows = "".join(
-            f'<tr data-wstab-row="1" data-wstab-search="{esc((a["name"] + " " + a["workspace"]).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
+            f'<tr data-wstab-row="1" data-ws-id="{esc(_ws_scope_key(a.get("workspace_id"), a.get("workspace"), anonymous=anonymous))}" data-wstab-search="{esc((a["name"] + " " + a["workspace"]).lower())}" data-wstab-broken="0" data-wstab-cross="0">'
             f'<td><a href="models/{slug}.html"><b>{esc(a["name"])}</b></a></td>'
             f"<td>{esc(a['workspace'])}</td>"
             f"<td>{a['stats']['tables']} tables &bull; {a['stats']['measures']} DAX measures</td>"
@@ -5304,10 +6169,13 @@ def generate_portal(
         warn_cnt = sum(1 for f in a["findings"] if f["severity"] == "warn")
         status_cls = "bad" if bad_cnt else ("warn" if warn_cnt else "ok")
         sev_rank = 2 if bad_cnt else (1 if warn_cnt else 0)
+        bpa_verdict = (a.get("bpa") or {}).get("verdict") or (
+            "Action required" if bad_cnt else ("Needs attention" if warn_cnt else "Healthy")
+        )
         status_badge = (
-            f'<span class="badge badge-bad">{bad_cnt} critical</span>'
+            f'<span class="badge badge-bad">{esc(bpa_verdict)}</span>'
             if bad_cnt
-            else (f'<span class="badge badge-warn">{warn_cnt} warning(s)</span>' if warn_cnt else '<span class="badge badge-ok">Healthy</span>')
+            else (f'<span class="badge badge-warn">{esc(bpa_verdict)}</span>' if warn_cnt else '<span class="badge badge-ok">Healthy</span>')
         )
         fmt_short = _short_format_label(a.get("storage_mode", ""))
         src_badges = "".join(f'<span class="badge badge-accent">{esc(s)}</span>' for s in a["source_types"][:4])
@@ -5315,10 +6183,27 @@ def generate_portal(
         last_ref_dict = a.get("last_refresh") or {}
         ref_txt = last_ref_dict.get("status") or "Snapshot"
         search_blob = f"{a['name']} {a['workspace']} {fmt_short} {' '.join(a['source_types'])} {' '.join(t['name'] for t in a['table_summaries'])}".lower()
+        mdl_ws_key = _ws_scope_key(a.get("workspace_id"), a.get("workspace"), anonymous=anonymous)
+        mdl_broken_reps = [r for r in (a.get("reports") or []) if r.get("broken_refs")]
+        if len(mdl_broken_reps) == 1:
+            r0 = mdl_broken_reps[0]
+            br_card_btn = (
+                f'<button type="button" class="badge-bad-btn" data-open-xray="rep:{esc(r0["id"])}" '
+                f'data-xray-jump-broken="0" title="Open Report X-Ray on broken reference">1 broken report</button>'
+            )
+        elif len(mdl_broken_reps) > 1:
+            br_card_btn = (
+                f'<a class="badge-bad-btn" href="models/{slug}.html#sec-reports" '
+                f'style="text-decoration:none" title="Show all broken reports for this model">{len(mdl_broken_reps)} broken reports</a>'
+            )
+        else:
+            br_card_btn = ""
 
         data_attrs = (
             f'data-status="{status_cls}" '
             f'data-ws="{esc(a["workspace"].lower())}" '
+            f'data-ws-id="{esc(mdl_ws_key)}" '
+            f'data-sources="{esc("|".join(a["source_types"]))}" '
             f'data-search="{esc(search_blob)}" '
             f'data-name="{esc(a["name"].lower())}" '
             f'data-measures="{st["measures"]}" '
@@ -5331,9 +6216,12 @@ def generate_portal(
 
         internal_badge = '<span class="badge">Internal</span>'
         card_markup = (
-            f'<a class="model-card" href="models/{slug}.html" data-model-item="card" {data_attrs} style="color:inherit;text-decoration:none">'
+            f'<div class="model-card" data-model-item="card" {data_attrs}>'
             f'<div class="card-eyebrow"><span class="eyebrow-type">Semantic Model</span><span>{esc(fmt_short)}</span></div>'
-            f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><h3>{esc(a["name"])}</h3>{status_badge}</div>'
+            f'<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'
+            f'<h3><a class="model-card-title" href="models/{slug}.html">{esc(a["name"])}</a></h3>'
+            f'<div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0">{br_card_btn}{status_badge}</div>'
+            f'</div>'
             f'<div style="font-size:12px;color:var(--fg-muted)">Workspace: <b>{esc(a["workspace"])}</b></div>'
             f'<div class="model-meta">{src_badges or internal_badge}</div>'
             f'<div class="model-stats">'
@@ -5343,7 +6231,7 @@ def generate_portal(
             f'<div><b>{len(a["reports"])}</b>Reports</div>'
             f"</div>"
             f'<div class="card-footer-meta"><span>Owner: {esc(owner_val)}</span><span>Refresh: {esc(ref_txt)}</span></div>'
-            f"</a>"
+            f"</div>"
         )
         cards_html.append(card_markup)
         cards_by_ws[a["workspace"]].append((slug, a, card_markup))
@@ -5359,62 +6247,78 @@ def generate_portal(
             f"<td><b>{st['measures']}</b></td>"
             f"<td>{st['relationships']}</td>"
             f"<td>{len(a['reports'])}</td>"
-            f"<td>{status_badge}</td>"
+            f"<td>{status_badge} {br_card_btn}</td>"
             f"</tr>"
         )
 
         for f in a["findings"]:
-            is_bad = f["severity"] == "bad"
-            b_cls = "badge-bad" if is_bad else "badge-warn"
-            sev_lbl = "CRITICAL" if is_bad else "WARN"
+            f_sev = str(f.get("severity") or "warn")
+            is_bad = f_sev == "bad"
+            is_info = f_sev == "info"
+            b_cls = "badge-bad" if is_bad else ("badge" if is_info else "badge-warn")
+            sev_lbl = "Critical" if is_bad else ("Advice" if is_info else "Warning")
             f_cat = str(f.get("category") or "general")
             f_det = _finding_detail_for_portal(f, anonymous)
+            acts_html = _render_finding_action_buttons(f, slug=slug, from_index=True)
+            h_ws_keys = {mdl_ws_key}
+            for rt_item in f.get("report_targets") or []:
+                h_ws_keys.add(_ws_scope_key(rt_item.get("workspace_id"), rt_item.get("workspace"), anonymous=anonymous))
             h_search = f"{a['name']} {a['workspace']} {f_cat} {f['title']} {f_det}".lower()
             row_str = (
-                f'<tr data-health-sev="{esc(f["severity"])}" data-health-cat="{esc(f_cat)}" data-health-search="{esc(h_search)}">'
+                f'<tr data-health-sev="{esc(f_sev)}" data-health-cat="{esc(f_cat)}" data-ws-ids="{esc("|".join(sorted(k for k in h_ws_keys if k)))}" data-health-search="{esc(h_search)}">'
                 f'<td><a href="models/{slug}.html#sec-health"><b>{esc(a["name"])}</b></a></td>'
                 f"<td>{esc(a['workspace'])}</td>"
                 f"<td><span class='badge {b_cls}'>{sev_lbl}</span></td>"
                 f"<td><b>{esc(f['title'])}</b></td>"
-                f"<td>{esc(f_det)}</td>"
+                f"<td>{esc(f_det)}{acts_html}</td>"
                 f"</tr>"
             )
-            health_entries.append((0 if is_bad else 1, -len(a["reports"]), a["name"].lower(), row_str, f_cat))
+            sort_sev = 0 if is_bad else (2 if is_info else 1)
+            health_entries.append((sort_sev, -len(a["reports"]), a["name"].lower(), row_str, f_cat))
 
     for w_msg in portal_warnings:
         clean_w = mask_secrets(str(w_msg))
         w_search = f"catalog scan warning {clean_w}".lower()
         w_row = (
-            f'<tr data-health-sev="warn" data-health-cat="scanner" data-health-search="{esc(w_search)}">'
+            f'<tr data-health-sev="warn" data-health-cat="scanner" data-ws-ids="*" data-health-search="{esc(w_search)}">'
             f"<td><b>Catalog Scanner / Parser</b></td>"
-            f"<td>Workspace / Local</td>"
-            f"<td><span class='badge badge-warn'>WARN</span></td>"
+            f"<td>All workspaces</td>"
+            f"<td><span class='badge badge-warn'>Warning</span></td>"
             f"<td><b>Handled Item Warning</b></td>"
             f"<td>{esc(clean_w)}</td>"
             f"</tr>"
         )
         health_entries.append((1, 0, "zz_scanner", w_row, "scanner"))
 
-    total_findings = len(health_entries)
+    actionable_findings_total = sum(1 for t in health_entries if t[0] in (0, 1))
     health_entries.sort(key=lambda t: (t[0], t[1], t[2]))
     health_rows = [t[3] for t in health_entries]
     crit_findings_cnt = sum(1 for t in health_entries if t[0] == 0)
     warn_findings_cnt = sum(1 for t in health_entries if t[0] == 1)
-    cat_counts: dict[str, int] = collections.Counter(t[4] for t in health_entries)
+    advice_findings_cnt = sum(1 for t in health_entries if t[0] == 2)
+    cat_counts: dict[str, int] = collections.Counter(t[4] for t in health_entries if t[0] in (0, 1))
+    health_cat_defs = [
+        ("broken_refs", "Broken References", ""),
+        ("rls_bypass", "RLS Bypass", ""),
+        ("hidden_filters", "Hidden Filters", "Hidden or locked hardcoded filters and stale bookmarks"),
+        ("visual_perf", "Visual Perf", "Implicit column aggregations and overloaded report pages (>15 visuals)"),
+        ("bpa", "Best Practices", "Model and DAX best-practice warnings"),
+        ("refresh", "Refresh", "Refresh failures and upstream Dataflow overlaps"),
+    ]
     health_cat_chips_parts: list[str] = []
-    if cat_counts.get("rls_bypass", 0) > 0:
-        health_cat_chips_parts.append(
-            f'<button type="button" class="chip-btn" data-health-cat-chip="rls_bypass">RLS Bypass ({cat_counts["rls_bypass"]})</button>'
-        )
-    if cat_counts.get("hidden_filters", 0) > 0:
-        health_cat_chips_parts.append(
-            f'<button type="button" class="chip-btn" data-health-cat-chip="hidden_filters" title="Hidden or locked hardcoded filters and stale bookmarks">Hidden Filters ({cat_counts["hidden_filters"]})</button>'
-        )
-    if cat_counts.get("visual_perf", 0) > 0:
-        health_cat_chips_parts.append(
-            f'<button type="button" class="chip-btn" data-health-cat-chip="visual_perf" title="Implicit column aggregations and overloaded report pages (&gt;15 visuals)">Visual Perf ({cat_counts["visual_perf"]})</button>'
-        )
+    for c_key, c_lbl, c_title in health_cat_defs:
+        c_num = cat_counts.get(c_key, 0)
+        if c_num > 0:
+            t_attr = f' title="{esc(c_title)}"' if c_title else ""
+            health_cat_chips_parts.append(
+                f'<button type="button" class="chip-btn" data-health-cat-chip="{esc(c_key)}" data-cat-label="{esc(c_lbl)}"{t_attr}>{esc(c_lbl)} ({c_num})</button>'
+            )
     health_cat_chips_html = "".join(health_cat_chips_parts)
+    advice_chip_html = (
+        f'<button type="button" class="chip-btn" data-health-chip="info" title="Optional best-practice advice (excluded from finding totals and verdict)">Advice ({advice_findings_cnt})</button>'
+        if advice_findings_cnt > 0
+        else ""
+    )
 
     # Tenant-wide Custom Visuals Governance Inventory (shown ONLY when custom_visuals count > 0)
     tenant_cv_map: dict[str, dict[str, Any]] = {}
@@ -5475,15 +6379,20 @@ def generate_portal(
             f"</details>"
         )
 
-    ws_sorted_list = sorted({a["workspace"] for _, a in analyses})
-    if ws_sorted_list:
-        ws_opts = "".join(f'<option value="{esc(ws.lower())}">{esc(ws)}</option>' for ws in ws_sorted_list)
-        ws_chips = (
-            f'<select id="catalogWsSelect" class="sort-select" aria-label="Filter by workspace" style="max-width:195px">'
-            f'<option value="all">All Workspaces ({len(ws_sorted_list)})</option>{ws_opts}</select>'
-        )
-    else:
-        ws_chips = ""
+    ws_scope_opts = "".join(
+        f'<option value="{esc(w["key"])}" data-ws-name="{esc(w["name"].lower())}" data-ws-reports="{w["reports"]}">{esc(w["name"])}</option>'
+        for w in ws_scope_list
+    )
+    ws_tab_model_opts = "".join(
+        f'<option value="{esc(k)}">{esc(v)}</option>'
+        for k, v in sorted(rep_models_for_select.items(), key=lambda kv: kv[1].lower())
+    )
+    ws_tab_model_select_html = (
+        f'<select id="wsTabModelSelect" class="sort-select" aria-label="Filter reports by semantic model" style="max-width:210px">'
+        f'<option value="all">All Semantic Models</option>{ws_tab_model_opts}</select>'
+        if ws_tab_model_opts
+        else ""
+    )
     broken_chip_html = (
         f'<button type="button" class="chip-btn" data-wstab-chip="broken">Broken Bindings ({broken_reports_total})</button>'
         if broken_reports_total
@@ -5513,8 +6422,8 @@ def generate_portal(
 <header class="topbar">
   <div class="topbar-row">
     <div>
-      <h1>Power BI Documentation &amp; Live Lineage Portal</h1>
-      <p>{total_ws} Workspaces &bull; {len(analyses)} Semantic Models &bull; {total_reports} Reports &bull; Generated {esc(gen_ts)}</p>
+      <h1>Power BI Documentation &amp; Lineage Portal</h1>
+      <p>Semantic Models, Bound Reports, Lineage &amp; Governance</p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <div class="app-switcher studio-only-link" style="display:none">
@@ -5530,18 +6439,34 @@ def generate_portal(
     </div>
   </div>
   <nav class="top-tabs">
-    <button type="button" class="top-tab active" data-tab="tab-portfolio">1. Semantic Models ({len(analyses)})</button>
-    <button type="button" class="top-tab" data-tab="tab-workspaces">2. Workspaces &amp; Reports ({total_reports})</button>
-    <button type="button" class="top-tab" data-tab="tab-lineage">3. Live Lineage Explorer</button>
-    <button type="button" class="top-tab" data-tab="tab-health">4. Governance &amp; Health ({total_findings})</button>
+    <button type="button" class="top-tab active" data-tab="tab-portfolio">Semantic Models</button>
+    <button type="button" class="top-tab" data-tab="tab-workspaces">Workspaces &amp; Reports</button>
+    <button type="button" class="top-tab" data-tab="tab-lineage">Cross-workspace Lineage</button>
+    <button type="button" class="top-tab" data-tab="tab-health">Governance &amp; Health</button>
   </nav>
 </header>
+
+<div class="scope-bar" id="portalScopeBar">
+  <div class="scope-bar-left">
+    <label class="scope-bar-label" for="scopeWsSelect">Scope:</label>
+    <select id="scopeWsSelect" class="sort-select" aria-label="Filter by workspace" style="max-width:240px">
+      <option value="all">All workspaces</option>
+      {ws_scope_opts}
+    </select>
+    <span id="scopeLineageNote" class="scope-lineage-note">Lineage shows all workspaces</span>
+  </div>
+  <div class="scope-bar-right">
+    <button type="button" id="scopeBrokenLink" class="scope-link-btn{' has-alert' if broken_reports_total else ''}" data-scope-jump="broken">{broken_reports_total} broken report{'s' if broken_reports_total != 1 else ''}</button>
+    <button type="button" id="scopeFindingsLink" class="scope-link-btn" data-scope-jump="findings">{actionable_findings_total} finding{'s' if actionable_findings_total != 1 else ''}</button>
+    <span style="color:var(--fg-muted)">Generated {esc(gen_ts)}</span>
+  </div>
+</div>
 
 <main class="catalog-wrap">
   <div class="print-only-doc-banner">
     <div>
-      <div style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#0b63ce;margin-bottom:2px">Power BI Portfolio &amp; Governance Summary</div>
-      <div style="font-size:19px;font-weight:800;color:#0f172a;line-height:1.2">Power BI Documentation &amp; Live Lineage Portal</div>
+      <div style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#0b63ce;margin-bottom:2px">Power BI Workspace &amp; Governance Summary</div>
+      <div style="font-size:19px;font-weight:800;color:#0f172a;line-height:1.2">Power BI Documentation &amp; Lineage Portal</div>
       <div style="font-size:11px;color:#475569;margin-top:3px">Generated: <b>{esc(gen_ts)}</b></div>
     </div>
     <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
@@ -5549,24 +6474,24 @@ def generate_portal(
       <div style="margin-top:2px">PBI Doc Generator v{__version__}</div>
     </div>
   </div>
-  <div class="kpi-grid">
-    <div class="kpi-card"><div class="val">{total_ws}</div><div class="lbl">Workspaces</div></div>
-    <div class="kpi-card"><div class="val">{len(analyses)}</div><div class="lbl">Semantic Models</div></div>
-    <div class="kpi-card"><div class="val">{total_reports}</div><div class="lbl">Power BI Reports</div></div>
-    <div class="kpi-card"><div class="val">{total_tables}</div><div class="lbl">Model Tables</div></div>
-    <div class="kpi-card"><div class="val">{total_measures}</div><div class="lbl">DAX Measures</div></div>
-    <div class="kpi-card"><div class="val">{len(all_sources)}</div><div class="lbl">Source Connectors</div></div>
-  </div>
 
   <section class="tab-pane active" id="tab-portfolio">
+    <div class="kpi-grid" id="portfolioKpiGrid">
+      <button type="button" class="kpi-card is-link" data-kpi-tab="tab-workspaces"><div class="val" id="kpiWsVal">{total_ws}</div><div class="lbl">Workspaces</div></button>
+      <div class="kpi-card"><div class="val" id="kpiModelsVal">{len(analyses)}</div><div class="lbl">Semantic Models</div></div>
+      <button type="button" class="kpi-card is-link" data-kpi-tab="tab-workspaces"><div class="val" id="kpiReportsVal">{total_reports}</div><div class="lbl">Power BI Reports</div></button>
+      <div class="kpi-card"><div class="val" id="kpiTablesVal">{total_tables}</div><div class="lbl">Model Tables</div></div>
+      <div class="kpi-card"><div class="val" id="kpiMeasuresVal">{total_measures}</div><div class="lbl">DAX Measures</div></div>
+      <div class="kpi-card"><div class="val" id="kpiSourcesVal">{len(all_sources)}</div><div class="lbl">Source Connectors</div></div>
+    </div>
+
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:260px">
         <input type="search" id="catalogSearch" data-quick-search="1" placeholder="Search semantic models, workspaces, source connectors, or tables (Ctrl+K)...">
-        <button type="button" class="chip-btn active" data-status-chip="all">All ({len(analyses)})</button>
+        <button type="button" class="chip-btn active" data-status-chip="all">All</button>
         <button type="button" class="chip-btn" data-status-chip="ok">Healthy</button>
-        <button type="button" class="chip-btn" data-status-chip="warn">Warnings</button>
-        <button type="button" class="chip-btn" data-status-chip="bad">Critical</button>
-        {ws_chips}
+        <button type="button" class="chip-btn" data-status-chip="warn">Needs attention</button>
+        <button type="button" class="chip-btn" data-status-chip="bad">Action required</button>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
         <select id="catalogSort" class="sort-select" aria-label="Sort semantic models">
@@ -5574,7 +6499,7 @@ def generate_portal(
           <option value="measures">Sort: Most DAX Measures</option>
           <option value="tables">Sort: Most Tables</option>
           <option value="ws">Sort: Workspace (A-Z)</option>
-          <option value="sev">Sort: Health / Warnings First</option>
+          <option value="sev">Sort: Health / Action Required First</option>
         </select>
         <div class="view-toggle" role="group" aria-label="Catalog layout view">
           <button type="button" class="view-btn active" data-catalog-view="grid">Grid</button>
@@ -5590,7 +6515,8 @@ def generate_portal(
     </div>
 
     <div id="catalogEmptyMatch" class="card" style="display:none;text-align:center;padding:24px;color:var(--fg-muted)">
-      No semantic models match the active search or filter.
+      <span id="catalogEmptyMsg">No semantic models match the active search or filter.</span>
+      <button type="button" id="catalogShowReportsBtn" class="publish-top-btn" style="display:none;margin-left:10px">Show reports</button>
       <button type="button" class="lin-btn" style="margin-left:8px" onclick="document.getElementById('catalogResetBtn').click()">Reset filters</button>
     </div>
 
@@ -5629,6 +6555,7 @@ def generate_portal(
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:240px">
         <input type="search" id="wsTabSearch" placeholder="Filter reports, workspaces, underlying semantic models, or dataflows...">
+        {ws_tab_model_select_html}
         <button type="button" class="chip-btn active" data-wstab-chip="all">All</button>
         {broken_chip_html}
         {cross_chip_html}
@@ -5641,7 +6568,7 @@ def generate_portal(
 
     <details class="section-accordion">
       <summary>
-        <span class="acc-title"><span class="acc-chev">&#9656;</span> 1. Workspace Inventory &amp; Capacity Overview</span>
+        <span class="acc-title"><span class="acc-chev">&#9656;</span> Workspace Inventory &amp; Capacity Overview</span>
         <span class="badge badge-accent">{len(ws_rows)} workspace(s)</span>
       </summary>
       <div class="accordion-body">
@@ -5659,9 +6586,9 @@ def generate_portal(
       </div>
     </details>
 
-    <details class="section-accordion">
+    <details class="section-accordion" open>
       <summary>
-        <span class="acc-title"><span class="acc-chev">&#9656;</span> 2. Power BI Reports &amp; Semantic Model Mapping</span>
+        <span class="acc-title"><span class="acc-chev">&#9656;</span> Power BI Reports &amp; Semantic Model Mapping</span>
         <span style="display:flex;gap:6px;align-items:center">
           <span class="badge badge-accent">{len(report_map_rows)} report(s)</span>
           {rep_broken_summary_badge}
@@ -5670,9 +6597,9 @@ def generate_portal(
       <div class="accordion-body">
         <div class="table-scroll sticky-table-scroll">
           <table class="data-table fixed-table">
-            <colgroup><col style="width:22%"><col style="width:15%"><col style="width:20%"><col style="width:12%"><col style="width:12%"><col style="width:19%"></colgroup>
+            <colgroup><col style="width:22%"><col style="width:14%"><col style="width:19%"><col style="width:12%"><col style="width:11%"><col style="width:22%"></colgroup>
             <thead>
-              <tr><th>Power BI Report</th><th>Report Workspace</th><th>Underlying Semantic Model</th><th>Pages &amp; Visuals</th><th>Binding</th><th style="text-align:right">Inspector</th></tr>
+              <tr><th>Power BI Report</th><th>Report Workspace</th><th>Underlying Semantic Model</th><th>Pages &amp; Visuals</th><th>Binding</th><th style="text-align:right">Report X-Ray</th></tr>
             </thead>
             <tbody>
               {''.join(report_map_rows) or '<tr><td colspan="6">No reports recorded in scanned workspaces.</td></tr>'}
@@ -5688,7 +6615,7 @@ def generate_portal(
 
   <section class="tab-pane" id="tab-lineage">
     <div style="margin-bottom:12px;color:var(--fg-muted);font-size:13px">
-      Trace data end-to-end across workspaces from upstream platforms, dataflows, and database views through semantic models into downstream Power BI reports. Toggle <b>+ Show Core KPIs</b> or switch between <b>Horizontal / Vertical</b> swimlanes in the toolbar.
+      Trace data end-to-end across all workspaces from upstream platforms, dataflows, and database views through semantic models into downstream Power BI reports. Toggle <b>+ Show Core KPIs</b> or switch between <b>Horizontal / Vertical</b> swimlanes in the toolbar.
     </div>
     <div class="lineage-app" data-lineage-id="portfolioLineageData"></div>
     <script type="application/json" id="portfolioLineageData">{portfolio_lineage_json}</script>
@@ -5698,9 +6625,10 @@ def generate_portal(
     <div class="filter-bar" style="justify-content:space-between">
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:1;min-width:200px">
         <input type="search" id="healthTabSearch" placeholder="Filter findings by model, workspace, or rule...">
-        <button type="button" class="chip-btn active" data-health-chip="all">All ({total_findings})</button>
+        <button type="button" class="chip-btn active" data-health-chip="all">All ({actionable_findings_total})</button>
         <button type="button" class="chip-btn" data-health-chip="bad">Critical ({crit_findings_cnt})</button>
         <button type="button" class="chip-btn" data-health-chip="warn">Warnings ({warn_findings_cnt})</button>
+        {advice_chip_html}
         {health_cat_chips_html}
       </div>
       <button type="button" class="lin-btn" data-export-gov-csv="1" style="white-space:nowrap">Export Backlog (.csv)</button>
@@ -5708,7 +6636,7 @@ def generate_portal(
     <div class="table-scroll sticky-table-scroll">
       <table class="data-table">
         <thead>
-          <tr><th>Semantic Model</th><th>Workspace</th><th>Severity</th><th>Finding</th><th>Recommended Action</th></tr>
+          <tr><th>Semantic Model</th><th>Workspace</th><th>Severity</th><th>Finding</th><th>Details &amp; Action</th></tr>
         </thead>
         <tbody>
           {''.join(health_rows) or '<tr><td colspan="5">Zero governance or refresh warnings across all documented models.</td></tr>'}
@@ -5739,12 +6667,43 @@ def generate_portal(
   var listWrap = document.getElementById("modelListWrap");
   var listBody = document.getElementById("modelListBody");
   var wsWrap = document.getElementById("modelWsGroups");
+  var scopeSelect = document.getElementById("scopeWsSelect");
+  var wsTabModelSelect = document.getElementById("wsTabModelSelect");
 
   var activeStatus = "all";
   var activeWs = "all";
   var activeView = (window.PbiStorage ? window.PbiStorage.get("pbidoc-v1-catalog-view") : null) || "grid";
   var sortDir = 1;
   var totalCount = {len(analyses)};
+  var totalWsAll = {total_ws};
+
+  function getActiveTabId() {{
+    var b = document.querySelector(".top-tab.active");
+    return b ? (b.getAttribute("data-tab") || "tab-portfolio") : "tab-portfolio";
+  }}
+
+  window.PbiGetScopeWs = function () {{
+    return activeWs === "all" ? "" : activeWs;
+  }};
+
+  window.PbiGetReturnHashParams = function () {{
+    var tab = getActiveTabId();
+    var p = "&from=" + encodeURIComponent(tab);
+    if (activeWs && activeWs !== "all") p += "&ws=" + encodeURIComponent(activeWs);
+    return p;
+  }};
+
+  function resolveWsOptionValue(raw) {{
+    if (!raw || raw === "all") return "all";
+    var needle = String(raw).trim();
+    var low = needle.toLowerCase();
+    if (!scopeSelect) return "all";
+    var opts = Array.from(scopeSelect.options);
+    var exact = opts.find(function (o) {{ return o.value === needle || o.value.toLowerCase() === low; }});
+    if (exact) return exact.value;
+    var byName = opts.find(function (o) {{ return (o.getAttribute("data-ws-name") || "") === low; }});
+    return byName ? byName.value : "all";
+  }}
 
   function setCatalogView(v) {{
     if (["grid", "list", "workspace"].indexOf(v) === -1) v = "grid";
@@ -5793,17 +6752,68 @@ def generate_portal(
     }}
   }}
 
+  function matchesModelScope(el) {{
+    return activeWs === "all" || el.getAttribute("data-ws-id") === activeWs;
+  }}
+
   function matchesFilter(el, q) {{
     var okStatus = activeStatus === "all" || el.getAttribute("data-status") === activeStatus;
-    var okWs = activeWs === "all" || el.getAttribute("data-ws") === activeWs;
+    var okWs = matchesModelScope(el);
     var okQ = !q || (el.getAttribute("data-search") || "").indexOf(q) !== -1;
     return okStatus && okWs && okQ;
+  }}
+
+  function updateScopedKpisAndBar() {{
+    var cardsInWs = Array.from(document.querySelectorAll('[data-model-item="card"]')).filter(matchesModelScope);
+    var reportsInWs = Array.from(document.querySelectorAll('#tab-workspaces tr[data-wstab-report="1"]')).filter(function (tr) {{
+      return activeWs === "all" || tr.getAttribute("data-ws-id") === activeWs;
+    }});
+    var brokenInWs = reportsInWs.filter(function (tr) {{ return tr.getAttribute("data-wstab-broken") === "1"; }}).length;
+    var findingsInWs = Array.from(document.querySelectorAll("#tab-health tr[data-health-sev]")).filter(function (tr) {{
+      var sv = tr.getAttribute("data-health-sev") || "";
+      if (sv === "info") return false;
+      if (activeWs === "all") return true;
+      var wsIds = (tr.getAttribute("data-ws-ids") || "").split("|");
+      return wsIds.indexOf("*") !== -1 || wsIds.indexOf(activeWs) !== -1;
+    }}).length;
+
+    var brLink = document.getElementById("scopeBrokenLink");
+    if (brLink) {{
+      brLink.textContent = brokenInWs + " broken report" + (brokenInWs === 1 ? "" : "s");
+      brLink.classList.toggle("has-alert", brokenInWs > 0);
+    }}
+    var fLink = document.getElementById("scopeFindingsLink");
+    if (fLink) {{
+      fLink.textContent = findingsInWs + " finding" + (findingsInWs === 1 ? "" : "s");
+    }}
+
+    var tblSum = 0, measSum = 0;
+    var srcSet = {{}};
+    cardsInWs.forEach(function (c) {{
+      tblSum += parseInt(c.getAttribute("data-tables") || "0", 10);
+      measSum += parseInt(c.getAttribute("data-measures") || "0", 10);
+      (c.getAttribute("data-sources") || "").split("|").forEach(function (s) {{ if (s) srcSet[s] = 1; }});
+    }});
+    var elWs = document.getElementById("kpiWsVal");
+    var elM = document.getElementById("kpiModelsVal");
+    var elR = document.getElementById("kpiReportsVal");
+    var elT = document.getElementById("kpiTablesVal");
+    var elMe = document.getElementById("kpiMeasuresVal");
+    var elS = document.getElementById("kpiSourcesVal");
+    if (elWs) elWs.textContent = activeWs === "all" ? String(totalWsAll) : "1";
+    if (elM) elM.textContent = String(cardsInWs.length);
+    if (elR) elR.textContent = String(reportsInWs.length);
+    if (elT) elT.textContent = String(tblSum);
+    if (elMe) elMe.textContent = String(measSum);
+    if (elS) elS.textContent = String(Object.keys(srcSet).length);
   }}
 
   function applyFilters() {{
     var q = (search && search.value || "").toLowerCase().trim();
     var shown = 0;
+    var inScopeModels = 0;
     document.querySelectorAll('[data-model-item="card"]').forEach(function (el) {{
+      if (matchesModelScope(el)) inScopeModels++;
       var ok = matchesFilter(el, q);
       el.style.display = ok ? "" : "none";
       if (ok) shown++;
@@ -5822,49 +6832,149 @@ def generate_portal(
       countLbl.innerHTML = "Showing <b>" + shown + "</b> of <b>" + totalCount + "</b> semantic models";
     }}
     var emptyMatchEl = document.getElementById("catalogEmptyMatch");
-    if (emptyMatchEl && totalCount > 0) {{
-      emptyMatchEl.style.display = shown === 0 ? "" : "none";
+    var emptyMsgEl = document.getElementById("catalogEmptyMsg");
+    var showRepBtn = document.getElementById("catalogShowReportsBtn");
+    if (emptyMatchEl) {{
+      if (shown === 0 && (totalCount > 0 || activeWs !== "all")) {{
+        var wsRepCnt = 0;
+        if (activeWs !== "all" && scopeSelect) {{
+          var selOpt = scopeSelect.options[scopeSelect.selectedIndex];
+          wsRepCnt = selOpt ? parseInt(selOpt.getAttribute("data-ws-reports") || "0", 10) : 0;
+        }}
+        if (activeWs !== "all" && inScopeModels === 0 && wsRepCnt > 0 && !q && activeStatus === "all") {{
+          if (emptyMsgEl) emptyMsgEl.textContent = "No semantic models in this workspace. It has " + wsRepCnt + " report" + (wsRepCnt === 1 ? "" : "s") + ".";
+          if (showRepBtn) showRepBtn.style.display = "";
+        }} else {{
+          if (emptyMsgEl) emptyMsgEl.textContent = "No semantic models match the active search or filter.";
+          if (showRepBtn) showRepBtn.style.display = "none";
+        }}
+        emptyMatchEl.style.display = "";
+      }} else {{
+        emptyMatchEl.style.display = "none";
+      }}
     }}
     if (resetBtn) {{
       resetBtn.style.display = (q || activeStatus !== "all" || activeWs !== "all") ? "" : "none";
     }}
+    updateScopedKpisAndBar();
   }}
 
   // Tab 2 (Workspaces & Reports) live filtering
   var wsTabSearch = document.getElementById("wsTabSearch");
   var wsTabChip = "all";
+  var wsTabModel = "all";
   function applyWsTabFilters() {{
     var wq = (wsTabSearch && wsTabSearch.value || "").toLowerCase().trim();
     document.querySelectorAll("#tab-workspaces tr[data-wstab-row]").forEach(function (tr) {{
+      var okWs = activeWs === "all" || tr.getAttribute("data-ws-id") === activeWs;
+      var okMdl = wsTabModel === "all" || !tr.hasAttribute("data-rep-model") || tr.getAttribute("data-rep-model") === wsTabModel;
       var okQ = !wq || (tr.getAttribute("data-wstab-search") || "").indexOf(wq) !== -1;
       var okC = wsTabChip === "all" ||
         (wsTabChip === "broken" && tr.getAttribute("data-wstab-broken") === "1") ||
         (wsTabChip === "cross" && tr.getAttribute("data-wstab-cross") === "1");
-      tr.style.display = (okQ && okC) ? "" : "none";
+      tr.style.display = (okWs && okMdl && okQ && okC) ? "" : "none";
     }});
-    if (wq || wsTabChip !== "all") {{
+    if (wq || wsTabChip !== "all" || wsTabModel !== "all") {{
       document.querySelectorAll("#tab-workspaces details.section-accordion").forEach(function (det) {{
         var hasMatch = Array.from(det.querySelectorAll("tr[data-wstab-row]")).some(function (r) {{ return r.style.display !== "none"; }});
         if (hasMatch) det.open = true;
       }});
     }}
   }}
+  window.PbiGetVisibleReportIds = function () {{
+    return Array.from(document.querySelectorAll('#tab-workspaces tr[data-wstab-report="1"]'))
+      .filter(function (tr) {{ return tr.style.display !== "none"; }})
+      .map(function (tr) {{ return tr.getAttribute("data-report-id"); }})
+      .filter(Boolean);
+  }};
   if (wsTabSearch) wsTabSearch.addEventListener("input", applyWsTabFilters);
+  if (wsTabModelSelect) {{
+    wsTabModelSelect.addEventListener("change", function () {{
+      wsTabModel = wsTabModelSelect.value || "all";
+      applyWsTabFilters();
+    }});
+  }}
 
-  // Tab 4 (Governance & Health) live filtering
+  // Tab 4 (Governance & Health) live filtering + workspace-scoped chip counts
   var healthSearch = document.getElementById("healthTabSearch");
   var healthChip = "all";
   var healthCatChip = "all";
+  function rowMatchesHealthWs(tr) {{
+    if (activeWs === "all") return true;
+    var wsIds = (tr.getAttribute("data-ws-ids") || "").split("|");
+    return wsIds.indexOf("*") !== -1 || wsIds.indexOf(activeWs) !== -1;
+  }}
   function applyHealthFilters() {{
     var hq = (healthSearch && healthSearch.value || "").toLowerCase().trim();
-    document.querySelectorAll("#tab-health tr[data-health-sev]").forEach(function (tr) {{
-      var okSev = healthChip === "all" || tr.getAttribute("data-health-sev") === healthChip;
-      var okCat = healthCatChip === "all" || tr.getAttribute("data-health-cat") === healthCatChip;
+    var allRows = Array.from(document.querySelectorAll("#tab-health tr[data-health-sev]"));
+    var scCrit = 0, scWarn = 0, scInfo = 0;
+    var scCats = {{}};
+    allRows.forEach(function (tr) {{
+      if (!rowMatchesHealthWs(tr)) return;
+      var sv = tr.getAttribute("data-health-sev") || "";
+      var cat = tr.getAttribute("data-health-cat") || "";
+      if (sv === "bad") scCrit++;
+      else if (sv === "info") scInfo++;
+      else scWarn++;
+      if (sv !== "info" && cat) {{
+        scCats[cat] = (scCats[cat] || 0) + 1;
+      }}
+    }});
+    var scAct = scCrit + scWarn;
+
+    var btnAll = document.querySelector('[data-health-chip="all"]');
+    var btnCrit = document.querySelector('[data-health-chip="bad"]');
+    var btnWarn = document.querySelector('[data-health-chip="warn"]');
+    var btnInfo = document.querySelector('[data-health-chip="info"]');
+    if (btnAll) btnAll.textContent = "All (" + scAct + ")";
+    if (btnCrit) btnCrit.textContent = "Critical (" + scCrit + ")";
+    if (btnWarn) btnWarn.textContent = "Warnings (" + scWarn + ")";
+    if (btnInfo) {{
+      btnInfo.textContent = "Advice (" + scInfo + ")";
+      btnInfo.style.display = scInfo > 0 ? "" : "none";
+      if (scInfo === 0 && healthChip === "info") {{
+        healthChip = "all";
+        document.querySelectorAll("[data-health-chip]").forEach(function (b) {{
+          b.classList.toggle("active", b.getAttribute("data-health-chip") === "all");
+        }});
+      }}
+    }}
+    document.querySelectorAll("[data-health-cat-chip]").forEach(function (cb) {{
+      var ck = cb.getAttribute("data-health-cat-chip") || "";
+      var clbl = cb.getAttribute("data-cat-label") || ck;
+      var cnt = scCats[ck] || 0;
+      cb.textContent = clbl + " (" + cnt + ")";
+      cb.style.display = (cnt > 0 && healthChip !== "info") ? "" : "none";
+      if (cnt === 0 && healthCatChip === ck) {{
+        healthCatChip = "all";
+        cb.classList.remove("active");
+      }}
+    }});
+
+    allRows.forEach(function (tr) {{
+      var rowSev = tr.getAttribute("data-health-sev") || "";
+      var okSev = healthChip === "all" ? (rowSev !== "info") : (rowSev === healthChip);
+      var okCat = (healthChip === "info") || healthCatChip === "all" || tr.getAttribute("data-health-cat") === healthCatChip;
+      var okWs = rowMatchesHealthWs(tr);
       var okQ = !hq || (tr.getAttribute("data-health-search") || "").indexOf(hq) !== -1;
-      tr.style.display = (okSev && okCat && okQ) ? "" : "none";
+      tr.style.display = (okSev && okCat && okWs && okQ) ? "" : "none";
     }});
   }}
   if (healthSearch) healthSearch.addEventListener("input", applyHealthFilters);
+
+  function setActiveWorkspace(wsVal, syncHash) {{
+    activeWs = resolveWsOptionValue(wsVal);
+    if (scopeSelect) scopeSelect.value = activeWs;
+    applyFilters();
+    applyWsTabFilters();
+    applyHealthFilters();
+    if (syncHash && window.PbiHash) {{
+      window.PbiHash.set(window.PbiHash.build(getActiveTabId(), {{ ws: activeWs === "all" ? "" : activeWs }}));
+    }}
+  }}
+  window.PbiApplyHashScope = function (wsVal) {{
+    setActiveWorkspace(wsVal || "all", false);
+  }};
 
   setCatalogView(activeView);
   if (search) search.addEventListener("input", applyFilters);
@@ -5874,35 +6984,83 @@ def generate_portal(
       applySort(sortSelect.value, 1);
     }});
   }}
-  var wsSelect = document.getElementById("catalogWsSelect");
-  if (wsSelect) {{
-    wsSelect.addEventListener("change", function () {{
-      activeWs = wsSelect.value || "all";
-      applyFilters();
+  if (scopeSelect) {{
+    scopeSelect.addEventListener("change", function () {{
+      setActiveWorkspace(scopeSelect.value || "all", true);
+    }});
+  }}
+  var showRepBtnInit = document.getElementById("catalogShowReportsBtn");
+  if (showRepBtnInit) {{
+    showRepBtnInit.addEventListener("click", function () {{
+      if (window.PbiActivateTopTab) window.PbiActivateTopTab("tab-workspaces", true);
     }});
   }}
   if (resetBtn) {{
     resetBtn.addEventListener("click", function () {{
       if (search) search.value = "";
       activeStatus = "all";
-      activeWs = "all";
-      if (wsSelect) wsSelect.value = "all";
       document.querySelectorAll("[data-status-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-status-chip") === "all"); }});
-      document.querySelectorAll("[data-ws-chip]").forEach(function (b) {{ b.classList.remove("active"); }});
-      applyFilters();
+      setActiveWorkspace("all", true);
     }});
   }}
+
+  // Initialize scope from URL hash (#tab-...&ws=<id>) with legacy ?ws=<name> fallback
   try {{
-    var initWsParam = (new URLSearchParams(location.search || "").get("ws") || "").trim().toLowerCase();
-    if (initWsParam) {{
-      activeWs = initWsParam;
-      if (wsSelect) wsSelect.value = initWsParam;
-      document.querySelectorAll("[data-ws-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-ws-chip") === activeWs); }});
+    var phInit = window.PbiHash ? window.PbiHash.parse() : {{ base: "", params: {{}} }};
+    var initWs = (phInit.params && phInit.params.ws) || (new URLSearchParams(location.search || "").get("ws") || "");
+    if (initWs) {{
+      setActiveWorkspace(initWs, false);
+    }} else {{
       applyFilters();
+      applyWsTabFilters();
+      applyHealthFilters();
     }}
-  }} catch (e) {{}}
+  }} catch (e) {{
+    applyFilters();
+    applyWsTabFilters();
+    applyHealthFilters();
+  }}
 
   document.addEventListener("click", function (e) {{
+    // Carry originating tab & scope when navigating to a model page
+    var mdlLink = e.target.closest('a[href^="models/"]');
+    if (mdlLink && !mdlLink.hasAttribute("download")) {{
+      var rawHref = mdlLink.getAttribute("href") || "";
+      var parts = rawHref.split("#");
+      var basePath = parts[0];
+      var secAnchor = (parts[1] || "sec-overview").split("&")[0] || "sec-overview";
+      var newHash = window.PbiHash.build(secAnchor, {{ from: getActiveTabId(), ws: activeWs === "all" ? "" : activeWs }});
+      var dest = basePath + "#" + newHash;
+      if (window.PBIDOC_SHELL && typeof window.PBIDOC_SHELL.nav === "function") {{
+        e.preventDefault();
+        window.PbiNavigate(dest);
+      }} else {{
+        mdlLink.setAttribute("href", dest);
+      }}
+      return;
+    }}
+
+    var scopeJump = e.target.closest("[data-scope-jump]");
+    if (scopeJump) {{
+      var sj = scopeJump.getAttribute("data-scope-jump");
+      if (sj === "broken") {{
+        if (window.PbiActivateTopTab) window.PbiActivateTopTab("tab-workspaces", true);
+        wsTabChip = "broken";
+        document.querySelectorAll("[data-wstab-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-wstab-chip") === "broken"); }});
+        applyWsTabFilters();
+      }} else if (sj === "findings") {{
+        if (window.PbiActivateTopTab) window.PbiActivateTopTab("tab-health", true);
+      }}
+      return;
+    }}
+
+    var kpiTab = e.target.closest("[data-kpi-tab]");
+    if (kpiTab) {{
+      var kt = kpiTab.getAttribute("data-kpi-tab");
+      if (kt && window.PbiActivateTopTab) window.PbiActivateTopTab(kt, true);
+      return;
+    }}
+
     var wtb = e.target.closest("[data-wstab-chip]");
     if (wtb) {{
       wsTabChip = wtb.getAttribute("data-wstab-chip");
@@ -5913,7 +7071,7 @@ def generate_portal(
     var hcb = e.target.closest("[data-health-chip]");
     if (hcb) {{
       healthChip = hcb.getAttribute("data-health-chip");
-      if (healthChip === "all") {{
+      if (healthChip === "all" || healthChip === "info") {{
         healthCatChip = "all";
         document.querySelectorAll("[data-health-cat-chip]").forEach(function (b) {{ b.classList.remove("active"); }});
       }}
@@ -5952,13 +7110,6 @@ def generate_portal(
       document.querySelectorAll("[data-status-chip]").forEach(function (b) {{ b.classList.toggle("active", b === sb); }});
       applyFilters();
       return;
-    }}
-    var wb = e.target.closest("[data-ws-chip]");
-    if (wb) {{
-      var val = wb.getAttribute("data-ws-chip");
-      activeWs = (activeWs === val) ? "all" : val;
-      document.querySelectorAll("[data-ws-chip]").forEach(function (b) {{ b.classList.toggle("active", b.getAttribute("data-ws-chip") === activeWs); }});
-      applyFilters();
     }}
   }});
 }})();

@@ -1630,8 +1630,6 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         '<option value="measures" selected>Sort: Most DAX Measures</option>',
         1,
     )
-    # Open Tab 2 accordions in the compact demo so visitors immediately see X-Ray, Dataflows & Fabric Notebooks
-    idx_html = idx_html.replace('<details class="section-accordion">', '<details class="section-accordion" open>')
     idx_html = idx_html.replace("</main>", "</main>" + demo_about_section, 1)
     idx_html = idx_html.replace(
         "</body>",

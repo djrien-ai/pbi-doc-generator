@@ -660,11 +660,15 @@ STUDIO_HTML = r"""<!DOCTYPE html>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkAccess" style="margin-top:3px">
-            <span><b>Include user permissions &amp; refresh history</b> <span style="color:var(--fg-muted)">- also fetches who has Admin/Member/Viewer access on each workspace &amp; dataset plus latest refresh status (slower on large tenants).</span></span>
+            <span><b>Include user permissions</b> <span style="color:var(--fg-muted)">- also fetches who has Admin/Member/Viewer access on each workspace &amp; dataset (slower on large tenants).</span></span>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkProExportFallback" style="margin-top:3px">
             <span><b>Enable Pro-workspace .pbix export fallback (when Fabric API is blocked)</b> <span style="color:var(--fg-muted)">- opt-in fallback for shared Power BI Pro workspaces where Fabric TMDL API is unavailable; temporarily exports a bound .pbix and deletes it immediately after parsing.</span></span>
+          </label>
+          <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
+            <input type="checkbox" id="chkModelSize" style="margin-top:3px">
+            <span><b>Include model size</b> <span style="color:var(--fg-muted)">- runs 2 read-only metadata queries per model against Power BI Service capacity to measure table and column memory footprint (off by default).</span></span>
           </label>
           <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer">
             <input type="checkbox" id="chkAnon" style="margin-top:3px">
@@ -1549,6 +1553,7 @@ async function runScanAndBuild() {
     follow_outside: document.getElementById("chkFollowOutside") ? document.getElementById("chkFollowOutside").checked : false,
     include_access: document.getElementById("chkAccess").checked,
     pro_export_fallback: document.getElementById("chkProExportFallback") ? document.getElementById("chkProExportFallback").checked : false,
+    include_model_size: document.getElementById("chkModelSize") ? document.getElementById("chkModelSize").checked : false,
     anonymous: document.getElementById("chkAnon").checked
   });
   if (!res.ok) {
@@ -1983,6 +1988,8 @@ _PHASE_META = {
     "reports": ("Report Layouts", "Reading Report Visual Layouts & Thin-Report DAX", 1.00),
     "dataflows": ("Dataflows", "Reading Dataflow Gen1/Gen2 M Definitions", 1.00),
     "fabric": ("Fabric Items", "Reading Fabric Notebooks & Lakehouse Tables", 0.60),
+    "refresh": ("Refresh History", "Reading Refresh History & Schedules", 0.35),
+    "model_size": ("Model Size", "Reading Model Size (Power BI Service)", 0.50),
     "portal": ("Build Portal", "Building Interactive Documentation & Lineage Portal", 0.08),
 }
 
@@ -2001,12 +2008,22 @@ class StudioState:
         self._reports_count_cache: int = 0
         self._prog: dict = {}
 
-    def start_scan_progress(self, workspaces_count: int, include_reports: bool, include_dataflows: bool) -> None:
+    def start_scan_progress(
+        self,
+        workspaces_count: int,
+        include_reports: bool,
+        include_dataflows: bool,
+        include_model_size: bool = False,
+    ) -> None:
         order = ["inventory", "models"]
         if include_reports:
             order.append("reports")
         if include_dataflows:
             order.append("dataflows")
+        order.append("fabric")
+        order.append("refresh")
+        if include_model_size:
+            order.append("model_size")
         order.append("portal")
         with self._prog_lock:
             self._prog = {
@@ -2050,6 +2067,10 @@ class StudioState:
                     phases["reports"]["total"] = r_tot
                 if "dataflows" in phases and phases["dataflows"]["status"] == "pending":
                     phases["dataflows"]["total"] = df_tot
+                if "refresh" in phases and phases["refresh"]["status"] == "pending":
+                    phases["refresh"]["total"] = m_tot
+                if "model_size" in phases and phases["model_size"]["status"] == "pending":
+                    phases["model_size"]["total"] = m_tot
                 if "portal" in phases and phases["portal"]["status"] == "pending":
                     phases["portal"]["total"] = max(1, m_tot * 2)
 
@@ -2815,6 +2836,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                 ws_ids = body.get("workspace_ids") or None
                 inc_rep = bool(body.get("include_reports", True))
                 inc_df = bool(body.get("include_dataflows", True))
+                inc_model_size = bool(body.get("include_model_size", False))
                 with state._op_lock:
                     if state.busy:
                         self._json({"ok": False, "error": "A scan is already running."})
@@ -2825,6 +2847,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                         workspaces_count=len(ws_ids) if ws_ids else 1,
                         include_reports=inc_rep,
                         include_dataflows=inc_df,
+                        include_model_size=inc_model_size,
                     )
 
                 def _worker() -> None:
@@ -2872,6 +2895,19 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
                             )
                         except Exception as fab_exc:
                             state.log(f"Fabric notebooks/tables scan skipped: {mask_secrets(str(fab_exc))[:160]}")
+                        try:
+                            scanner.scan_refresh_telemetry(
+                                workspace_ids=ws_ids,
+                            )
+                        except Exception as ref_exc:
+                            state.log(f"Refresh telemetry scan skipped: {mask_secrets(str(ref_exc))[:160]}")
+                        if inc_model_size:
+                            try:
+                                scanner.scan_service_model_sizes(
+                                    workspace_ids=ws_ids,
+                                )
+                            except Exception as sz_exc:
+                                state.log(f"Service model size scan skipped: {mask_secrets(str(sz_exc))[:160]}")
                         state.invalidate_cache()
                         state.log("Building interactive HTML documentation & lineage portal...")
                         state.update_scan_progress({"phase": "portal", "done": 0, "item": "Analyzing semantic models..."})
