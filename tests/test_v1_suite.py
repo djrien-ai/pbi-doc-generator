@@ -2883,7 +2883,7 @@ def test_v12_ui_contracts_and_zero_regression() -> None:
         assert 'studio-only-link" style="display:none"' in clean_idx_html or 'studio-only-link" href="/#mcp" style="display:none' in clean_idx_html
         clean_model_html = next((tmp / "clean_pbi" / "portal" / "models").glob("*.html")).read_text(encoding="utf-8")
         assert "data-export-csx" not in clean_model_html
-        assert 'id="csxCleanupData"' not in clean_model_html
+        assert 'id="cleanupDialogData"' not in clean_model_html
 
         # 3. Enriched Demo / Fabric portal contracts
         demo_dir = tmp / "demo_v12"
@@ -2893,7 +2893,11 @@ def test_v12_ui_contracts_and_zero_regression() -> None:
         demo_css = (demo_dir / "portal" / "assets" / "portal.css").read_text(encoding="utf-8")
         demo_lin_js = (demo_dir / "portal" / "assets" / "lineage_widget.js").read_text(encoding="utf-8")
 
-        assert "data-export-csx=" in demo_otif_html and 'id="csxCleanupData"' in demo_otif_html
+        assert "data-export-csx" not in demo_otif_html
+        assert 'data-open-cleanup-dialog="columns"' in demo_otif_html
+        assert 'data-open-cleanup-dialog="measures"' in demo_otif_html
+        assert 'data-open-cleanup-dialog="both"' in demo_otif_html
+        assert 'id="cleanupDialogData"' in demo_otif_html
         assert ".csx-export-btn" in demo_css[demo_css.index("@media print") :]
         assert 'id="customVisualsInventory"' in demo_idx_html
         cv_sec = re.search(r'<details[^>]+id="customVisualsInventory"[\s\S]*?</details>', demo_idx_html)
@@ -3914,6 +3918,7 @@ def test_v13_backend_contracts():
     import zipfile
     from unittest.mock import patch
 
+    import re as _re
     from pbi_catalog.analyzer import analyze_model
     from pbi_catalog.api import CapacityLimitExceededError, HttpResponse, PowerBiReadOnlyClient
     from pbi_catalog.bpa_rules import get_bpa_rule_catalog, run_bpa_rules
@@ -5397,6 +5402,235 @@ def test_v13_step_b_arrow_service_size_and_ui_contracts():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_v13_step_c_cleanup_dialog_and_special_names():
+    """Verify Step C unified cleanup dialog data, C# escaping, Hidden-page-only exclusion, and grey unavailable states."""
+    import re as _re
+    from pbi_catalog.analyzer import analyze_model
+    from pbi_catalog.mcp_tools import generate_cleanup_csx
+    from pbi_catalog.portal import PORTAL_COMMON_JS, generate_portal
+    from pbi_catalog.store import CatalogStore
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v13_step_c_"))
+    try:
+        store = CatalogStore(tmp / "cat_c")
+        special_tbl = 'Sales "Q1" (Réel)\\2026'
+        special_col = 'Cost "Net" (EUR)\\Tax'
+        accent_col = "Café Ratio (é/è)"
+        special_meas = 'Margin "Gross" (Réel)\\YTD'
+
+        tmdl_special = {
+            "definition/tables/Special.tmdl": (
+                f"table '{special_tbl}'\n"
+                "\tcolumn ActiveCol\n\t\tdataType: int64\n\t\tsourceColumn: ActiveCol\n"
+                "\tcolumn HiddenOnlyCol\n\t\tdataType: string\n\t\tsourceColumn: HiddenOnlyCol\n"
+                f"\tcolumn '{special_col}'\n\t\tdataType: double\n\t\tsourceColumn: CostNet\n"
+                f"\tcolumn '{accent_col}'\n\t\tdataType: string\n\t\tsourceColumn: CafeRatio\n"
+                "\tmeasure 'Used Measure' = SUM('" + special_tbl + "'[ActiveCol])\n\t\tformatString: #,0\n"
+                "\tmeasure 'HiddenOnlyMeas' = COUNTROWS('" + special_tbl + "')\n\t\tformatString: #,0\n"
+                f"\tmeasure '{special_meas}' = [Used Measure] * 2\n\t\tformatString: #,0\n"
+                "\tpartition Special = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet\n\t\t\t\tSource = Sql.Database(\"demo\", \"DB\")\n\t\t\tin Source\n"
+            ),
+        }
+        store.write_tmdl_bundle("Special Model", "ds-sp", tmdl_special)
+        store.write_tmdl_bundle("NoLayout Model", "ds-nl", tmdl_special)
+        store.write_vpax_metrics(
+            "ds-sp",
+            {
+                "source": "service",
+                "source_label": "Model size (Power BI Service)",
+                "is_ram": True,
+                "imported_at": "2026-12-30T14:00:00Z",
+                "model": {"total_size_bytes": 10_485_760, "total_size_mb": 10.0, "ri_violations_count": None},
+                "tables": {special_tbl: {"total_size_bytes": 10_485_760, "total_size_mb": 10.0, "pct_of_model": 100.0}},
+                "columns": {
+                    f"{special_tbl}[{special_col}]": {"table": special_tbl, "column": special_col, "total_size_bytes": 3_145_728, "cardinality": None},
+                    f"{special_tbl}[{accent_col}]": {"table": special_tbl, "column": accent_col, "total_size_bytes": 2_097_152, "cardinality": None},
+                },
+            },
+        )
+        store.write_report_layout(
+            "rep-sp",
+            {
+                "layout_version": 3,
+                "pages": [
+                    {
+                        "name": "Main Page",
+                        "hidden": False,
+                        "page_type": "Default",
+                        "visuals": [
+                            {"id": "v1", "type": "card", "title": "Used", "fields": [{"entity": special_tbl, "property": "Used Measure", "kind": "measure"}]},
+                        ],
+                    },
+                    {
+                        "name": "Secret Draft",
+                        "hidden": True,
+                        "page_type": "Default",
+                        "visuals": [
+                            {
+                                "id": "v2",
+                                "type": "tableEx",
+                                "title": "Hidden Only",
+                                "fields": [
+                                    {"entity": special_tbl, "property": "HiddenOnlyCol", "kind": "column"},
+                                    {"entity": special_tbl, "property": "HiddenOnlyMeas", "kind": "measure"},
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        )
+        st = store.load()
+        st["workspaces"] = {"ws-c": {"id": "ws-c", "name": "Cleanup WS", "capacity_sku": "F64"}}
+        st["models"] = {
+            "ds-sp": {"id": "ds-sp", "name": "Special Model", "workspace_id": "ws-c", "workspace": "Cleanup WS", "definition_status": "ok"},
+            "ds-nl": {"id": "ds-nl", "name": "NoLayout Model", "workspace_id": "ws-c", "workspace": "Cleanup WS", "definition_status": "ok"},
+        }
+        st["reports"] = {
+            "rep-sp": {"id": "rep-sp", "name": "Special Report", "workspace_id": "ws-c", "workspace": "Cleanup WS", "dataset_id": "ds-sp"},
+        }
+        store.save(st)
+
+        # 1. Verify Python generate_cleanup_csx escaping & zero Delete() in hide mode & Hidden-page-only excluded
+        analysis_sp = analyze_model(
+            st["models"]["ds-sp"],
+            store.read_tmdl_bundle("Special Model", "ds-sp"),
+            reports=[{"id": "rep-sp", "name": "Special Report", "workspace": "Cleanup WS", "workspace_id": "ws-c", "layout": store.read_report_layout("rep-sp")}],
+            vpax_metrics=store.read_vpax_metrics("ds-sp"),
+        )
+        csx_hide = generate_cleanup_csx(analysis_sp, action="hide", field_type="all")["script_csx"]
+        csx_del = generate_cleanup_csx(analysis_sp, action="delete", field_type="all")["script_csx"]
+        assert "Delete()" not in csx_hide, "Hide script must never contain Delete() even as comments"
+        assert 'Sales \\"Q1\\" (Réel)\\\\2026' in csx_hide
+        assert 'Cost \\"Net\\" (EUR)\\\\Tax' in csx_hide
+        assert "Café Ratio (é/è)" in csx_hide
+        assert 'Margin \\"Gross\\" (Réel)\\\\YTD' in csx_hide
+        assert "HiddenOnlyCol" not in csx_hide and "HiddenOnlyMeas" not in csx_hide
+        assert "m.Delete();" in csx_del and "c.Delete();" in csx_del
+        assert "HiddenOnlyCol" not in csx_del and "HiddenOnlyMeas" not in csx_del
+
+        # 2. Portal HTML checks: 3 entry points, zero direct export, per-column RAM bytes, Hidden-page-only absent
+        idx = generate_portal(store)
+        models_dir = idx.parent / "models"
+        sp_html = next(p for p in models_dir.glob("*.html") if "special-model" in p.name).read_text(encoding="utf-8")
+        nl_html = next(p for p in models_dir.glob("*.html") if "nolayout-model" in p.name).read_text(encoding="utf-8")
+
+        assert "data-export-csx" not in sp_html and "Export Cleanup (.csx)" not in sp_html
+        assert "data-export-csx" not in PORTAL_COMMON_JS
+        assert 'data-open-cleanup-dialog="columns"' in sp_html
+        assert 'data-open-cleanup-dialog="measures"' in sp_html
+        assert 'data-open-cleanup-dialog="both"' in sp_html
+        assert sp_html.count("Clean up unused fields...") == 3
+
+        m_json = _re.search(r'<script type="application/json" id="cleanupDialogData">(.*?)</script>', sp_html, _re.S)
+        assert m_json is not None
+        dlg_data = json.loads(m_json.group(1).replace("<\\/", "</"))
+        assert dlg_data["ram_savings_applicable"] is True
+        col_names = [c["name"] for c in dlg_data["columns"]]
+        meas_names = [m["name"] for m in dlg_data["measures"]]
+        assert special_col in col_names and accent_col in col_names
+        assert special_meas in meas_names
+        assert "HiddenOnlyCol" not in col_names, "Hidden page only column must NEVER be in cleanup dialog list"
+        assert "HiddenOnlyMeas" not in meas_names, "Hidden page only measure must NEVER be in cleanup dialog list"
+        by_c = {c["name"]: c for c in dlg_data["columns"]}
+        assert by_c[special_col]["size_bytes"] == 3_145_728 and by_c[special_col]["ram_eligible"] is True
+        assert by_c[accent_col]["size_bytes"] == 2_097_152 and by_c[accent_col]["ram_eligible"] is True
+
+        # 3. Model WITHOUT scanned report layouts: grey keyboard-focusable Unused + Clean up buttons with exact Studio checkbox name
+        assert 'id="cleanupDialogData"' not in nl_html
+        assert 'aria-disabled="true" data-unavailable-note="colUnavailableNote"' in nl_html
+        assert 'aria-disabled="true" data-unavailable-note="daxUnavailableNote"' in nl_html
+        assert 'aria-disabled="true" data-open-cleanup-dialog="both" data-unavailable-note="cleanupUnavailableNote"' in nl_html
+        assert "Include report visual layouts &amp; report-level DAX" in nl_html
+        # Ensure buttons are NOT native disabled (so Tab keyboard focus works)
+        for seg in _re.findall(r'<button[^>]*is-unavailable[^>]*>', nl_html):
+            assert " disabled" not in seg, f"Grey unavailable button must use aria-disabled, not native disabled: {seg}"
+
+        # 4. Step C Corrections (1-4): Delete dependencies (direct & indirect), code-injection sanitization, sticky footer, Close style
+        from pbi_catalog.mcp_tools import _cs_comment_sanitize, _cs_escape, compute_unused_dependents
+
+        tmdl_deps = {
+            "definition/tables/BaseTbl.tmdl": (
+                "table BaseTbl\n"
+                "\tcolumn Id\n\t\tdataType: int64\n\t\tsourceColumn: Id\n"
+                "\tmeasure ActiveKPI = COUNTROWS(BaseTbl)\n\t\tformatString: #,0\n"
+                "\tmeasure ZBase = SUM(BaseTbl[Id])\n\t\tformatString: #,0\n"
+                "\tmeasure ZDerived = [ZBase] * 2\n\t\tformatString: #,0\n"
+                "\tpartition BaseTbl = m\n\t\tmode: import\n\t\tsource = let Source = #table({}, {}) in Source\n"
+            ),
+            "definition/tables/OtherTbl.tmdl": (
+                "table OtherTbl\n"
+                "\tcolumn Tag\n\t\tdataType: string\n\t\tsourceColumn: Tag\n"
+                "\tmeasure ZTop = [ZDerived] + 1\n\t\tformatString: #,0\n"
+                "\tpartition OtherTbl = m\n\t\tmode: import\n\t\tsource = let Source = #table({}, {}) in Source\n"
+            ),
+        }
+        store.write_tmdl_bundle("DepModel", "ds-dep", tmdl_deps)
+        store.write_report_layout(
+            "rep-dep",
+            {
+                "layout_version": 3,
+                "pages": [
+                    {
+                        "name": "P1",
+                        "visuals": [{"id": "v1", "type": "card", "title": "Active", "fields": [{"entity": "BaseTbl", "property": "ActiveKPI", "kind": "measure"}]}],
+                    }
+                ],
+            },
+        )
+        evil_name = "X\nModel.Tables[0].Delete(); //\r\u0085\u2028\u2029"
+        a_dep = analyze_model(
+            {"id": "ds-dep", "name": evil_name, "workspace_id": "ws-c", "workspace": "WS\u2028Inject"},
+            store.read_tmdl_bundle("DepModel", "ds-dep"),
+            reports=[{"id": "rep-dep", "name": "R", "workspace": "WS", "workspace_id": "ws-c", "layout": store.read_report_layout("rep-dep")}],
+        )
+        # (a) Correction 1: direct + indirect dependents block Delete via include_fields, exclude_fields, and table
+        del_inc = generate_cleanup_csx(a_dep, action="delete", include_fields=["ZBase"])
+        assert del_inc.get("blocked") is True and del_inc["script_csx"] == ""
+        assert "BaseTbl[ZDerived]" in del_inc["missing_dependents"]
+        assert "OtherTbl[ZTop]" in del_inc["missing_dependents"]
+        del_exc = generate_cleanup_csx(a_dep, action="delete", exclude_fields=["ZTop"])
+        assert del_exc.get("blocked") is True and del_exc["script_csx"] == ""
+        assert "OtherTbl[ZTop]" in del_exc["missing_dependents"]
+        del_tbl = generate_cleanup_csx(a_dep, action="delete", table="BaseTbl")
+        assert del_tbl.get("blocked") is True and del_tbl["script_csx"] == ""
+        assert "OtherTbl[ZTop]" in del_tbl["missing_dependents"]
+        # Selecting all 3 allows Delete (leaf-first: ZTop -> ZDerived -> ZBase)
+        del_all = generate_cleanup_csx(a_dep, action="delete", include_fields=["ZBase", "ZDerived", "ZTop"])
+        assert not del_all.get("blocked") and del_all["script_csx"]
+        assert del_all["script_csx"].index("ZTop") < del_all["script_csx"].index("ZDerived") < del_all["script_csx"].index("ZBase")
+        # Hide remains allowed for ZBase alone!
+        hide_base = generate_cleanup_csx(a_dep, action="hide", include_fields=["ZBase"])
+        assert not hide_base.get("blocked") and "m.IsHidden = true;" in hide_base["script_csx"]
+
+        # (b) Correction 2: Code-injection via model/workspace/field names neutralized in comments & literals
+        for ln in hide_base["script_csx"].splitlines():
+            assert not ln.lstrip().startswith("Model.Tables[0].Delete()"), f"Comment injection leaked executable line: {ln!r}"
+        assert "\u0085" not in hide_base["script_csx"] and "\u2028" not in hide_base["script_csx"] and "\u2029" not in hide_base["script_csx"]
+        tricky_names = [
+            'X\nModel.Tables[0].Delete(); //',
+            'Line\r\nBreak\u0085Next\u2028Para\u2029End',
+            'Quote "A" \\ Backslash (Paren) [Brack] Café é/è',
+            'Ctrl\x00Null\x07Bell\tTab\x1fSep\x7fDel',
+        ]
+        for tn in tricky_names:
+            esc_v = _cs_escape(tn)
+            assert "\n" not in esc_v and "\r" not in esc_v and "\u0085" not in esc_v and "\u2028" not in esc_v and "\u2029" not in esc_v
+            cmt_v = _cs_comment_sanitize(tn)
+            assert "\n" not in cmt_v and "\r" not in cmt_v and "\u0085" not in cmt_v and "\u2028" not in cmt_v and "\u2029" not in cmt_v
+
+        # (c) Correction 3 & 4: Sticky footer outside scroll area, preventScroll, preselected type first, styled Close button
+        assert 'class="pbi-modal-ftr"' in PORTAL_COMMON_JS
+        assert "preventScroll: true" in PORTAL_COMMON_JS
+        assert 'initialScope === "measures"' in PORTAL_COMMON_JS
+        assert 'class="pbi-modal-close-btn" id="cleanupCloseBtn"' in PORTAL_COMMON_JS
+        assert "#cleanupSelectDepsBtn" in PORTAL_COMMON_JS
+
+        print("  [v1.3 Step C] unified cleanup dialog data, Delete dependency blocker, C# injection guard, sticky footer, Close style & grey unavailable controls: OK")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -5424,4 +5658,5 @@ if __name__ == "__main__":
     test_v123_correctness_and_hardening()
     test_v13_backend_contracts()
     test_v13_step_b_arrow_service_size_and_ui_contracts()
-    print("ALL 26 V1.3 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v13_step_c_cleanup_dialog_and_special_names()
+    print("ALL 27 V1.3 TEST SUITES PASSED SUCCESSFULLY!")

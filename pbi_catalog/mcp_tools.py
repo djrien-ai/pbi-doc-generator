@@ -34,15 +34,43 @@ def _unquote(name: str) -> str:
     return (name or "").strip().strip("'").replace("''", "'")
 
 
+_LINE_BREAK_CHARS = frozenset({"\r", "\n", "\u0085", "\u2028", "\u2029"})
+
+
+def _cs_comment_sanitize(value: str) -> str:
+    """Sanitize a string for single-line C# // comments (eliminates all newline/control code injection vectors)."""
+    out: list[str] = []
+    for ch in str(value or ""):
+        code = ord(ch)
+        if ch in _LINE_BREAK_CHARS or code < 0x20 or code == 0x7F:
+            out.append(" ")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _cs_escape(value: str) -> str:
-    """Escape a Python string for safe embedding inside a C# double-quoted literal."""
-    return (
-        (value or "")
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\r", "\\r")
-        .replace("\n", "\\n")
-    )
+    """Escape a Python string for safe embedding inside a C# double-quoted literal (identical to JS _csEscapeJs)."""
+    out: list[str] = []
+    for ch in str(value or ""):
+        code = ord(ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ch == "\0":
+            out.append("\\0")
+        elif ch in _LINE_BREAK_CHARS or code < 0x20 or code == 0x7F:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 _TOKEN_SPLIT_RE = re.compile(r'("(?:[^"]|"")*"|\'(?:[^\']|\'\')*\')')
@@ -446,6 +474,55 @@ def _order_measures_leaf_first(measures: list[dict[str, Any]]) -> list[dict[str,
     return ordered
 
 
+def compute_unused_dependents(
+    analysis: dict[str, Any],
+    unused_columns: list[dict[str, Any]],
+    unused_measures: list[dict[str, Any]],
+) -> dict[str, list[str]]:
+    """Compute transitive downstream dependent unused field refs for every unused column & measure.
+
+    Example: if unused measure ZBase is read by unused measure ZDerived, and ZDerived is read by ZTop,
+    then ZBase -> [ZDerived, ZTop] and ZDerived -> [ZTop].
+    """
+    lineage = analysis.get("lineage") or {}
+    all_unused_refs: set[str] = {c["ref"] for c in unused_columns if c.get("ref")} | {
+        m["ref"] for m in unused_measures if m.get("ref")
+    }
+    direct_deps: dict[str, set[str]] = collections.defaultdict(set)
+
+    # Measure -> downstream measure dependencies (direct from lineage graph)
+    for m in unused_measures:
+        m_ref = m.get("ref") or ""
+        if not m_ref:
+            continue
+        li = lineage.get(m_ref) or {}
+        for d_ref in li.get("downstream_measures") or []:
+            if d_ref and d_ref != m_ref:
+                direct_deps[m_ref].add(d_ref)
+        for u_ref in li.get("upstream_measures") or []:
+            if u_ref and u_ref != m_ref:
+                direct_deps[u_ref].add(m_ref)
+        for u_col in li.get("upstream_columns") or []:
+            if u_col and u_col in all_unused_refs:
+                direct_deps[u_col].add(m_ref)
+
+    # Transitive closure (BFS) per unused field
+    out: dict[str, list[str]] = {}
+    for start_ref in all_unused_refs:
+        visited: set[str] = set()
+        queue = list(direct_deps.get(start_ref, ()))
+        while queue:
+            cur = queue.pop(0)
+            if cur == start_ref or cur in visited:
+                continue
+            visited.add(cur)
+            for nxt in direct_deps.get(cur, ()):
+                if nxt != start_ref and nxt not in visited:
+                    queue.append(nxt)
+        out[start_ref] = sorted(visited, key=lambda s: s.lower())
+    return out
+
+
 def _matches_field_set(item: dict[str, Any], needle_set: set[str]) -> bool:
     ref_low = (item.get("ref") or "").lower()
     name_low = (item.get("name") or "").lower()
@@ -483,12 +560,12 @@ def generate_cleanup_csx(
         lines = [
             "// ============================================================================",
             f"// pbi-doc-generator Cleanup Script (BLOCKED BY SAFETY GUARD)",
-            f"// Model:     {model_name}",
-            f"// Workspace: {workspace_name}",
+            f"// Model:     {_cs_comment_sanitize(model_name)}",
+            f"// Workspace: {_cs_comment_sanitize(workspace_name)}",
             f"// Action:    {act}",
             "// ============================================================================",
-            f"// {warn}",
-            f"// {UNUSED_SCOPE_CAVEAT}",
+            f"// {_cs_comment_sanitize(warn)}",
+            f"// {_cs_comment_sanitize(UNUSED_SCOPE_CAVEAT)}",
             "// No mutations were emitted. Scan bound report layouts first and re-run.",
             f'Warning("Cleanup blocked: no bound report layouts were scanned for {_cs_escape(model_name)}.");',
         ]
@@ -521,6 +598,50 @@ def generate_cleanup_csx(
         cols = [c for c in cols if not _matches_field_set(c, exc_set)]
         measures = [m for m in measures if not _matches_field_set(m, exc_set)]
 
+    # Dependency safety guard on DELETE: never emit a delete script that leaves dependent fields broken!
+    if act == "delete" and (cols or measures):
+        all_unused = collect_unused_fields(
+            analysis, field_type="all", table="", include_hidden=True, include_calculated=True
+        )
+        deps_map = compute_unused_dependents(
+            analysis,
+            list(all_unused.get("unused_columns") or []),
+            list(all_unused.get("unused_measures") or []),
+        )
+        selected_refs = {m["ref"] for m in measures} | {c["ref"] for c in cols}
+        missing_deps: set[str] = set()
+        blocking_pairs: list[dict[str, Any]] = []
+        for sref in sorted(selected_refs, key=lambda s: s.lower()):
+            miss_for_ref = [d for d in deps_map.get(sref, []) if d not in selected_refs]
+            if miss_for_ref:
+                missing_deps.update(miss_for_ref)
+                blocking_pairs.append({"field": sref, "missing_dependents": miss_for_ref})
+        if missing_deps:
+            miss_sorted = sorted(missing_deps, key=lambda s: s.lower())
+            msg = (
+                "Delete blocked: selected field(s) have dependent field(s) that would break if left in the model: "
+                + ", ".join(miss_sorted)
+                + ". Also include those dependent field(s), or use action='hide'."
+            )
+            return {
+                "model": model_name,
+                "workspace": workspace_name,
+                "action": act,
+                "dry_run_comment": bool(dry_run_comment),
+                "has_parsed_layouts": True,
+                "blocked": True,
+                "error": msg,
+                "missing_dependents": miss_sorted,
+                "blocking_dependencies": blocking_pairs,
+                "scanned_reports_count": unused.get("scanned_reports_count", 0),
+                "targeted_columns_count": 0,
+                "targeted_measures_count": 0,
+                "targeted_fields": [],
+                "caveats": list(analysis.get("unused_audit_caveats") or [UNUSED_SCOPE_CAVEAT]),
+                "filename_suggestion": filename_suggestion,
+                "script_csx": "",
+            }
+
     measures = _order_measures_leaf_first(measures)
     cols.sort(key=lambda c: (c["table"].lower(), c["name"].lower()))
 
@@ -543,8 +664,8 @@ def generate_cleanup_csx(
     lines = [
         "// ============================================================================",
         "// pbi-doc-generator Tabular Editor 2/3 Cleanup Script (.csx)",
-        f"// Model:           {model_name}",
-        f"// Workspace:       {workspace_name}",
+        f"// Model:           {_cs_comment_sanitize(model_name)}",
+        f"// Workspace:       {_cs_comment_sanitize(workspace_name)}",
         f"// Action:          {act.upper()}" + (" (DRY RUN PREVIEW - MUTATIONS COMMENTED OUT)" if dry_run_comment else ""),
         f"// Scanned Reports: {unused.get('scanned_reports_count', 0)} of {unused.get('total_reports_count', 0)} bound report(s)",
         f"// Target Measures: {len(measures)} (ordered leaf-first for dependency safety)",

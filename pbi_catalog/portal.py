@@ -809,6 +809,206 @@ code, pre {
   display: grid;
   gap: 4px;
 }
+.is-unavailable {
+  color: var(--fg-muted) !important;
+  opacity: 0.72;
+  border-style: dashed !important;
+  cursor: help !important;
+}
+.is-unavailable:hover {
+  border-color: var(--fg-muted) !important;
+  color: var(--fg) !important;
+}
+.is-unavailable:focus-visible,
+.cleanup-modal button:focus-visible,
+.cleanup-modal input:focus-visible,
+.cleanup-modal textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cleanup-modal {
+  max-width: 720px;
+}
+.cleanup-section {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+.cleanup-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  margin: 0 0 8px 0;
+  color: var(--fg);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cleanup-field-list {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+.cleanup-field-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cleanup-field-item label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cleanup-ram-line {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cleanup-choice-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+.cleanup-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.cleanup-choice-card.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.cleanup-choice-card.is-danger.is-selected {
+  border-color: var(--bad);
+  background: var(--bad-bg);
+}
+.cleanup-delete-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  background: var(--bad-bg);
+  color: var(--fg);
+  font-size: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cleanup-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  display: grid;
+  gap: 4px;
+}
+.cleanup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pbi-modal-ftr {
+  flex-shrink: 0;
+  padding: 10px 18px 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.pbi-modal-hdr .xray-close-btn,
+.pbi-modal-close-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pbi-modal-hdr .xray-close-btn:hover,
+.pbi-modal-close-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.cleanup-dep-warn {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  background: var(--bad-bg);
+  color: var(--fg);
+  font-size: 12px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.cleanup-dep-warn.is-visible { display: flex; }
+.cleanup-status {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  display: none;
+}
+.cleanup-status.is-visible { display: block; }
+.cleanup-status.is-ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.cleanup-status.is-warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.cleanup-fallback-wrap {
+  margin-top: 10px;
+  display: none;
+}
+.cleanup-fallback-wrap.is-visible { display: block; }
+.cleanup-fallback-area {
+  width: 100%;
+  min-height: 150px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  resize: vertical;
+}
+@media print {
+  #pbiCleanupModal, .cleanup-modal { display: none !important; }
+}
 
 /* Filter Bar & Cards */
 .filter-bar {
@@ -3267,6 +3467,585 @@ PORTAL_COMMON_JS = r"""
         } catch (e) {}
     });
 
+    function _csCommentJs(val) {
+        var s = String(val || "");
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c < 0x20 || c === 0x7F || c === 0x0085 || c === 0x2028 || c === 0x2029) {
+                out += " ";
+            } else {
+                out += s.charAt(i);
+            }
+        }
+        return out;
+    }
+
+    function _csEscapeJs(val) {
+        var s = String(val || "");
+        var out = "";
+        for (var i = 0; i < s.length; i++) {
+            var ch = s.charAt(i);
+            var c = s.charCodeAt(i);
+            if (ch === "\\") out += "\\\\";
+            else if (ch === '"') out += '\\"';
+            else if (c === 0x0D) out += "\\r";
+            else if (c === 0x0A) out += "\\n";
+            else if (c === 0x09) out += "\\t";
+            else if (c === 0x00) out += "\\0";
+            else if (c < 0x20 || c === 0x7F || c === 0x0085 || c === 0x2028 || c === 0x2029) {
+                var hx = c.toString(16);
+                while (hx.length < 4) hx = "0" + hx;
+                out += "\\u" + hx;
+            } else {
+                out += ch;
+            }
+        }
+        return out;
+    }
+    window.PbiCsEscape = _csEscapeJs;
+    window.PbiCsCommentSanitize = _csCommentJs;
+
+    function _escHtmlJs(val) {
+        return String(val || "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function _fmtBytesJs(b) {
+        var n = Number(b || 0);
+        if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MB";
+        if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+        return n + " B";
+    }
+
+    function buildCleanupCsxScript(data, selCols, selMeas, action) {
+        var act = action === "delete" ? "delete" : "hide";
+        var modelName = _csCommentJs(data.model || "Model");
+        var wsName = _csCommentJs(data.workspace || "");
+        var depTag = "[Deprecated by pbi-doc-generator audit]";
+        var lines = [
+            "// ============================================================================",
+            "// pbi-doc-generator Tabular Editor 2/3 Cleanup Script (.csx)",
+            "// Model:           " + modelName,
+            "// Workspace:       " + wsName,
+            "// Action:          " + act.toUpperCase(),
+            "// Scanned Reports: " + (data.scanned_reports || 0) + " of " + (data.total_reports || 0) + " bound report(s)",
+            "// Target Measures: " + selMeas.length + " (ordered leaf-first for dependency safety)",
+            "// Target Columns:  " + selCols.length,
+            "// ============================================================================",
+            "// SAFETY CHECKLIST BEFORE EXECUTION:",
+            "// 1. Verify unscanned workspaces, Analyze in Excel workbooks, Paginated Reports, and downstream composite models.",
+            "// 2. Back up your semantic model (.bim / .pbip) or commit to Git first.",
+            "// 3. Prefer Hide before permanently deleting fields.",
+            "// ============================================================================",
+            "",
+            "int affectedMeasures = 0;",
+            "int affectedColumns = 0;",
+            'string deprecationTag = "' + _csEscapeJs(depTag) + '";',
+            ""
+        ];
+
+        if (selMeas.length) {
+            lines.push("// --- Unused DAX Measures (leaf-first dependency order) ---");
+            selMeas.forEach(function (m) {
+                var tEsc = _csEscapeJs(m.table);
+                var nEsc = _csEscapeJs(m.name);
+                lines.push('if (Model.Tables.Contains("' + tEsc + '") && Model.Tables["' + tEsc + '"].Measures.Contains("' + nEsc + '"))');
+                lines.push("{");
+                lines.push('    var m = Model.Tables["' + tEsc + '"].Measures["' + nEsc + '"];');
+                if (act === "hide") {
+                    lines.push("    m.IsHidden = true;");
+                    lines.push("    if (string.IsNullOrEmpty(m.Description) || !m.Description.Contains(deprecationTag))");
+                    lines.push("    {");
+                    lines.push('        m.Description = string.IsNullOrEmpty(m.Description) ? deprecationTag : m.Description + "\\n" + deprecationTag;');
+                    lines.push("    }");
+                } else {
+                    lines.push("    m.Delete();");
+                }
+                lines.push("    affectedMeasures++;");
+                lines.push("}");
+                lines.push("");
+            });
+        }
+
+        if (selCols.length) {
+            lines.push("// --- Unused Columns ---");
+            selCols.forEach(function (c) {
+                var tEsc = _csEscapeJs(c.table);
+                var nEsc = _csEscapeJs(c.name);
+                lines.push('if (Model.Tables.Contains("' + tEsc + '") && Model.Tables["' + tEsc + '"].Columns.Contains("' + nEsc + '"))');
+                lines.push("{");
+                lines.push('    var c = Model.Tables["' + tEsc + '"].Columns["' + nEsc + '"];');
+                if (act === "hide") {
+                    lines.push("    c.IsHidden = true;");
+                    lines.push("    if (string.IsNullOrEmpty(c.Description) || !c.Description.Contains(deprecationTag))");
+                    lines.push("    {");
+                    lines.push('        c.Description = string.IsNullOrEmpty(c.Description) ? deprecationTag : c.Description + "\\n" + deprecationTag;');
+                    lines.push("    }");
+                } else {
+                    lines.push("    c.Delete();");
+                }
+                lines.push("    affectedColumns++;");
+                lines.push("}");
+                lines.push("");
+            });
+        }
+
+        lines.push('Info("Cleanup (" + "' + act.toUpperCase() + '" + ") complete: " + affectedMeasures + " measure(s) and " + affectedColumns + " column(s) updated.");');
+        return lines.join("\n") + "\n";
+    }
+
+    function openCleanupDialog(initialScope, triggerEl) {
+        var tag = document.getElementById("cleanupDialogData");
+        if (!tag) return;
+        var data;
+        try { data = JSON.parse(tag.textContent || "{}"); } catch (e) { return; }
+        var cols = Array.isArray(data.columns) ? data.columns : [];
+        var meas = Array.isArray(data.measures) ? data.measures : [];
+        if (!cols.length && !meas.length) return;
+
+        var returnFocusEl = triggerEl || document.activeElement;
+        var modal = document.getElementById("pbiCleanupModal");
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.id = "pbiCleanupModal";
+            modal.className = "pbi-modal-backdrop";
+            modal.setAttribute("data-print-hide", "1");
+            document.body.appendChild(modal);
+        }
+
+        var selectedCols = new Set();
+        var selectedMeas = new Set();
+        var action = "hide";
+        var deleteConfirmed = false;
+        var statusMsg = "";
+        var statusTone = "";
+        var fallbackScript = "";
+
+        function applyPreset(scopeKey) {
+            selectedCols.clear();
+            selectedMeas.clear();
+            if (scopeKey === "columns") {
+                cols.forEach(function (_, i) { selectedCols.add(i); });
+                if (!cols.length) meas.forEach(function (_, i) { selectedMeas.add(i); });
+            } else if (scopeKey === "measures") {
+                meas.forEach(function (_, i) { selectedMeas.add(i); });
+                if (!meas.length) cols.forEach(function (_, i) { selectedCols.add(i); });
+            } else {
+                cols.forEach(function (_, i) { selectedCols.add(i); });
+                meas.forEach(function (_, i) { selectedMeas.add(i); });
+            }
+            deleteConfirmed = false;
+            statusMsg = "";
+            fallbackScript = "";
+        }
+
+        applyPreset(initialScope || "both");
+
+        function getSelectedLists() {
+            var sCols = [];
+            cols.forEach(function (c, i) { if (selectedCols.has(i)) sCols.push(c); });
+            var sMeas = [];
+            meas.forEach(function (m, i) { if (selectedMeas.has(i)) sMeas.push(m); });
+            return { cols: sCols, meas: sMeas };
+        }
+
+        function getMissingDependents(lists) {
+            var selRefs = new Set();
+            lists.cols.forEach(function (c) { if (c.ref) selRefs.add(c.ref); });
+            lists.meas.forEach(function (m) { if (m.ref) selRefs.add(m.ref); });
+            var missing = [];
+            var seenMiss = new Set();
+            lists.cols.concat(lists.meas).forEach(function (item) {
+                (item.dependents || []).forEach(function (depRef) {
+                    if (depRef && !selRefs.has(depRef) && !seenMiss.has(depRef)) {
+                        seenMiss.add(depRef);
+                        missing.push(depRef);
+                    }
+                });
+            });
+            return missing;
+        }
+
+        function selectMissingDependents() {
+            var lists = getSelectedLists();
+            var missing = new Set(getMissingDependents(lists));
+            cols.forEach(function (c, i) { if (missing.has(c.ref)) selectedCols.add(i); });
+            meas.forEach(function (m, i) { if (missing.has(m.ref)) selectedMeas.add(i); });
+            deleteConfirmed = false;
+            statusMsg = "";
+            fallbackScript = "";
+            syncCheckboxesFromSets();
+        }
+
+        function currentScript() {
+            var lists = getSelectedLists();
+            return buildCleanupCsxScript(data, lists.cols, lists.meas, action);
+        }
+
+        function currentFilename() {
+            return "cleanup_" + slugFile(data.slug || data.model || "model") + "_" + action + ".csx";
+        }
+
+        function closeDialog() {
+            modal.classList.remove("is-open");
+            document.removeEventListener("keydown", onKeyDown, true);
+            if (returnFocusEl && typeof returnFocusEl.focus === "function") {
+                try { returnFocusEl.focus(); } catch (e) {}
+            }
+        }
+
+        function onKeyDown(ev) {
+            if (!modal.classList.contains("is-open")) return;
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                ev.stopPropagation();
+                closeDialog();
+                return;
+            }
+            if (ev.key === "Tab") {
+                var dlg = modal.querySelector(".pbi-modal");
+                if (!dlg) return;
+                var focusables = Array.from(
+                    dlg.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+                ).filter(function (el) { return el.offsetParent !== null; });
+                if (!focusables.length) return;
+                var first = focusables[0];
+                var last = focusables[focusables.length - 1];
+                if (ev.shiftKey) {
+                    if (document.activeElement === first || !dlg.contains(document.activeElement)) {
+                        ev.preventDefault();
+                        last.focus();
+                    }
+                } else {
+                    if (document.activeElement === last || !dlg.contains(document.activeElement)) {
+                        ev.preventDefault();
+                        first.focus();
+                    }
+                }
+            }
+        }
+
+        function updateDynamicParts() {
+            var lists = getSelectedLists();
+            var totalSel = lists.cols.length + lists.meas.length;
+            var cntEl = modal.querySelector("#cleanupSelSummary");
+            if (cntEl) {
+                cntEl.textContent = "Selected: " + lists.cols.length + " column" + (lists.cols.length === 1 ? "" : "s") +
+                    ", " + lists.meas.length + " measure" + (lists.meas.length === 1 ? "" : "s");
+            }
+            var ramEl = modal.querySelector("#cleanupRamLine");
+            if (ramEl) {
+                if (data.ram_savings_applicable) {
+                    var sumBytes = 0;
+                    lists.cols.forEach(function (c) { if (c.ram_eligible && c.size_bytes) sumBytes += Number(c.size_bytes); });
+                    if (sumBytes > 0) {
+                        var mbTxt = (sumBytes / (1024 * 1024)).toFixed(2);
+                        ramEl.style.display = "";
+                        ramEl.textContent = "Estimated Import/Dual RAM savings for selected columns: up to " + mbTxt + " MB (upper bound; actual savings depend on dictionary overlap).";
+                    } else {
+                        ramEl.style.display = "none";
+                        ramEl.textContent = "";
+                    }
+                } else {
+                    ramEl.style.display = "none";
+                }
+            }
+            var missingDeps = (action === "delete") ? getMissingDependents(lists) : [];
+            var depWarnEl = modal.querySelector("#cleanupDepWarn");
+            var depListEl = modal.querySelector("#cleanupDepList");
+            if (depWarnEl && depListEl) {
+                if (missingDeps.length > 0) {
+                    depListEl.textContent = missingDeps.join(", ");
+                    depWarnEl.classList.add("is-visible");
+                } else {
+                    depListEl.textContent = "";
+                    depWarnEl.classList.remove("is-visible");
+                }
+            }
+
+            var delBox = modal.querySelector("#cleanupDeleteConfirmWrap");
+            var delChk = modal.querySelector("#cleanupDeleteConfirmChk");
+            if (delBox) delBox.style.display = (action === "delete") ? "flex" : "none";
+            if (delChk) delChk.checked = deleteConfirmed;
+
+            modal.querySelectorAll(".cleanup-choice-card").forEach(function (card) {
+                card.classList.toggle("is-selected", card.getAttribute("data-choice-val") === action);
+            });
+            modal.querySelectorAll('input[name="cleanupActionRadio"]').forEach(function (r) {
+                r.checked = (r.value === action);
+            });
+
+            var canRun = totalSel > 0 && (action === "hide" || (deleteConfirmed && missingDeps.length === 0));
+            var copyBtn = modal.querySelector("#cleanupCopyBtn");
+            var dlBtn = modal.querySelector("#cleanupDownloadBtn");
+            if (copyBtn) copyBtn.disabled = !canRun;
+            if (dlBtn) dlBtn.disabled = !canRun;
+
+            var stEl = modal.querySelector("#cleanupStatus");
+            if (stEl) {
+                stEl.className = "cleanup-status" + (statusMsg ? (" is-visible" + (statusTone ? (" is-" + statusTone) : "")) : "");
+                stEl.textContent = statusMsg;
+            }
+            var fbWrap = modal.querySelector("#cleanupFallbackWrap");
+            var fbTxt = modal.querySelector("#cleanupFallbackText");
+            if (fbWrap && fbTxt) {
+                if (fallbackScript) {
+                    fbWrap.classList.add("is-visible");
+                    fbTxt.value = fallbackScript;
+                } else {
+                    fbWrap.classList.remove("is-visible");
+                    fbTxt.value = "";
+                }
+            }
+        }
+
+        function syncCheckboxesFromSets() {
+            modal.querySelectorAll('input[data-cl-col]').forEach(function (inp) {
+                inp.checked = selectedCols.has(parseInt(inp.getAttribute("data-cl-col"), 10));
+            });
+            modal.querySelectorAll('input[data-cl-meas]').forEach(function (inp) {
+                inp.checked = selectedMeas.has(parseInt(inp.getAttribute("data-cl-meas"), 10));
+            });
+            updateDynamicParts();
+        }
+
+        var colRowsHtml = [];
+        cols.forEach(function (c, i) {
+            var szBadge = (data.ram_savings_applicable && c.ram_eligible && c.size_bytes > 0)
+                ? ('<span class="badge">' + _escHtmlJs(_fmtBytesJs(c.size_bytes)) + '</span>')
+                : "";
+            colRowsHtml.push(
+                '<div class="cleanup-field-item">' +
+                  '<label><input type="checkbox" data-cl-col="' + i + '"' + (selectedCols.has(i) ? " checked" : "") + '> ' +
+                  '<span class="badge badge-dim">Column</span> <code>' + _escHtmlJs(c.ref || (c.table + "[" + c.name + "]")) + '</code></label>' +
+                  szBadge +
+                '</div>'
+            );
+        });
+        var measRowsHtml = [];
+        meas.forEach(function (m, i) {
+            measRowsHtml.push(
+                '<div class="cleanup-field-item">' +
+                  '<label><input type="checkbox" data-cl-meas="' + i + '"' + (selectedMeas.has(i) ? " checked" : "") + '> ' +
+                  '<span class="badge badge-accent">Measure</span> <code>' + _escHtmlJs(m.ref || (m.table + "[" + m.name + "]")) + '</code></label>' +
+                '</div>'
+            );
+        });
+        // Show the preselected type first in the list
+        var fieldRowsHtml = (initialScope === "measures")
+            ? measRowsHtml.concat(colRowsHtml)
+            : colRowsHtml.concat(measRowsHtml);
+
+        var caveatsHtml = (data.caveats || []).map(function (cv) {
+            return "<li>" + _escHtmlJs(cv) + "</li>";
+        }).join("");
+
+        var presetBtns = [];
+        if (cols.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="columns">Columns (' + cols.length + ')</button>');
+        if (meas.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="measures">Measures (' + meas.length + ')</button>');
+        if (cols.length && meas.length) presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="both">Both (' + (cols.length + meas.length) + ')</button>');
+        presetBtns.push('<button type="button" class="lin-btn" data-cl-preset="none">Clear</button>');
+
+        modal.innerHTML =
+            '<div class="pbi-modal cleanup-modal" role="dialog" aria-modal="true" aria-labelledby="cleanupModalTitle">' +
+              '<div class="pbi-modal-hdr">' +
+                '<div>' +
+                  '<h3 id="cleanupModalTitle">Clean up unused fields</h3>' +
+                  '<div style="font-size:12px;color:var(--fg-muted);margin-top:2px">' + _escHtmlJs(data.model || "Model") + ' &bull; Tabular Editor 2/3 (.csx) script generator</div>' +
+                '</div>' +
+                '<button type="button" class="pbi-modal-close-btn" id="cleanupCloseBtn" aria-label="Close dialog">&times; Close</button>' +
+              '</div>' +
+              '<div class="pbi-modal-body" id="cleanupModalBody">' +
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title">' +
+                    '<span>1. Fields to include</span>' +
+                    '<span id="cleanupSelSummary" style="font-weight:600;color:var(--accent);font-size:12px"></span>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap">' + presetBtns.join("") + '</div>' +
+                  '<div id="cleanupRamLine" class="cleanup-ram-line" style="display:none"></div>' +
+                  '<div class="cleanup-field-list">' + fieldRowsHtml.join("") + '</div>' +
+                '</div>' +
+
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title"><span>2. What this scan cannot see</span></div>' +
+                  '<ul class="caveat-list">' + caveatsHtml + '</ul>' +
+                '</div>' +
+
+                '<div class="cleanup-section">' +
+                  '<div class="cleanup-section-title"><span>3. Action: Hide or Delete</span></div>' +
+                  '<div class="cleanup-choice-group">' +
+                    '<label class="cleanup-choice-card is-selected" data-choice-val="hide">' +
+                      '<input type="radio" name="cleanupActionRadio" value="hide" checked style="margin-top:2px">' +
+                      '<span><b>Hide (Recommended)</b><br><span style="color:var(--fg-muted);font-size:11.5px">Sets IsHidden = true and marks Description as deprecated. Easy to reverse if a user reports a hidden dependency.</span></span>' +
+                    '</label>' +
+                    '<label class="cleanup-choice-card is-danger" data-choice-val="delete">' +
+                      '<input type="radio" name="cleanupActionRadio" value="delete" style="margin-top:2px">' +
+                      '<span><b>Delete (Permanent)</b><br><span style="color:var(--fg-muted);font-size:11.5px">Permanently removes selected fields from the model. Measures are ordered leaf-first.</span></span>' +
+                    '</label>' +
+                  '</div>' +
+                  '<div id="cleanupDepWarn" class="cleanup-dep-warn" role="alert">' +
+                    '<div><b>Delete blocked:</b> these dependent field(s) would break if left in the model: <code id="cleanupDepList"></code></div>' +
+                    '<div><button type="button" class="lin-btn" id="cleanupSelectDepsBtn">Also select dependent fields</button></div>' +
+                  '</div>' +
+                  '<label id="cleanupDeleteConfirmWrap" class="cleanup-delete-confirm" style="display:none">' +
+                    '<input type="checkbox" id="cleanupDeleteConfirmChk" style="margin-top:2px">' +
+                    '<span>I understand that permanent deletion cannot be undone and I have verified Analyze in Excel, Paginated Reports, and downstream composite models.</span>' +
+                  '</label>' +
+                '</div>' +
+
+                '<div class="cleanup-section" style="margin-bottom:0">' +
+                  '<div class="cleanup-section-title"><span>4. How to run in Tabular Editor</span></div>' +
+                  '<ol class="cleanup-steps">' +
+                    '<li>Back up your semantic model (<code>.pbip</code> / <code>.bim</code>) or commit to Git first.</li>' +
+                    '<li>Open the model in Tabular Editor 2 or 3 and open the <b>C# Script</b> tab.</li>' +
+                    '<li>Load the downloaded <code>.csx</code> file or paste the copied script, review the target list, and click <b>Run</b> (F5).</li>' +
+                  '</ol>' +
+                '</div>' +
+              '</div>' +
+              '<div class="pbi-modal-ftr">' +
+                '<div class="cleanup-footer">' +
+                  '<button type="button" class="lin-btn" id="cleanupCancelBtn">Cancel</button>' +
+                  '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+                    '<button type="button" class="lin-btn" id="cleanupCopyBtn">Copy script</button>' +
+                    '<button type="button" class="publish-top-btn" id="cleanupDownloadBtn">Download script</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div id="cleanupStatus" class="cleanup-status" role="status" aria-live="polite"></div>' +
+                '<div id="cleanupFallbackWrap" class="cleanup-fallback-wrap">' +
+                  '<label for="cleanupFallbackText" style="display:block;font-size:12px;font-weight:650;margin-bottom:4px">Select all and copy (Ctrl+A, Ctrl+C):</label>' +
+                  '<textarea id="cleanupFallbackText" class="cleanup-fallback-area" readonly></textarea>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+
+        updateDynamicParts();
+        modal.classList.add("is-open");
+        document.addEventListener("keydown", onKeyDown, true);
+
+        var bodyScrollEl = modal.querySelector("#cleanupModalBody");
+        if (bodyScrollEl) bodyScrollEl.scrollTop = 0;
+        var cancelBtn = modal.querySelector("#cleanupCancelBtn");
+        if (cancelBtn) {
+            try { cancelBtn.focus({ preventScroll: true }); } catch (e) {
+                try { cancelBtn.focus(); } catch (e2) {}
+            }
+        }
+        if (bodyScrollEl) bodyScrollEl.scrollTop = 0;
+
+        modal.onchange = function (ev) {
+            var colChk = ev.target.closest("input[data-cl-col]");
+            if (colChk) {
+                var ci = parseInt(colChk.getAttribute("data-cl-col"), 10);
+                if (colChk.checked) selectedCols.add(ci); else selectedCols.delete(ci);
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            var measChk = ev.target.closest("input[data-cl-meas]");
+            if (measChk) {
+                var mi = parseInt(measChk.getAttribute("data-cl-meas"), 10);
+                if (measChk.checked) selectedMeas.add(mi); else selectedMeas.delete(mi);
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            var actRad = ev.target.closest('input[name="cleanupActionRadio"]');
+            if (actRad) {
+                action = actRad.value === "delete" ? "delete" : "hide";
+                deleteConfirmed = false;
+                statusMsg = "";
+                fallbackScript = "";
+                updateDynamicParts();
+                return;
+            }
+            if (ev.target && ev.target.id === "cleanupDeleteConfirmChk") {
+                deleteConfirmed = !!ev.target.checked;
+                updateDynamicParts();
+            }
+        };
+
+        modal.onclick = function (ev) {
+            if (ev.target === modal || ev.target.closest("#cleanupCloseBtn") || ev.target.closest("#cleanupCancelBtn")) {
+                closeDialog();
+                return;
+            }
+            if (ev.target.closest("#cleanupSelectDepsBtn")) {
+                selectMissingDependents();
+                return;
+            }
+            var pBtn = ev.target.closest("[data-cl-preset]");
+            if (pBtn) {
+                var pk = pBtn.getAttribute("data-cl-preset");
+                if (pk === "none") {
+                    selectedCols.clear();
+                    selectedMeas.clear();
+                    deleteConfirmed = false;
+                    statusMsg = "";
+                    fallbackScript = "";
+                } else {
+                    applyPreset(pk);
+                }
+                syncCheckboxesFromSets();
+                return;
+            }
+            if (ev.target.closest("#cleanupCopyBtn")) {
+                var scriptTxt = currentScript();
+                var lists = getSelectedLists();
+                var nTotal = lists.cols.length + lists.meas.length;
+                var showCopyFallback = function () {
+                    statusMsg = "Clipboard access is blocked in this browser context. Select and copy the script below.";
+                    statusTone = "warn";
+                    fallbackScript = scriptTxt;
+                    updateDynamicParts();
+                    var ta = modal.querySelector("#cleanupFallbackText");
+                    if (ta) { try { ta.focus(); ta.select(); } catch (e) {} }
+                };
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    navigator.clipboard.writeText(scriptTxt).then(function () {
+                        statusMsg = "Copied " + action.toUpperCase() + " script to clipboard (" + nTotal + " field" + (nTotal === 1 ? "" : "s") + ").";
+                        statusTone = "ok";
+                        fallbackScript = "";
+                        updateDynamicParts();
+                    }).catch(showCopyFallback);
+                } else {
+                    showCopyFallback();
+                }
+                return;
+            }
+            if (ev.target.closest("#cleanupDownloadBtn")) {
+                var dlScript = currentScript();
+                var dlName = currentFilename();
+                var dlLists = getSelectedLists();
+                var dlN = dlLists.cols.length + dlLists.meas.length;
+                try {
+                    if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+                        throw new Error("Download API unavailable");
+                    }
+                    triggerDownload(dlName, "text/plain;charset=utf-8", dlScript);
+                    statusMsg = "Downloaded " + dlName + " (" + dlN + " field" + (dlN === 1 ? "" : "s") + "). If your browser blocked the download, use Copy script.";
+                    statusTone = "ok";
+                    fallbackScript = "";
+                    updateDynamicParts();
+                } catch (dlErr) {
+                    statusMsg = "File download is blocked in this browser context. Select and copy the script below.";
+                    statusTone = "warn";
+                    fallbackScript = dlScript;
+                    updateDynamicParts();
+                    var ta2 = modal.querySelector("#cleanupFallbackText");
+                    if (ta2) { try { ta2.focus(); ta2.select(); } catch (e) {} }
+                }
+            }
+        };
+    }
+
     document.addEventListener("keydown", function (e) {
         if (e.key === "Escape") {
             var m = document.getElementById("pbiPublishModal");
@@ -3534,19 +4313,27 @@ PORTAL_COMMON_JS = r"""
             if (window.PbiFocusLineage) window.PbiFocusLineage(traceBtn.getAttribute("data-trace-e2e"));
             return;
         }
-        var csxBtn = e.target.closest("[data-export-csx]");
-        if (csxBtn) {
+        var cleanupBtn = e.target.closest("[data-open-cleanup-dialog]");
+        if (cleanupBtn) {
             e.preventDefault();
-            var csxKind = csxBtn.getAttribute("data-export-csx") || "all";
-            var csxTag = document.getElementById("csxCleanupData");
-            if (csxTag) {
-                try {
-                    var csxMap = JSON.parse(csxTag.textContent || "{}");
-                    var entry = csxMap[csxKind] || csxMap.all;
-                    if (entry && entry.script) {
-                        triggerDownload(entry.filename || ("cleanup_" + csxKind + ".csx"), "text/plain;charset=utf-8", entry.script);
-                    }
-                } catch (csxErr) {}
+            if (cleanupBtn.getAttribute("aria-disabled") === "true") {
+                var noteId = cleanupBtn.getAttribute("data-unavailable-note");
+                if (noteId) {
+                    var noteEl = document.getElementById(noteId);
+                    if (noteEl) noteEl.classList.add("is-visible");
+                }
+                return;
+            }
+            openCleanupDialog(cleanupBtn.getAttribute("data-open-cleanup-dialog") || "both", cleanupBtn);
+            return;
+        }
+        var unavailBtn = e.target.closest('[aria-disabled="true"][data-unavailable-note]');
+        if (unavailBtn) {
+            e.preventDefault();
+            var uNoteId = unavailBtn.getAttribute("data-unavailable-note");
+            if (uNoteId) {
+                var uNoteEl = document.getElementById(uNoteId);
+                if (uNoteEl) uNoteEl.classList.toggle("is-visible");
             }
             return;
         }
@@ -3639,12 +4426,14 @@ PORTAL_COMMON_JS = r"""
         }
         var colUsageBtn = e.target.closest("[data-col-usage]");
         if (colUsageBtn) {
+            if (colUsageBtn.getAttribute("aria-disabled") === "true") return;
             document.querySelectorAll("[data-col-usage]").forEach(function (b) { b.classList.toggle("active", b === colUsageBtn); });
             window.PbiApplyModelFilters();
             return;
         }
         var daxUsageBtn = e.target.closest("[data-dax-usage]");
         if (daxUsageBtn) {
+            if (daxUsageBtn.getAttribute("aria-disabled") === "true") return;
             document.querySelectorAll("[data-dax-usage]").forEach(function (b) { b.classList.toggle("active", b === daxUsageBtn); });
             window.PbiApplyModelFilters();
             return;
@@ -5039,31 +5828,51 @@ def render_model_html(
             f"</details>"
         )
 
+    _studio_reports_chk = "Include report visual layouts & report-level DAX"
+    _unavail_reason_title = (
+        f'Unavailable: bound report layouts were not scanned. Re-scan in Studio with "{_studio_reports_chk}" enabled (Contributor+ role).'
+    )
+
     col_usage_pills_html = ""
     col_unused_scope_html = ""
     unused_cols_stat = 0
-    if has_layouts and stats["columns"] > 0:
-        used_cols_stat = stats.get("used_columns", stats["columns"])
-        unused_cols_stat = int(stats.get("unused_columns", 0) or 0)
-        col_csx_btn_html = (
-            '<button type="button" class="lin-btn csx-export-btn" data-export-csx="columns" data-print-hide="1">Export Cleanup (.csx)</button>'
-            if unused_cols_stat > 0
-            else ""
-        )
-        col_usage_pills_html = (
-            f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
-            f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
-            f'<button type="button" class="view-btn" data-col-usage="used">Used ({used_cols_stat})</button>'
-            f'<button type="button" class="view-btn" data-col-usage="unused" title="Columns with zero references in model internals or scanned reports">Unused ({unused_cols_stat})</button>'
-            f"</div>{col_csx_btn_html}"
-        )
-        col_unused_scope_html = (
-            f'<div class="usage-scope-note" id="colUnusedScopeNote" role="status">'
-            f"{scope_icon_svg}"
-            f"<div><b>Static scan scope:</b> Unreferenced across model relationships, DAX, SortBy, hierarchies, field parameters, RLS, refresh policies, and {rep_scope_html}. "
-            f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, Paginated Reports, or composite models use these columns.</div>"
-            f"</div>"
-        )
+    if stats["columns"] > 0:
+        if has_layouts:
+            used_cols_stat = stats.get("used_columns", stats["columns"])
+            unused_cols_stat = int(stats.get("unused_columns", 0) or 0)
+            col_cleanup_btn_html = (
+                '<button type="button" class="lin-btn csx-export-btn" data-open-cleanup-dialog="columns" data-print-hide="1">Clean up unused fields...</button>'
+                if unused_cols_stat > 0
+                else ""
+            )
+            col_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
+                f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
+                f'<button type="button" class="view-btn" data-col-usage="used">Used ({used_cols_stat})</button>'
+                f'<button type="button" class="view-btn" data-col-usage="unused" title="Columns with zero references in model internals or scanned reports">Unused ({unused_cols_stat})</button>'
+                f"</div>{col_cleanup_btn_html}"
+            )
+            col_unused_scope_html = (
+                f'<div class="usage-scope-note" id="colUnusedScopeNote" role="status">'
+                f"{scope_icon_svg}"
+                f"<div><b>Static scan scope:</b> Unreferenced across model relationships, DAX, SortBy, hierarchies, field parameters, RLS, refresh policies, and {rep_scope_html}. "
+                f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, Paginated Reports, or composite models use these columns.</div>"
+                f"</div>"
+            )
+        else:
+            col_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter columns by model and report usage">'
+                f'<button type="button" class="view-btn active" data-col-usage="all">All Columns ({stats["columns"]})</button>'
+                f'<button type="button" class="view-btn is-unavailable" aria-disabled="true" data-unavailable-note="colUnavailableNote" title="{esc(_unavail_reason_title)}">Unused</button>'
+                f'</div>'
+                f'<button type="button" class="lin-btn is-unavailable" aria-disabled="true" data-open-cleanup-dialog="columns" data-unavailable-note="colUnavailableNote" data-print-hide="1" title="{esc(_unavail_reason_title)}">Clean up unused fields...</button>'
+            )
+            col_unused_scope_html = (
+                f'<div class="usage-scope-note" id="colUnavailableNote" role="status">'
+                f"{scope_icon_svg}"
+                f'<div><b>Unused column detection unavailable:</b> Bound report layouts were not scanned for this model. Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role).</div>'
+                f"</div>"
+            )
 
     expr_html = ""
     if parsed["expressions"]:
@@ -5222,56 +6031,113 @@ def render_model_html(
     dax_usage_pills_html = ""
     dax_unused_scope_html = ""
     unused_measures_stat = int(stats.get("unused_measures", 0) or 0)
-    if has_layouts and stats["measures"] > 0:
-        dax_csx_btn_html = (
-            '<button type="button" class="lin-btn csx-export-btn" data-export-csx="measures" data-print-hide="1">Export Cleanup (.csx)</button>'
-            if unused_measures_stat > 0
-            else ""
-        )
-        dax_usage_pills_html = (
-            f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
-            f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
-            f'<button type="button" class="view-btn" data-dax-usage="used">Used ({stats["used_measures"]})</button>'
-            f'<button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused ({unused_measures_stat})</button>'
-            f"</div>{dax_csx_btn_html}"
-        )
-        dax_unused_scope_html = (
-            f'<div class="usage-scope-note" id="daxUnusedScopeNote" role="status">'
-            f"{scope_icon_svg}"
-            f"<div><b>Static scan scope:</b> Unreferenced across model expressions, visual projections, filters, report-level DAX, and upstream measure chains in {rep_scope_html}. "
-            f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, or Paginated Reports reference these measures.</div>"
-            f"</div>"
-        )
+    if stats["measures"] > 0:
+        if has_layouts:
+            dax_cleanup_btn_html = (
+                '<button type="button" class="lin-btn csx-export-btn" data-open-cleanup-dialog="measures" data-print-hide="1">Clean up unused fields...</button>'
+                if unused_measures_stat > 0
+                else ""
+            )
+            dax_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
+                f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
+                f'<button type="button" class="view-btn" data-dax-usage="used">Used ({stats["used_measures"]})</button>'
+                f'<button type="button" class="view-btn" data-dax-usage="unused" title="Measures unreferenced across model expressions, scanned reports, and downstream used measures">Unused ({unused_measures_stat})</button>'
+                f"</div>{dax_cleanup_btn_html}"
+            )
+            dax_unused_scope_html = (
+                f'<div class="usage-scope-note" id="daxUnusedScopeNote" role="status">'
+                f"{scope_icon_svg}"
+                f"<div><b>Static scan scope:</b> Unreferenced across model expressions, visual projections, filters, report-level DAX, and upstream measure chains in {rep_scope_html}. "
+                f"Before deleting, verify no unscanned workspaces, Personal Workspaces, Analyze in Excel, or Paginated Reports reference these measures.</div>"
+                f"</div>"
+            )
+        else:
+            dax_usage_pills_html = (
+                f'<div class="view-toggle" role="group" aria-label="Filter measures by model and report usage">'
+                f'<button type="button" class="view-btn active" data-dax-usage="all">All Measures ({stats["measures"]})</button>'
+                f'<button type="button" class="view-btn is-unavailable" aria-disabled="true" data-unavailable-note="daxUnavailableNote" title="{esc(_unavail_reason_title)}">Unused</button>'
+                f'</div>'
+                f'<button type="button" class="lin-btn is-unavailable" aria-disabled="true" data-open-cleanup-dialog="measures" data-unavailable-note="daxUnavailableNote" data-print-hide="1" title="{esc(_unavail_reason_title)}">Clean up unused fields...</button>'
+            )
+            dax_unused_scope_html = (
+                f'<div class="usage-scope-note" id="daxUnavailableNote" role="status">'
+                f"{scope_icon_svg}"
+                f'<div><b>Unused measure detection unavailable:</b> Bound report layouts were not scanned for this model. Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role).</div>'
+                f"</div>"
+            )
 
     csx_cleanup_script_tag = ""
     if has_layouts and (unused_cols_stat > 0 or unused_measures_stat > 0):
-        from .mcp_tools import generate_cleanup_csx
+        from .mcp_tools import _order_measures_leaf_first, collect_unused_fields, compute_unused_dependents
+        from .vpax_parser import table_supports_ram_savings
 
-        def _with_delete_comment(raw_csx: str) -> str:
-            out_lines: list[str] = []
-            for ln in raw_csx.splitlines():
-                out_lines.append(ln)
-                if ln.strip() == "m.IsHidden = true;":
-                    out_lines.append("    // Optional permanent delete (review dependencies first): m.Delete();")
-                elif ln.strip() == "c.IsHidden = true;":
-                    out_lines.append("    // Optional permanent delete (review dependencies first): c.Delete();")
-            return "\n".join(out_lines) + "\n"
+        unused_info = collect_unused_fields(
+            analysis, field_type="all", include_hidden=True, include_calculated=True
+        )
+        raw_unused_cols = list(unused_info.get("unused_columns") or [])
+        raw_unused_meas = list(unused_info.get("unused_measures") or [])
+        deps_map = compute_unused_dependents(analysis, raw_unused_cols, raw_unused_meas)
+        ts_mode_by_low = {
+            (ts_item["name"] or "").lower(): (ts_item.get("mode") or ts_item.get("storage_mode") or "")
+            for ts_item in analysis.get("table_summaries") or []
+        }
+        col_vpax_by_pair: dict[tuple[str, str], dict[str, Any]] = {}
+        for raw_tbl_item in parsed.get("tables") or []:
+            tl_k = (raw_tbl_item.get("name") or "").lower()
+            for raw_col_item in raw_tbl_item.get("columns") or []:
+                if isinstance(raw_col_item.get("vpax"), dict):
+                    col_vpax_by_pair[(tl_k, (raw_col_item.get("name") or "").lower())] = raw_col_item["vpax"]
 
-        csx_payload: dict[str, dict[str, str]] = {}
-        if unused_cols_stat > 0:
-            col_res = generate_cleanup_csx(analysis, action="hide", field_type="columns")
-            csx_payload["columns"] = {
-                "filename": f"cleanup_{slugify(analysis['name'])}_unused_columns.csx",
-                "script": _with_delete_comment(col_res["script_csx"]),
+        ram_ok_global = bool(vpax_info.get("ram_savings_applicable"))
+        dlg_cols = []
+        for uc in sorted(raw_unused_cols, key=lambda x: (x["table"].lower(), x["name"].lower())):
+            tl_k = uc["table"].lower()
+            cl_k = uc["name"].lower()
+            c_vp = col_vpax_by_pair.get((tl_k, cl_k)) or {}
+            c_bytes = int(c_vp.get("total_size_bytes") or 0)
+            c_ram_elig = bool(ram_ok_global and table_supports_ram_savings(ts_mode_by_low.get(tl_k, "")) and c_bytes > 0)
+            dlg_cols.append(
+                {
+                    "table": uc["table"],
+                    "name": uc["name"],
+                    "ref": uc["ref"],
+                    "hidden": bool(uc.get("hidden")),
+                    "size_bytes": c_bytes if c_ram_elig else 0,
+                    "ram_eligible": c_ram_elig,
+                    "dependents": deps_map.get(uc["ref"], []),
+                }
+            )
+        ordered_unused_meas = _order_measures_leaf_first(raw_unused_meas)
+        dlg_meas = [
+            {
+                "table": um["table"],
+                "name": um["name"],
+                "ref": um["ref"],
+                "hidden": bool(um.get("hidden")),
+                "folder": um.get("folder") or "",
+                "dependents": deps_map.get(um["ref"], []),
             }
-        if unused_measures_stat > 0:
-            meas_res = generate_cleanup_csx(analysis, action="hide", field_type="measures")
-            csx_payload["measures"] = {
-                "filename": f"cleanup_{slugify(analysis['name'])}_unused_measures.csx",
-                "script": _with_delete_comment(meas_res["script_csx"]),
-            }
-        csx_json_str = json.dumps(csx_payload, ensure_ascii=False).replace("</", "<\\/")
-        csx_cleanup_script_tag = f'<script type="application/json" id="csxCleanupData">{csx_json_str}</script>\n'
+            for um in ordered_unused_meas
+        ]
+        cleanup_dialog_payload = {
+            "model": analysis["name"],
+            "workspace": analysis["workspace"],
+            "slug": slug,
+            "scanned_reports": scanned_rep_cnt,
+            "total_reports": bound_rep_cnt,
+            "ram_savings_applicable": ram_ok_global,
+            "caveats": list(
+                analysis.get("unused_audit_caveats")
+                or [
+                    "Analyze in Excel, Paginated Reports (.rdl), external XMLA clients, and downstream composite models cannot be observed statically."
+                ]
+            ),
+            "columns": dlg_cols,
+            "measures": dlg_meas,
+        }
+        dlg_json_str = json.dumps(cleanup_dialog_payload, ensure_ascii=False).replace("</", "<\\/")
+        csx_cleanup_script_tag = f'<script type="application/json" id="cleanupDialogData">{dlg_json_str}</script>\n'
 
     if dax_groups_html:
         dax_scroll_cls = "table-scroll sticky-table-scroll" if len(dax_list_rows) > 12 else "table-scroll"
@@ -5460,6 +6326,7 @@ def render_model_html(
                 f'<div class="card">'
                 f'<p style="margin:0 0 6px 0;font-size:13.5px"><b>{unused_cols_stat}</b> unused column(s) and <b>{unused_measures_stat}</b> unused measure(s) detected across {rep_scope_html}.</p>'
                 f'{ram_line_html}'
+                f'<div style="margin:10px 0 10px 0" data-print-hide="1"><button type="button" class="publish-top-btn" data-open-cleanup-dialog="both">Clean up unused fields...</button></div>'
                 f'<div style="font-size:12.5px;font-weight:650;margin-top:8px">What static analysis cannot observe:</div>'
                 f'{caveats_ul}'
                 f'</div>'
@@ -5468,7 +6335,9 @@ def render_model_html(
         else:
             cleanup_body = (
                 '<div class="card">'
-                '<p style="margin:0 0 6px 0;font-size:13px;color:var(--fg-muted)">Unused field detection is unavailable because bound report layouts were not scanned for this model. Re-scan with <b>Include report visual layouts &amp; report-level DAX</b> enabled (Contributor+ role).</p>'
+                f'<p style="margin:0 0 8px 0;font-size:13px;color:var(--fg-muted)">Unused field detection is unavailable because bound report layouts were not scanned for this model. Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role).</p>'
+                f'<div style="margin:0 0 10px 0" data-print-hide="1"><button type="button" class="lin-btn is-unavailable" aria-disabled="true" data-open-cleanup-dialog="both" data-unavailable-note="cleanupUnavailableNote" title="{esc(_unavail_reason_title)}">Clean up unused fields...</button></div>'
+                f'<div class="usage-scope-note" id="cleanupUnavailableNote" role="status">{scope_icon_svg}<div><b>Cleanup script unavailable:</b> Re-scan in Studio with <b>{esc(_studio_reports_chk)}</b> enabled (Contributor+ role) so unused fields can be verified safely.</div></div>'
                 f'{caveats_ul}'
                 '</div>'
             )
