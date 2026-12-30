@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.djrien-ai/pbi-doc-generator",
+  "title": "PBI Doc Generator",
+  "description": "Local Power BI & Fabric MCP server: lineage, RLS/filter audits, diffs & .csx cleanup",
+  "version": "1.2.2",
+  "websiteUrl": "https://djrien-ai.github.io/pbi-doc-generator/",
+  "repository": {
+    "url": "https://github.com/djrien-ai/pbi-doc-generator",
+    "source": "github",
+    "id": "1259231858"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "pbi-doc-generator",
+      "version": "1.2.2",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "PBI_CATALOG_DIR",
+          "description": "Path to the local Power BI and Fabric catalog directory (defaults to ~/.pbi-catalog)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

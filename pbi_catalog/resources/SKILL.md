@@ -1,6 +1,6 @@
 ---
 name: pbi-doc-generator
-description: Agentic BI playbook for pbi-doc-generator v1.2.1: Power BI & Microsoft Fabric semantic model catalog, DAX-to-SQL end-to-end lineage, report layout X-Ray, unused-field Tabular Editor (.csx) cleanup scripts, semantic model diffing, and MCP server setup.
+description: Agentic BI playbook for pbi-doc-generator v1.2.2: Power BI & Microsoft Fabric semantic model catalog, DAX-to-SQL end-to-end lineage, report layout X-Ray, unused-field Tabular Editor (.csx) cleanup scripts, semantic model diffing, and MCP server setup.
 ---
 
 # pbi-doc-generator Agent Playbook (v1.2.2)

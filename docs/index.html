@@ -3,68 +3,154 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Power BI Documentation &amp; Live Lineage Portal</title>
+  <title>pbi-doc-generator - Power BI &amp; Fabric Documentation, Lineage &amp; MCP Demo</title>
   <link rel="stylesheet" href="assets/portal.css">
-  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal v1.2: 16:9 Report X-Ray, Medallion Bronze-to-Gold Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, and 14-Tool MCP Server.">
+  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal: 16:9 Report X-Ray, PBIR visual bindings, Medallion Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server.">
+  <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://djrien-ai.github.io/pbi-doc-generator/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="alternate" type="text/markdown" href="https://djrien-ai.github.io/pbi-doc-generator/llms.txt" title="LLM Overview (llms.txt)">
+  <link rel="alternate" type="text/markdown" href="https://djrien-ai.github.io/pbi-doc-generator/llms-full.txt" title="LLM Full Technical Reference (llms-full.txt)">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Power BI Doc Generator v1.2 (Open-Source MIT)">
-  <meta property="og:title" content="Power BI &amp; Fabric Live v1.2 Demo - Report X-Ray, Medallion Lineage, RLS-Bypass &amp; MCP">
-  <meta property="og:description" content="Click through a live generated v1.2 catalog: inspect 16:9 report layouts, hidden filters &amp; RLS bypasses, trace Bronze-to-Gold Fabric Notebooks to Direct Lake, export Tabular Editor .csx cleanup scripts, and connect AI via 14-tool MCP.">
+  <meta property="og:site_name" content="pbi-doc-generator (Open-Source MIT)">
+  <meta property="og:title" content="pbi-doc-generator - Power BI &amp; Fabric Live Demo, Report X-Ray, Lineage &amp; 14-Tool MCP">
+  <meta property="og:description" content="Click through a live generated catalog: inspect 16:9 report layouts, hidden filters &amp; RLS bypasses, trace Bronze-to-Gold Fabric Notebooks to Direct Lake, export Tabular Editor .csx cleanup scripts, and connect AI via 14-tool MCP.">
   <meta property="og:url" content="https://djrien-ai.github.io/pbi-doc-generator/">
   <meta property="og:image" content="https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="pbi-doc-generator interactive Power BI and Microsoft Fabric architecture portal showing 16:9 Report X-Ray, Medallion Notebook lineage, RLS-bypass audit, and 14-tool MCP server">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Power BI &amp; Fabric Live v1.2 Demo - Report X-Ray, Medallion Lineage &amp; 14-Tool MCP">
+  <meta name="twitter:title" content="pbi-doc-generator - Power BI &amp; Fabric Live Demo, Lineage &amp; 14-Tool MCP">
   <meta name="twitter:description" content="Interactive generated Power BI &amp; Fabric catalog: 16:9 Report X-Ray, Fabric Notebook Medallion lineage, RLS-bypass &amp; hidden filter audit, .csx cleanup &amp; 14-tool MCP server.">
   <meta name="twitter:image" content="https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png">
-  <meta name="robots" content="index, follow">
+  <meta name="twitter:image:alt" content="pbi-doc-generator interactive Power BI and Microsoft Fabric architecture portal showing 16:9 Report X-Ray, Medallion Notebook lineage, RLS-bypass audit, and 14-tool MCP server">
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Power BI & Microsoft Fabric Doc Generator",
-    "alternateName": "pbi-doc-generator",
-    "applicationCategory": "DeveloperApplication",
-    "applicationSubCategory": "Business Intelligence Documentation & Data Lineage",
-    "operatingSystem": "Windows, Linux, macOS, Docker",
-    "softwareVersion": "1.2.1",
-    "url": "https://djrien-ai.github.io/pbi-doc-generator/",
-    "codeRepository": "https://github.com/djrien-ai/pbi-doc-generator",
-    "downloadUrl": "https://pypi.org/project/pbi-doc-generator/",
-    "screenshot": "https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png",
-    "license": "https://opensource.org/licenses/MIT",
-    "isAccessibleForFree": true,
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "EUR"
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": [
+        "SoftwareApplication",
+        "SoftwareSourceCode"
+      ],
+      "@id": "https://djrien-ai.github.io/pbi-doc-generator/#software",
+      "name": "Power BI & Microsoft Fabric Doc Generator",
+      "alternateName": "pbi-doc-generator",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Business Intelligence Documentation, Data Lineage & MCP Server",
+      "operatingSystem": "Windows, Linux, macOS, Docker",
+      "programmingLanguage": "Python",
+      "softwareVersion": "1.2.2",
+      "url": "https://djrien-ai.github.io/pbi-doc-generator/",
+      "codeRepository": "https://github.com/djrien-ai/pbi-doc-generator",
+      "downloadUrl": "https://pypi.org/project/pbi-doc-generator/",
+      "installUrl": "https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip",
+      "releaseNotes": "https://github.com/djrien-ai/pbi-doc-generator/blob/main/CHANGELOG.md",
+      "screenshot": "https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "EUR"
+      },
+      "author": {
+        "@type": "Person",
+        "name": "Rien Scheerlinck",
+        "url": "https://github.com/djrien-ai",
+        "sameAs": [
+          "https://github.com/djrien-ai",
+          "https://www.linkedin.com/in/rienscheerlinck/"
+        ]
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Bohan VOF",
+        "url": "https://github.com/djrien-ai"
+      },
+      "sameAs": [
+        "https://github.com/djrien-ai/pbi-doc-generator",
+        "https://pypi.org/project/pbi-doc-generator/",
+        "https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator"
+      ],
+      "description": "100% local, zero-admin, MIT open-source Power BI and Microsoft Fabric documentation portal, 16:9 Report X-Ray and PBIR field-binding extractor, Medallion Notebook end-to-end lineage explorer, RLS-bypass and hidden filter audit, Tabular Editor .csx cleanup generator, DEV vs. PROD diff, and 14-tool local Model Context Protocol (MCP) server.",
+      "featureList": [
+        "Zero-admin Power BI and Microsoft Fabric semantic model documentation (TMDL, PBIX, PBIP, PBIR, XLSX)",
+        "16:9 Report X-Ray with PBIR visual.json field-binding extraction, hidden filter audit, and RLS-bypass radar",
+        "Cross-report unused column and measure detection with leaf-first Tabular Editor .csx cleanup scripts",
+        "End-to-end Bronze-to-Gold Medallion lineage from SQL, Dataflows Gen1/Gen2, and Fabric PySpark Notebooks to visuals",
+        "DEV vs. PROD semantic model breaking-change diff with impacted PROD report visuals",
+        "14-tool local Model Context Protocol (MCP) server for VS Code Copilot, Claude Desktop, Cursor, and Claude Code"
+      ]
     },
-    "author": {
-      "@type": "Organization",
-      "name": "Bohan VOF (Rien Scheerlinck)",
-      "url": "https://github.com/djrien-ai"
+    {
+      "@type": "WebSite",
+      "@id": "https://djrien-ai.github.io/pbi-doc-generator/#website",
+      "url": "https://djrien-ai.github.io/pbi-doc-generator/",
+      "name": "pbi-doc-generator Live Demo",
+      "publisher": {
+        "@type": "Organization",
+        "name": "Bohan VOF"
+      }
     },
-    "description": "100% local, zero-admin Power BI and Microsoft Fabric documentation portal, 16:9 Report X-Ray, Medallion Notebook end-to-end lineage explorer, RLS-bypass and hidden filter audit, Tabular Editor .csx cleanup generator, DEV vs PROD diff, and 14-tool local MCP server.",
-    "featureList": [
-      "Zero-admin Power BI and Microsoft Fabric semantic model documentation (TMDL, PBIX, PBIP, XLSX)",
-      "16:9 Report X-Ray with hidden filter and RLS-bypass auditing",
-      "Unused column detection with 1-click Tabular Editor .csx cleanup scripts",
-      "End-to-end Bronze-to-Gold Medallion lineage from SQL, Dataflows, and Fabric Notebooks to visuals",
-      "DEV vs PROD semantic model diff",
-      "14-tool local Model Context Protocol (MCP) server for AI assistants"
-    ]
-  }
+    {
+      "@type": "FAQPage",
+      "@id": "https://djrien-ai.github.io/pbi-doc-generator/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is pbi-doc-generator a free, open-source alternative to Measure Killer for finding unused columns across shared semantic models?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes for local, read-only multi-workspace auditing and safe cleanup generation. Under the MIT License ($0), pbi-doc-generator scans shared semantic models and bound thin reports across workspaces or local PBIP/PBIX files, enforces a has_parsed_layouts safety guard, and exports a leaf-first, hide-first Tabular Editor .csx script."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does pbi-doc-generator compare to Microsoft's official powerbi-modeling-mcp server?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "They complement each other directly. Microsoft powerbi-modeling-mcp focuses on AI-assisted read/write semantic model authoring, while pbi-doc-generator mcp is a 100% MIT open-source, read-only estate auditing and lineage server covering SQL/Fabric Notebook/Dataflow lineage, 16:9 report visuals, RLS-bypass checks, hidden filters, and DEV vs. PROD diffs."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need Fabric Tenant Admin permissions or Fabric capacity to scan models and extract PBIR visual.json field bindings?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Scanning local .pbix, .pbip, PBIR, TMDL, .xlsx, and Fabric Git workspace folders requires zero Power BI Service permissions and zero Fabric capacity. Cloud scanning via Microsoft's read-only getDefinition API only requires workspace Contributor or higher, plus an opt-in --pro-export-fallback flag for restricted Pro workspaces."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why use pbi-doc-generator instead of a standalone Tabular Editor .csx script to find unused fields?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Tabular Editor .csx scripts inspect TOM metadata inside a single semantic model and cannot see which columns or measures are used by Power BI report visuals, filters, or thin-report local DAX (reportExtensions.json). pbi-doc-generator inspects both the semantic model and all scanned bound report layouts first, then generates a reviewable .csx script for Tabular Editor 2 or 3."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How is pbi-doc-generator diff different from a raw Git diff on TMDL files?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A raw Git diff shows text changes in TMDL files without telling you which production reports will break. pbi-doc-generator diff compares two semantic models structurally (PROD vs. DEV) across tables, columns, DAX measures, Power Query M, relationships, and RLS roles, and lists every impacted PROD report visual."
+          }
+        }
+      ]
+    }
+  ]
+}
   </script>
-  <style>@media print { .demo-tour-bar, .demo-gh-links, #demoMcpModal { display: none !important; } }</style>
+  <style>@media print { .demo-tour-bar, .demo-gh-links, #demoMcpModal, .demo-about-section { display: none !important; } }</style>
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-row">
     <div>
       <h1>Power BI Documentation &amp; Live Lineage Portal</h1>
-      <p>4 Workspaces &bull; 4 Semantic Models &bull; 4 Reports &bull; Generated 2026-12-14 20:23</p>
+      <p>4 Workspaces &bull; 4 Semantic Models &bull; 4 Reports &bull; Generated 2026-12-30 12:22</p>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <div class="app-switcher studio-only-link" style="display:none">
@@ -107,7 +193,7 @@
     <div>
       <div style="font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#0b63ce;margin-bottom:2px">Power BI Portfolio &amp; Governance Summary</div>
       <div style="font-size:19px;font-weight:800;color:#0f172a;line-height:1.2">Power BI Documentation &amp; Live Lineage Portal</div>
-      <div style="font-size:11px;color:#475569;margin-top:3px">Generated: <b>2026-12-14 20:23</b></div>
+      <div style="font-size:11px;color:#475569;margin-top:3px">Generated: <b>2026-12-30 12:22</b></div>
     </div>
     <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
       <div><b>4</b> Workspaces &bull; <b>4</b> Models &bull; <b>4</b> Reports</div>
@@ -276,13 +362,55 @@
           <tr><th>Semantic Model</th><th>Workspace</th><th>Severity</th><th>Finding</th><th>Recommended Action</th></tr>
         </thead>
         <tbody>
-          <tr data-health-sev="bad" data-health-cat="rls_bypass" data-health-search="global supply chain &amp; otif core enterprise core semantic models rls_bypass rls bypass risk: 2 workspace admin/member/contributor principal(s) bypass 1 rls role(s) workspace roles admin, member, and contributor silently bypass power bi row-level security (regional supply planners (contributor), bi platform engineering (admin)). move report consumers to the viewer role or distribute via a power bi app."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>RLS bypass risk: 2 workspace Admin/Member/Contributor principal(s) bypass 1 RLS role(s)</b></td><td>Workspace roles Admin, Member, and Contributor silently bypass Power BI Row-Level Security (Regional Supply Planners (Contributor), BI Platform Engineering (Admin)). Move report consumers to the Viewer role or distribute via a Power BI App.</td></tr><tr data-health-sev="bad" data-health-cat="refresh" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics refresh last scheduled refresh failed last attempt ended 2026-11-13t23:10:00z. downstream reports may show stale figures."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>Last scheduled refresh failed</b></td><td>Last attempt ended 2026-11-13T23:10:00Z. Downstream reports may show stale figures.</td></tr><tr data-health-sev="bad" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture connected to non-production source endpoint detected non-prod identifier in: sql-procurement-dev.northwind.internal."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>Connected to non-production source endpoint</b></td><td>Detected non-prod identifier in: sql-procurement-dev.northwind.internal.</td></tr><tr data-health-sev="bad" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture reads from local or mapped network drive tables (dim vendor) reference a file path that breaks cloud refresh without a personal gateway."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>Reads from local or mapped network drive</b></td><td>Tables (Dim Vendor) reference a file path that breaks cloud refresh without a personal gateway.</td></tr><tr data-health-sev="bad" data-health-cat="broken_refs" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics broken_refs 1 broken visual field reference(s) in 1 bound report(s) reports (vendor rebate &amp; spend variance) reference deleted or renamed model fields. open the report inspector to locate exact pages and visuals."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>1 broken visual field reference(s) in 1 bound report(s)</b></td><td>Reports (Vendor Rebate &amp; Spend Variance) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.</td></tr><tr data-health-sev="warn" data-health-cat="hidden_filters" data-health-search="global supply chain &amp; otif core enterprise core semantic models hidden_filters 1 hidden or locked hardcoded filter(s) in 1 bound report(s) reports (executive otif &amp; carrier performance) apply hidden or locked filters with hardcoded literal values that silently restrict figures for viewers."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 hidden or locked hardcoded filter(s) in 1 bound report(s)</b></td><td>Reports (Executive OTIF &amp; Carrier Performance) apply hidden or locked filters with hardcoded literal values that silently restrict figures for viewers.</td></tr><tr data-health-sev="warn" data-health-cat="hidden_filters" data-health-search="global supply chain &amp; otif core enterprise core semantic models hidden_filters 1 filter-restoring or stale bookmark(s) in 1 bound report(s) bookmarks (executive otif &amp; carrier performance: fy24 emea board snapshot) capture hardcoded filter states or reference missing model fields and can silently override viewer selections."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 filter-restoring or stale bookmark(s) in 1 bound report(s)</b></td><td>Bookmarks (Executive OTIF &amp; Carrier Performance: FY24 EMEA Board Snapshot) capture hardcoded filter states or reference missing model fields and can silently override viewer selections.</td></tr><tr data-health-sev="warn" data-health-cat="visual_perf" data-health-search="global supply chain &amp; otif core enterprise core semantic models visual_perf 1 implicit measure(s) across 1 bound report(s) visuals in executive otif &amp; carrier performance aggregate raw columns directly instead of referencing explicit dax measures. define explicit measures for consistent formatting, calculation groups, and analyze in excel."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 implicit measure(s) across 1 bound report(s)</b></td><td>Visuals in Executive OTIF &amp; Carrier Performance aggregate raw columns directly instead of referencing explicit DAX measures. Define explicit measures for consistent formatting, Calculation Groups, and Analyze in Excel.</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="global supply chain &amp; otif core enterprise core semantic models architecture 1 report-level dax measure(s) defined outside the semantic model thin report(s) (executive otif &amp; carrier performance) contain local dax extensions that cannot be shared across other reports."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 report-level DAX measure(s) defined outside the semantic model</b></td><td>Thin report(s) (Executive OTIF &amp; Carrier Performance) contain local DAX extensions that cannot be shared across other reports.</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="global supply chain &amp; otif core enterprise core semantic models architecture 3 of 12 dax measure(s) unused in model &amp; scanned reports review the &#x27;unused&#x27; filter in section 4 before removing measures (verify unscanned workspaces, analyze in excel, or paginated reports first)."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>3 of 12 DAX measure(s) unused in model &amp; scanned reports</b></td><td>Review the &#x27;Unused&#x27; filter in Section 4 before removing measures (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="global supply chain &amp; otif core enterprise core semantic models architecture 6 of 33 column(s) unused in model &amp; scanned reports review the &#x27;unused&#x27; filter in section 3 before removing columns to reduce vertipaq memory (verify unscanned workspaces, analyze in excel, or paginated reports first)."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>6 of 33 column(s) unused in model &amp; scanned reports</b></td><td>Review the &#x27;Unused&#x27; filter in Section 3 before removing columns to reduce VertiPaq memory (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture 1 embedded native sql query embedded native sql requires manual impact checks during database schema changes; confirm enablefolding=true if downstream power query steps rely on query folding."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 embedded native SQL query</b></td><td>Embedded native SQL requires manual impact checks during database schema changes; confirm EnableFolding=true if downstream Power Query steps rely on query folding.</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture 1 bidirectional relationship(s) both-direction cross-filtering can introduce ambiguous filter paths and degrade dax performance."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 bidirectional relationship(s)</b></td><td>Both-direction cross-filtering can introduce ambiguous filter paths and degrade DAX performance.</td></tr>
+          <tr data-health-sev="bad" data-health-cat="rls_bypass" data-health-search="global supply chain &amp; otif core enterprise core semantic models rls_bypass rls bypass risk: 2 group(s) in admin/member/contributor bypass 1 rls role(s) workspace roles admin, member, and contributor silently bypass power bi row-level security [2 group(s)]: regional supply planners (contributor, group), bi platform engineering (admin, group). move report consumers to the viewer role or distribute via a power bi app."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>RLS bypass risk: 2 Group(s) in Admin/Member/Contributor bypass 1 RLS role(s)</b></td><td>Workspace roles Admin, Member, and Contributor silently bypass Power BI Row-Level Security [2 Group(s)]: Regional Supply Planners (Contributor, Group), BI Platform Engineering (Admin, Group). Move report consumers to the Viewer role or distribute via a Power BI App.</td></tr><tr data-health-sev="bad" data-health-cat="refresh" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics refresh last scheduled refresh failed last attempt ended 2026-11-13t23:10:00z. downstream reports may show stale figures."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>Last scheduled refresh failed</b></td><td>Last attempt ended 2026-11-13T23:10:00Z. Downstream reports may show stale figures.</td></tr><tr data-health-sev="bad" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture connected to non-production source endpoint detected non-prod identifier in: sql-procurement-dev.northwind.internal."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>Connected to non-production source endpoint</b></td><td>Detected non-prod identifier in: sql-procurement-dev.northwind.internal.</td></tr><tr data-health-sev="bad" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture reads from local or mapped network drive tables (dim vendor) reference a file path that breaks cloud refresh without a personal gateway."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>Reads from local or mapped network drive</b></td><td>Tables (Dim Vendor) reference a file path that breaks cloud refresh without a personal gateway.</td></tr><tr data-health-sev="bad" data-health-cat="broken_refs" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics broken_refs 1 broken visual field reference(s) in 1 bound report(s) reports (vendor rebate &amp; spend variance) reference deleted or renamed model fields. open the report inspector to locate exact pages and visuals."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-bad'>CRITICAL</span></td><td><b>1 broken visual field reference(s) in 1 bound report(s)</b></td><td>Reports (Vendor Rebate &amp; Spend Variance) reference deleted or renamed model fields. Open the Report Inspector to locate exact pages and visuals.</td></tr><tr data-health-sev="warn" data-health-cat="hidden_filters" data-health-search="global supply chain &amp; otif core enterprise core semantic models hidden_filters 1 hidden or locked hardcoded filter(s) in 1 bound report(s) reports (executive otif &amp; carrier performance) apply hidden or locked filters with hardcoded literal values that silently restrict figures for viewers."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 hidden or locked hardcoded filter(s) in 1 bound report(s)</b></td><td>Reports (Executive OTIF &amp; Carrier Performance) apply hidden or locked filters with hardcoded literal values that silently restrict figures for viewers.</td></tr><tr data-health-sev="warn" data-health-cat="hidden_filters" data-health-search="global supply chain &amp; otif core enterprise core semantic models hidden_filters 1 filter-restoring or stale bookmark(s) in 1 bound report(s) bookmarks (executive otif &amp; carrier performance: fy24 emea board snapshot) capture hardcoded filter states or reference missing model fields and can silently override viewer selections."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 filter-restoring or stale bookmark(s) in 1 bound report(s)</b></td><td>Bookmarks (Executive OTIF &amp; Carrier Performance: FY24 EMEA Board Snapshot) capture hardcoded filter states or reference missing model fields and can silently override viewer selections.</td></tr><tr data-health-sev="warn" data-health-cat="visual_perf" data-health-search="global supply chain &amp; otif core enterprise core semantic models visual_perf 1 implicit measure(s) across 1 bound report(s) visuals in executive otif &amp; carrier performance aggregate raw columns directly instead of referencing explicit dax measures. define explicit measures for consistent formatting, calculation groups, and analyze in excel."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 implicit measure(s) across 1 bound report(s)</b></td><td>Visuals in Executive OTIF &amp; Carrier Performance aggregate raw columns directly instead of referencing explicit DAX measures. Define explicit measures for consistent formatting, Calculation Groups, and Analyze in Excel.</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="global supply chain &amp; otif core enterprise core semantic models architecture 1 report-level dax measure(s) defined outside the semantic model thin report(s) (executive otif &amp; carrier performance) contain local dax extensions that cannot be shared across other reports."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 report-level DAX measure(s) defined outside the semantic model</b></td><td>Thin report(s) (Executive OTIF &amp; Carrier Performance) contain local DAX extensions that cannot be shared across other reports.</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="global supply chain &amp; otif core enterprise core semantic models architecture 3 of 12 dax measure(s) unused in model &amp; scanned reports review the &#x27;unused&#x27; filter in section 4 before removing measures (verify unscanned workspaces, analyze in excel, or paginated reports first)."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>3 of 12 DAX measure(s) unused in model &amp; scanned reports</b></td><td>Review the &#x27;Unused&#x27; filter in Section 4 before removing measures (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="global supply chain &amp; otif core enterprise core semantic models architecture 6 of 33 column(s) unused in model &amp; scanned reports review the &#x27;unused&#x27; filter in section 3 before removing columns to reduce vertipaq memory (verify unscanned workspaces, analyze in excel, or paginated reports first)."><td><a href="models/enterprise-core-semantic-models-global-supply-chain-otif-core.html#sec-health"><b>Global Supply Chain &amp; OTIF Core</b></a></td><td>Enterprise Core Semantic Models</td><td><span class='badge badge-warn'>WARN</span></td><td><b>6 of 33 column(s) unused in model &amp; scanned reports</b></td><td>Review the &#x27;Unused&#x27; filter in Section 3 before removing columns to reduce VertiPaq memory (verify unscanned workspaces, Analyze in Excel, or Paginated Reports first).</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture 1 embedded native sql query embedded native sql requires manual impact checks during database schema changes; confirm enablefolding=true if downstream power query steps rely on query folding."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 embedded native SQL query</b></td><td>Embedded native SQL requires manual impact checks during database schema changes; confirm EnableFolding=true if downstream Power Query steps rely on query folding.</td></tr><tr data-health-sev="warn" data-health-cat="architecture" data-health-search="regional vendor spend tracker supply chain &amp; procurement analytics architecture 1 single-path bidirectional relationship(s) (verify bridge pattern) no ambiguous multi-path, many-to-many, or direct fact-to-fact bidirectional traps were detected. single-path bridge patterns are often benign, but confirm crossfilter() in dax cannot replace static bidirectional filtering."><td><a href="models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html#sec-health"><b>Regional Vendor Spend Tracker</b></a></td><td>Supply Chain &amp; Procurement Analytics</td><td><span class='badge badge-warn'>WARN</span></td><td><b>1 single-path bidirectional relationship(s) (verify bridge pattern)</b></td><td>No ambiguous multi-path, many-to-many, or direct fact-to-fact bidirectional traps were detected. Single-path bridge patterns are often benign, but confirm CROSSFILTER() in DAX cannot replace static bidirectional filtering.</td></tr>
         </tbody>
       </table>
     </div>
     <details class="section-accordion" id="customVisualsInventory" style="margin-top:16px"><summary><span class="acc-title"><span class="acc-chev">&#9656;</span> Custom Visuals Governance Inventory</span><span class="badge badge-warn">1 custom visual type(s)</span></summary><div class="accordion-body"><p style="font-size:12.5px;color:var(--fg-muted);margin:0 0 10px 0">Non-core AppSource or organizational custom visuals detected across scanned report layouts (verify certification and tenant governance):</p><div class="table-scroll sticky-table-scroll"><table class="data-table"><thead><tr><th>Custom Visual Type</th><th>Used In Workspaces</th><th>Used In Reports</th><th>Visual Count</th></tr></thead><tbody><tr><td><code>DenebVegaLiteVisual</code></td><td>Supply Chain &amp; Procurement Analytics</td><td>Executive OTIF &amp; Carrier Performance</td><td><b>1</b></td></tr></tbody></table></div></div></details>
   </section>
 </main>
+<section class="demo-about-section" aria-labelledby="demoAboutHeading" style="max-width:1440px;margin:24px auto 0 auto;padding:20px 24px;border-top:1px solid var(--border)">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;align-items:start">
+    <div>
+      <h2 id="demoAboutHeading" style="margin:0 0 8px 0;font-size:16px;color:var(--fg)">About pbi-doc-generator (v1.2.2, MIT Open Source)</h2>
+      <p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:var(--fg-muted)">This live interactive catalog is generated by <strong>pbi-doc-generator</strong>, a 100% local, zero-admin Power BI and Microsoft Fabric documentation portal, 16:9 Report X-Ray (PBIR <code>visual.json</code> &amp; <code>report.json</code>), end-to-end Medallion Notebook lineage explorer, RLS-bypass and hidden-filter radar, unused-column Tabular Editor <code>.csx</code> cleanup generator, <code>DEV</code> vs. <code>PROD</code> diff engine, and 14-tool local Model Context Protocol (MCP) server for VS Code GitHub Copilot, Claude Desktop, Cursor, and Claude Code.</p>
+      <p style="margin:0 0 10px 0;font-size:12.5px;line-height:1.6;color:var(--fg-muted)"><strong>Install locally:</strong> <code>pip install pbi-doc-generator</code> (Python 3.10+ on Windows, macOS, Linux) or download the zero-Python <a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" style="color:var(--accent)">Windows Portable .zip</a>. Supports <code>.pbix</code>, <code>.pbip</code>, <code>TMDL</code>, <code>PBIR</code>, Excel <code>.xlsx</code>, Fabric Git folders, and multi-workspace Power BI Service scanning with zero telemetry.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px">
+        <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;text-decoration:none">GitHub Repository</a>
+        <a href="https://pypi.org/project/pbi-doc-generator/" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;text-decoration:none">PyPI Package</a>
+        <a href="https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;text-decoration:none">Glama MCP (Rated A)</a>
+        <a href="llms.txt" style="color:var(--accent);font-weight:600;text-decoration:none">llms.txt</a>
+        <a href="llms-full.txt" style="color:var(--accent);font-weight:600;text-decoration:none">llms-full.txt</a>
+      </div>
+    </div>
+    <div>
+      <h3 style="margin:0 0 8px 0;font-size:14px;color:var(--fg)">Frequently Asked Questions</h3>
+      <div style="display:grid;gap:8px;font-size:12.5px">
+        <details style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">
+          <summary style="cursor:pointer;font-weight:600;color:var(--fg)">Is pbi-doc-generator a free, open-source alternative to Measure Killer for finding unused columns across shared semantic models?</summary>
+          <p style="margin:8px 0 0 0;color:var(--fg-muted);line-height:1.55">Yes for local, read-only multi-workspace auditing and safe cleanup generation. Under the MIT License ($0), pbi-doc-generator scans shared semantic models and bound thin reports across workspaces or local PBIP/PBIX files, enforces a has_parsed_layouts safety guard, and exports a leaf-first, hide-first Tabular Editor .csx script.</p>
+        </details>
+        <details style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">
+          <summary style="cursor:pointer;font-weight:600;color:var(--fg)">How does pbi-doc-generator compare to Microsoft&#x27;s official powerbi-modeling-mcp server?</summary>
+          <p style="margin:8px 0 0 0;color:var(--fg-muted);line-height:1.55">They complement each other directly. Microsoft powerbi-modeling-mcp focuses on AI-assisted read/write semantic model authoring, while pbi-doc-generator mcp is a 100% MIT open-source, read-only estate auditing and lineage server covering SQL/Fabric Notebook/Dataflow lineage, 16:9 report visuals, RLS-bypass checks, hidden filters, and DEV vs. PROD diffs.</p>
+        </details>
+        <details style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">
+          <summary style="cursor:pointer;font-weight:600;color:var(--fg)">Do I need Fabric Tenant Admin permissions or Fabric capacity to scan models and extract PBIR visual.json field bindings?</summary>
+          <p style="margin:8px 0 0 0;color:var(--fg-muted);line-height:1.55">No. Scanning local .pbix, .pbip, PBIR, TMDL, .xlsx, and Fabric Git workspace folders requires zero Power BI Service permissions and zero Fabric capacity. Cloud scanning via Microsoft&#x27;s read-only getDefinition API only requires workspace Contributor or higher, plus an opt-in --pro-export-fallback flag for restricted Pro workspaces.</p>
+        </details>
+        <details style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">
+          <summary style="cursor:pointer;font-weight:600;color:var(--fg)">Why use pbi-doc-generator instead of a standalone Tabular Editor .csx script to find unused fields?</summary>
+          <p style="margin:8px 0 0 0;color:var(--fg-muted);line-height:1.55">Tabular Editor .csx scripts inspect TOM metadata inside a single semantic model and cannot see which columns or measures are used by Power BI report visuals, filters, or thin-report local DAX (reportExtensions.json). pbi-doc-generator inspects both the semantic model and all scanned bound report layouts first, then generates a reviewable .csx script for Tabular Editor 2 or 3.</p>
+        </details>
+        <details style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">
+          <summary style="cursor:pointer;font-weight:600;color:var(--fg)">How is pbi-doc-generator diff different from a raw Git diff on TMDL files?</summary>
+          <p style="margin:8px 0 0 0;color:var(--fg-muted);line-height:1.55">A raw Git diff shows text changes in TMDL files without telling you which production reports will break. pbi-doc-generator diff compares two semantic models structurally (PROD vs. DEV) across tables, columns, DAX measures, Power Query M, relationships, and RLS roles, and lists every impacted PROD report visual.</p>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
+
 
 <footer style="max-width:1440px;margin:28px auto 14px auto;padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--fg-muted)">
   <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> (MIT Open Source)</span>
@@ -550,7 +678,17 @@
           </div>
           <button type="button" class="lin-btn" id="demoMcpCopyCfgBtn">Copy JSON</button>
         </div>
-        <div class="code-block" style="padding:10px 14px"><pre id="demoMcpCfgPre" style="margin:0;font-size:11.5px"></pre></div>
+        <div class="code-block" style="padding:10px 14px"><pre id="demoMcpCfgPre" style="margin:0;font-size:11.5px">{
+  &quot;servers&quot;: {
+    &quot;pbi-doc-generator&quot;: {
+      &quot;type&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: &quot;pbi-doc-generator&quot;,
+      &quot;args&quot;: [
+        &quot;mcp&quot;
+      ]
+    }
+  }
+}</pre></div>
       </div>
       <div>
         <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">Try Asking Your AI (Click to Copy):</div>

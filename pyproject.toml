@@ -12,9 +12,31 @@ requires-python = ">=3.10"
 authors = [
     {name = "Rien Scheerlinck", email = "dj.rien@gmail.com"},
 ]
-keywords = ["power-bi", "microsoft-fabric", "tmdl", "pbix", "pbip", "documentation", "data-lineage", "mcp", "dax", "tabular-editor", "governance"]
+keywords = [
+    "power-bi",
+    "microsoft-fabric",
+    "tmdl",
+    "pbix",
+    "pbip",
+    "pbir",
+    "documentation",
+    "data-lineage",
+    "mcp",
+    "model-context-protocol",
+    "dax",
+    "power-query",
+    "semantic-model",
+    "tabular-editor",
+    "governance",
+    "rls",
+    "direct-lake",
+    "impact-analysis",
+    "business-intelligence",
+]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Environment :: Web Environment",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: MIT License",
@@ -25,8 +47,11 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Topic :: Documentation",
     "Topic :: Database",
+    "Topic :: Documentation",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Software Development :: Documentation",
+    "Topic :: Software Development :: Quality Assurance",
 ]
 
 dependencies = [
@@ -43,10 +68,12 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/djrien-ai/pbi-doc-generator"
-"Live Demo" = "https://djrien-ai.github.io/pbi-doc-generator/"
+Homepage = "https://djrien-ai.github.io/pbi-doc-generator/"
+Documentation = "https://github.com/djrien-ai/pbi-doc-generator#readme"
 Repository = "https://github.com/djrien-ai/pbi-doc-generator"
+Changelog = "https://github.com/djrien-ai/pbi-doc-generator/blob/main/CHANGELOG.md"
 Issues = "https://github.com/djrien-ai/pbi-doc-generator/issues"
+"MCP Registry" = "https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator"
 "Author LinkedIn" = "https://www.linkedin.com/in/rienscheerlinck/"
 
 [project.scripts]

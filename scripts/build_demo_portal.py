@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from pbi_catalog import __version__ as PKG_VERSION
 from pbi_catalog.fabric_notebooks import parse_notebook_content
 from pbi_catalog.portal import generate_portal
 from pbi_catalog.store import CatalogStore
@@ -1277,7 +1278,10 @@ def build_demo(out_dir: Path) -> Path:
 
 
 def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
-    """Copy generated demo portal into docs/ (preserving docs/media/) and add public OpenGraph + Demo Tour UX."""
+    """Copy generated demo portal into docs/ (preserving docs/media/ and docs/favicon.svg) and inject SEO/GEO + Demo Tour UX."""
+    from datetime import datetime, timezone
+    import html as html_lib
+    import json
     import re
     import shutil
 
@@ -1291,23 +1295,208 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         else:
             shutil.copy2(item, dest)
 
-    og_img = "https://djrien-ai.github.io/pbi-doc-generator/media/v1_2_social_preview.png"
+    base_url = "https://djrien-ai.github.io/pbi-doc-generator/"
+    repo_url = "https://github.com/djrien-ai/pbi-doc-generator"
+    pypi_url = "https://pypi.org/project/pbi-doc-generator/"
+    glama_url = "https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator"
+    zip_url = f"{repo_url}/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip"
+    og_img = f"{base_url}media/v1_2_social_preview.png"
+    og_img_alt = (
+        "pbi-doc-generator interactive Power BI and Microsoft Fabric architecture portal showing "
+        "16:9 Report X-Ray, Medallion Notebook lineage, RLS-bypass audit, and 14-tool MCP server"
+    )
+
+    faq_items = [
+        (
+            "Is pbi-doc-generator a free, open-source alternative to Measure Killer for finding unused columns across shared semantic models?",
+            "Yes for local, read-only multi-workspace auditing and safe cleanup generation. Under the MIT License ($0), pbi-doc-generator scans shared semantic models and bound thin reports across workspaces or local PBIP/PBIX files, enforces a has_parsed_layouts safety guard, and exports a leaf-first, hide-first Tabular Editor .csx script.",
+        ),
+        (
+            "How does pbi-doc-generator compare to Microsoft's official powerbi-modeling-mcp server?",
+            "They complement each other directly. Microsoft powerbi-modeling-mcp focuses on AI-assisted read/write semantic model authoring, while pbi-doc-generator mcp is a 100% MIT open-source, read-only estate auditing and lineage server covering SQL/Fabric Notebook/Dataflow lineage, 16:9 report visuals, RLS-bypass checks, hidden filters, and DEV vs. PROD diffs.",
+        ),
+        (
+            "Do I need Fabric Tenant Admin permissions or Fabric capacity to scan models and extract PBIR visual.json field bindings?",
+            "No. Scanning local .pbix, .pbip, PBIR, TMDL, .xlsx, and Fabric Git workspace folders requires zero Power BI Service permissions and zero Fabric capacity. Cloud scanning via Microsoft's read-only getDefinition API only requires workspace Contributor or higher, plus an opt-in --pro-export-fallback flag for restricted Pro workspaces.",
+        ),
+        (
+            "Why use pbi-doc-generator instead of a standalone Tabular Editor .csx script to find unused fields?",
+            "Tabular Editor .csx scripts inspect TOM metadata inside a single semantic model and cannot see which columns or measures are used by Power BI report visuals, filters, or thin-report local DAX (reportExtensions.json). pbi-doc-generator inspects both the semantic model and all scanned bound report layouts first, then generates a reviewable .csx script for Tabular Editor 2 or 3.",
+        ),
+        (
+            "How is pbi-doc-generator diff different from a raw Git diff on TMDL files?",
+            "A raw Git diff shows text changes in TMDL files without telling you which production reports will break. pbi-doc-generator diff compares two semantic models structurally (PROD vs. DEV) across tables, columns, DAX measures, Power Query M, relationships, and RLS roles, and lists every impacted PROD report visual.",
+        ),
+    ]
+
+    index_jsonld = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+                "@id": f"{base_url}#software",
+                "name": "Power BI & Microsoft Fabric Doc Generator",
+                "alternateName": "pbi-doc-generator",
+                "applicationCategory": "DeveloperApplication",
+                "applicationSubCategory": "Business Intelligence Documentation, Data Lineage & MCP Server",
+                "operatingSystem": "Windows, Linux, macOS, Docker",
+                "programmingLanguage": "Python",
+                "softwareVersion": PKG_VERSION,
+                "url": base_url,
+                "codeRepository": repo_url,
+                "downloadUrl": pypi_url,
+                "installUrl": zip_url,
+                "releaseNotes": f"{repo_url}/blob/main/CHANGELOG.md",
+                "screenshot": og_img,
+                "license": "https://opensource.org/licenses/MIT",
+                "isAccessibleForFree": True,
+                "offers": {
+                    "@type": "Offer",
+                    "price": "0",
+                    "priceCurrency": "EUR",
+                },
+                "author": {
+                    "@type": "Person",
+                    "name": "Rien Scheerlinck",
+                    "url": "https://github.com/djrien-ai",
+                    "sameAs": [
+                        "https://github.com/djrien-ai",
+                        "https://www.linkedin.com/in/rienscheerlinck/",
+                    ],
+                },
+                "publisher": {
+                    "@type": "Organization",
+                    "name": "Bohan VOF",
+                    "url": "https://github.com/djrien-ai",
+                },
+                "sameAs": [repo_url, pypi_url, glama_url],
+                "description": (
+                    "100% local, zero-admin, MIT open-source Power BI and Microsoft Fabric documentation portal, "
+                    "16:9 Report X-Ray and PBIR field-binding extractor, Medallion Notebook end-to-end lineage explorer, "
+                    "RLS-bypass and hidden filter audit, Tabular Editor .csx cleanup generator, DEV vs. PROD diff, "
+                    "and 14-tool local Model Context Protocol (MCP) server."
+                ),
+                "featureList": [
+                    "Zero-admin Power BI and Microsoft Fabric semantic model documentation (TMDL, PBIX, PBIP, PBIR, XLSX)",
+                    "16:9 Report X-Ray with PBIR visual.json field-binding extraction, hidden filter audit, and RLS-bypass radar",
+                    "Cross-report unused column and measure detection with leaf-first Tabular Editor .csx cleanup scripts",
+                    "End-to-end Bronze-to-Gold Medallion lineage from SQL, Dataflows Gen1/Gen2, and Fabric PySpark Notebooks to visuals",
+                    "DEV vs. PROD semantic model breaking-change diff with impacted PROD report visuals",
+                    "14-tool local Model Context Protocol (MCP) server for VS Code Copilot, Claude Desktop, Cursor, and Claude Code",
+                ],
+            },
+            {
+                "@type": "WebSite",
+                "@id": f"{base_url}#website",
+                "url": base_url,
+                "name": "pbi-doc-generator Live Demo",
+                "publisher": {"@type": "Organization", "name": "Bohan VOF"},
+            },
+            {
+                "@type": "FAQPage",
+                "@id": f"{base_url}#faq",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": q,
+                        "acceptedAnswer": {"@type": "Answer", "text": a},
+                    }
+                    for q, a in faq_items
+                ],
+            },
+        ],
+    }
+    jsonld_block = (
+        '  <script type="application/ld+json">\n'
+        + json.dumps(index_jsonld, indent=2, ensure_ascii=False)
+        + "\n  </script>\n"
+    )
+
     index_meta = (
-        '  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal v1.2: 16:9 Report X-Ray, Medallion Bronze-to-Gold Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, and 14-Tool MCP Server.">\n'
-        '  <link rel="canonical" href="https://djrien-ai.github.io/pbi-doc-generator/">\n'
+        '  <meta name="description" content="Interactive Power BI &amp; Microsoft Fabric Architecture Portal: 16:9 Report X-Ray, PBIR visual bindings, Medallion Notebook Lineage, RLS-Bypass &amp; Hidden Filter Audit, Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server.">\n'
+        '  <meta name="robots" content="index, follow">\n'
+        f'  <link rel="canonical" href="{base_url}">\n'
+        '  <link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
+        f'  <link rel="alternate" type="text/markdown" href="{base_url}llms.txt" title="LLM Overview (llms.txt)">\n'
+        f'  <link rel="alternate" type="text/markdown" href="{base_url}llms-full.txt" title="LLM Full Technical Reference (llms-full.txt)">\n'
         '  <meta property="og:type" content="website">\n'
-        '  <meta property="og:site_name" content="Power BI Doc Generator v1.2 (Open-Source MIT)">\n'
-        '  <meta property="og:title" content="Power BI &amp; Fabric Live v1.2 Demo - Report X-Ray, Medallion Lineage, RLS-Bypass &amp; MCP">\n'
-        '  <meta property="og:description" content="Click through a live generated v1.2 catalog: inspect 16:9 report layouts, hidden filters &amp; RLS bypasses, trace Bronze-to-Gold Fabric Notebooks to Direct Lake, export Tabular Editor .csx cleanup scripts, and connect AI via 14-tool MCP.">\n'
-        '  <meta property="og:url" content="https://djrien-ai.github.io/pbi-doc-generator/">\n'
+        '  <meta property="og:site_name" content="pbi-doc-generator (Open-Source MIT)">\n'
+        '  <meta property="og:title" content="pbi-doc-generator - Power BI &amp; Fabric Live Demo, Report X-Ray, Lineage &amp; 14-Tool MCP">\n'
+        '  <meta property="og:description" content="Click through a live generated catalog: inspect 16:9 report layouts, hidden filters &amp; RLS bypasses, trace Bronze-to-Gold Fabric Notebooks to Direct Lake, export Tabular Editor .csx cleanup scripts, and connect AI via 14-tool MCP.">\n'
+        f'  <meta property="og:url" content="{base_url}">\n'
         f'  <meta property="og:image" content="{og_img}">\n'
         '  <meta property="og:image:width" content="1280">\n'
         '  <meta property="og:image:height" content="640">\n'
+        f'  <meta property="og:image:alt" content="{og_img_alt}">\n'
         '  <meta name="twitter:card" content="summary_large_image">\n'
-        '  <meta name="twitter:title" content="Power BI &amp; Fabric Live v1.2 Demo - Report X-Ray, Medallion Lineage &amp; 14-Tool MCP">\n'
+        '  <meta name="twitter:title" content="pbi-doc-generator - Power BI &amp; Fabric Live Demo, Lineage &amp; 14-Tool MCP">\n'
         '  <meta name="twitter:description" content="Interactive generated Power BI &amp; Fabric catalog: 16:9 Report X-Ray, Fabric Notebook Medallion lineage, RLS-bypass &amp; hidden filter audit, .csx cleanup &amp; 14-tool MCP server.">\n'
         f'  <meta name="twitter:image" content="{og_img}">\n'
-        '  <style>@media print { .demo-tour-bar, .demo-gh-links, #demoMcpModal { display: none !important; } }</style>\n'
+        f'  <meta name="twitter:image:alt" content="{og_img_alt}">\n'
+        + jsonld_block
+        + '  <style>@media print { .demo-tour-bar, .demo-gh-links, #demoMcpModal, .demo-about-section { display: none !important; } }</style>\n'
+    )
+
+    static_vscode_mcp_cfg = html_lib.escape(
+        json.dumps(
+            {
+                "servers": {
+                    "pbi-doc-generator": {
+                        "type": "stdio",
+                        "command": "pbi-doc-generator",
+                        "args": ["mcp"],
+                    }
+                }
+            },
+            indent=2,
+        )
+    )
+
+    faq_html_items = "\n".join(
+        (
+            '        <details style="padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)">\n'
+            f'          <summary style="cursor:pointer;font-weight:600;color:var(--fg)">{html_lib.escape(q)}</summary>\n'
+            f'          <p style="margin:8px 0 0 0;color:var(--fg-muted);line-height:1.55">{html_lib.escape(a)}</p>\n'
+            "        </details>"
+        )
+        for q, a in faq_items
+    )
+
+    demo_about_section = (
+        '\n<section class="demo-about-section" aria-labelledby="demoAboutHeading" '
+        'style="max-width:1440px;margin:24px auto 0 auto;padding:20px 24px;border-top:1px solid var(--border)">\n'
+        '  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;align-items:start">\n'
+        '    <div>\n'
+        f'      <h2 id="demoAboutHeading" style="margin:0 0 8px 0;font-size:16px;color:var(--fg)">About pbi-doc-generator (v{html_lib.escape(PKG_VERSION)}, MIT Open Source)</h2>\n'
+        '      <p style="margin:0 0 10px 0;font-size:13px;line-height:1.6;color:var(--fg-muted)">'
+        'This live interactive catalog is generated by <strong>pbi-doc-generator</strong>, a 100% local, zero-admin '
+        'Power BI and Microsoft Fabric documentation portal, 16:9 Report X-Ray (PBIR <code>visual.json</code> &amp; '
+        '<code>report.json</code>), end-to-end Medallion Notebook lineage explorer, RLS-bypass and hidden-filter radar, '
+        'unused-column Tabular Editor <code>.csx</code> cleanup generator, <code>DEV</code> vs. <code>PROD</code> diff engine, '
+        'and 14-tool local Model Context Protocol (MCP) server for VS Code GitHub Copilot, Claude Desktop, Cursor, and Claude Code.'
+        '</p>\n'
+        '      <p style="margin:0 0 10px 0;font-size:12.5px;line-height:1.6;color:var(--fg-muted)">'
+        '<strong>Install locally:</strong> <code>pip install pbi-doc-generator</code> (Python 3.10+ on Windows, macOS, Linux) '
+        'or download the zero-Python <a href="' + zip_url + '" style="color:var(--accent)">Windows Portable .zip</a>. '
+        'Supports <code>.pbix</code>, <code>.pbip</code>, <code>TMDL</code>, <code>PBIR</code>, Excel <code>.xlsx</code>, '
+        'Fabric Git folders, and multi-workspace Power BI Service scanning with zero telemetry.'
+        '</p>\n'
+        '      <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px">\n'
+        f'        <a href="{repo_url}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;text-decoration:none">GitHub Repository</a>\n'
+        f'        <a href="{pypi_url}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;text-decoration:none">PyPI Package</a>\n'
+        f'        <a href="{glama_url}" target="_blank" rel="noopener" style="color:var(--accent);font-weight:600;text-decoration:none">Glama MCP (Rated A)</a>\n'
+        '        <a href="llms.txt" style="color:var(--accent);font-weight:600;text-decoration:none">llms.txt</a>\n'
+        '        <a href="llms-full.txt" style="color:var(--accent);font-weight:600;text-decoration:none">llms-full.txt</a>\n'
+        '      </div>\n'
+        '    </div>\n'
+        '    <div>\n'
+        '      <h3 style="margin:0 0 8px 0;font-size:14px;color:var(--fg)">Frequently Asked Questions</h3>\n'
+        '      <div style="display:grid;gap:8px;font-size:12.5px">\n'
+        f'{faq_html_items}\n'
+        '      </div>\n'
+        '    </div>\n'
+        '  </div>\n'
+        '</section>\n'
     )
 
     tour_bar = (
@@ -1350,7 +1539,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         '          </div>\n'
         '          <button type="button" class="lin-btn" id="demoMcpCopyCfgBtn">Copy JSON</button>\n'
         '        </div>\n'
-        '        <div class="code-block" style="padding:10px 14px"><pre id="demoMcpCfgPre" style="margin:0;font-size:11.5px"></pre></div>\n'
+        '        <div class="code-block" style="padding:10px 14px"><pre id="demoMcpCfgPre" style="margin:0;font-size:11.5px">' + static_vscode_mcp_cfg + '</pre></div>\n'
         '      </div>\n'
         '      <div>\n'
         '        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">Try Asking Your AI (Click to Copy):</div>\n'
@@ -1428,6 +1617,11 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
 
     idx_file = docs_dir / "index.html"
     idx_html = idx_file.read_text(encoding="utf-8")
+    idx_html = idx_html.replace(
+        "<title>Power BI Documentation &amp; Live Lineage Portal</title>",
+        "<title>pbi-doc-generator - Power BI &amp; Fabric Documentation, Lineage &amp; MCP Demo</title>",
+        1,
+    )
     idx_html = idx_html.replace("</head>", index_meta + "</head>", 1)
     idx_html = idx_html.replace("</header>", "</header>\n" + tour_bar, 1)
     # Default Tab 1 sort to 'measures' so flagship Direct Lake + Dataflow + SAP HANA model leads first
@@ -1438,6 +1632,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     )
     # Open Tab 2 accordions in the compact demo so visitors immediately see X-Ray, Dataflows & Fabric Notebooks
     idx_html = idx_html.replace('<details class="section-accordion">', '<details class="section-accordion" open>')
+    idx_html = idx_html.replace("</main>", "</main>" + demo_about_section, 1)
     idx_html = idx_html.replace(
         "</body>",
         demo_mcp_modal + demo_tour_script + "</body>",
@@ -1445,35 +1640,92 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     )
     idx_file.write_text(idx_html, encoding="utf-8")
 
-    # Enrich individual model blueprint pages in docs/models/*.html with OpenGraph + subtle GitHub bar
+    # Enrich individual model blueprint pages in docs/models/*.html with SEO/JSON-LD + canonical home links
+    today_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    sitemap_urls: list[tuple[str, str, str]] = [(base_url, "weekly", "1.0")]
     models_dir = docs_dir / "models"
     if models_dir.is_dir():
         for mf in sorted(models_dir.glob("*.html")):
             mhtml = mf.read_text(encoding="utf-8")
             t_match = re.search(r"<title>(.*?)</title>", mhtml, flags=re.S)
-            page_title = t_match.group(1).strip() if t_match else "Semantic Model Blueprint - PBI Doc Generator"
-            model_url = f"https://djrien-ai.github.io/pbi-doc-generator/models/{mf.name}"
+            raw_title = t_match.group(1).strip() if t_match else "Semantic Model Blueprint"
+            clean_name = re.sub(r"\s*-\s*Semantic Model Documentation\s*$", "", raw_title, flags=re.I).strip() or raw_title
+            model_url = f"{base_url}models/{mf.name}"
+            model_desc = (
+                f"{clean_name}: live semantic model blueprint generated by pbi-doc-generator featuring "
+                "interactive SVG Star Schema, SQLBI-formatted DAX, Power Query M, Fabric Medallion lineage, and Tabular Editor .csx cleanup."
+            )
+            model_jsonld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "TechArticle",
+                        "headline": html_lib.unescape(raw_title),
+                        "description": html_lib.unescape(model_desc),
+                        "url": model_url,
+                        "image": og_img,
+                        "author": {"@type": "Person", "name": "Rien Scheerlinck", "url": "https://github.com/djrien-ai"},
+                        "isPartOf": {"@id": f"{base_url}#website"},
+                    },
+                    {
+                        "@type": "BreadcrumbList",
+                        "itemListElement": [
+                            {"@type": "ListItem", "position": 1, "name": "pbi-doc-generator Live Demo", "item": base_url},
+                            {"@type": "ListItem", "position": 2, "name": html_lib.unescape(clean_name), "item": model_url},
+                        ],
+                    },
+                ],
+            }
             model_meta = (
-                f'  <meta name="description" content="{page_title} - Interactive Star Schema, SQLBI-formatted DAX, Power Query M, Fabric Medallion Lineage &amp; Tabular Editor .csx Cleanup.">\n'
+                f'  <meta name="description" content="{html_lib.escape(html_lib.unescape(model_desc))}">\n'
+                '  <meta name="robots" content="index, follow">\n'
                 f'  <link rel="canonical" href="{model_url}">\n'
-                '  <meta property="og:type" content="website">\n'
-                f'  <meta property="og:title" content="{page_title}">\n'
-                '  <meta property="og:description" content="Interactive Power BI &amp; Fabric Semantic Model Blueprint v1.2: SVG Star-Schema Explorer, DAX lineage, Power Query steps, .csx cleanup &amp; A4 PDF export.">\n'
+                '  <link rel="icon" type="image/svg+xml" href="../favicon.svg">\n'
+                '  <meta property="og:type" content="article">\n'
+                '  <meta property="og:site_name" content="pbi-doc-generator (Open-Source MIT)">\n'
+                f'  <meta property="og:title" content="{raw_title}">\n'
+                f'  <meta property="og:description" content="{html_lib.escape(html_lib.unescape(model_desc))}">\n'
                 f'  <meta property="og:url" content="{model_url}">\n'
                 f'  <meta property="og:image" content="{og_img}">\n'
+                '  <meta property="og:image:width" content="1280">\n'
+                '  <meta property="og:image:height" content="640">\n'
+                f'  <meta property="og:image:alt" content="{og_img_alt}">\n'
                 '  <meta name="twitter:card" content="summary_large_image">\n'
+                f'  <meta name="twitter:title" content="{raw_title}">\n'
+                f'  <meta name="twitter:description" content="{html_lib.escape(html_lib.unescape(model_desc))}">\n'
                 f'  <meta name="twitter:image" content="{og_img}">\n'
+                f'  <meta name="twitter:image:alt" content="{og_img_alt}">\n'
+                '  <script type="application/ld+json">\n'
+                + json.dumps(model_jsonld, indent=2, ensure_ascii=False)
+                + "\n  </script>\n"
                 '  <style>@media print { .demo-tour-bar { display: none !important; } }</style>\n'
             )
             model_bar = (
                 '<div class="demo-tour-bar" style="background:linear-gradient(90deg,#0f172a,#1e293b);color:#f8fafc;padding:7px 24px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #334155">\n'
-                '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.2 DEMO</span><a href="../index.html" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Full Multi-Workspace Catalog &amp; Report X-Ray</a></div>\n'
-                '  <div style="display:flex;align-items:center;gap:8px"><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip" title="Direct download: Windows Portable .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.2 (.zip)</a></div>\n'
+                '  <div><span style="background:#2563eb;color:#fff;font-weight:700;padding:2px 8px;border-radius:999px;font-size:10.5px;margin-right:8px">LIVE v1.2 DEMO</span><a href="../" style="color:#93c5fd;font-weight:600;text-decoration:none">&larr; Back to Full Multi-Workspace Catalog &amp; Report X-Ray</a></div>\n'
+                f'  <div style="display:flex;align-items:center;gap:8px"><a href="{repo_url}" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="{zip_url}" title="Direct download: Windows Portable .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.2 (.zip)</a></div>\n'
                 '</div>\n'
             )
             mhtml = mhtml.replace("</head>", model_meta + "</head>", 1)
             mhtml = re.sub(r"(<body[^>]*>)", r"\1\n" + model_bar, mhtml, count=1)
+            # Canonicalize GitHub Pages home links on published model pages (../ instead of ../index.html)
+            mhtml = mhtml.replace('href="../index.html?ws=', 'href="../?ws=')
+            mhtml = mhtml.replace('href="../index.html"', 'href="../"')
             mf.write_text(mhtml, encoding="utf-8")
+            prio = "0.7" if "-dev-" in mf.name or mf.name.endswith("-dev.html") else "0.8"
+            sitemap_urls.append((model_url, "monthly", prio))
+
+    sitemap_entries = "\n".join(
+        f"  <url>\n    <loc>{loc}</loc>\n    <lastmod>{today_iso}</lastmod>\n    <changefreq>{freq}</changefreq>\n    <priority>{prio}</priority>\n  </url>"
+        for loc, freq, prio in sitemap_urls
+    )
+    sitemap_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"{sitemap_entries}\n"
+        "</urlset>\n"
+    )
+    (docs_dir / "sitemap.xml").write_text(sitemap_xml, encoding="utf-8")
 
 
 if __name__ == "__main__":

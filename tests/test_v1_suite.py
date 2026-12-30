@@ -2905,12 +2905,19 @@ def test_v12_ui_contracts_and_zero_regression() -> None:
         assert "function cleanLayerBase" in demo_lin_js
         assert "Hidden Filters (" in demo_idx_html and "Visual Perf (" in demo_idx_html
 
-        # 4. Zero em-dashes across README.md, CHANGELOG.md, ROADMAP.md, SKILL.md, and committed docs/
-        for doc_f in [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "ROADMAP.md", ROOT / "SKILL.md"]:
+        # 4. Zero em-dashes across README.md, CHANGELOG.md, ROADMAP.md, SKILL.md, manifests, and committed docs/
+        for doc_f in [
+            ROOT / "README.md",
+            ROOT / "CHANGELOG.md",
+            ROOT / "ROADMAP.md",
+            ROOT / "SKILL.md",
+            ROOT / "server.json",
+            ROOT / "glama.json",
+        ]:
             assert doc_f.is_file(), f"Missing {doc_f}"
             assert "\u2014" not in doc_f.read_text(encoding="utf-8"), f"Em-dash found in {doc_f}"
         for f in (ROOT / "docs").rglob("*"):
-            if f.is_file() and f.suffix.lower() in (".html", ".js", ".css", ".md"):
+            if f.is_file() and f.suffix.lower() in (".html", ".js", ".css", ".md", ".txt", ".xml", ".json"):
                 assert "\u2014" not in f.read_text(encoding="utf-8"), f"Em-dash found in {f}"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -3482,6 +3489,82 @@ def test_v122_redos_and_governance_precision() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_seo_geo_and_mcp_registry_contracts() -> None:
+    """Verify Official MCP Registry manifest, PyPI README link safety, llmstxt.org compliance, and idempotent Demo SEO/JSON-LD."""
+    import re
+    import xml.etree.ElementTree as ET
+    from pbi_catalog import __version__ as pkg_ver
+    from scripts.build_demo_portal import build_demo, publish_to_docs
+
+    # 1. Official MCP Registry server.json + README PyPI ownership marker + zero relative README links
+    srv_path = ROOT / "server.json"
+    assert srv_path.is_file(), "Missing root server.json"
+    srv = json.loads(srv_path.read_text(encoding="utf-8"))
+    assert srv.get("$schema") == "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
+    assert srv.get("name") == "io.github.djrien-ai/pbi-doc-generator"
+    assert 1 <= len(srv.get("description") or "") <= 100
+    assert srv.get("version") == pkg_ver
+    pkgs = srv.get("packages") or []
+    assert len(pkgs) == 1 and pkgs[0]["registryType"] == "pypi" and pkgs[0]["identifier"] == "pbi-doc-generator"
+    assert pkgs[0]["version"] == pkg_ver and pkgs[0]["transport"]["type"] == "stdio"
+    assert any(e.get("name") == "PBI_CATALOG_DIR" for e in pkgs[0].get("environmentVariables") or [])
+
+    readme_txt = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "<!-- mcp-name: io.github.djrien-ai/pbi-doc-generator -->" in readme_txt
+    for broken_rel in ["(LICENSE)", "(SECURITY.md)", "(ROADMAP.md)", "(SKILL.md)", "(docs/media/"]:
+        assert broken_rel not in readme_txt, f"PyPI-breaking relative link found in README.md: {broken_rel}"
+    assert "## How It Compares" in readme_txt and "## Frequently Asked Questions" in readme_txt
+
+    # 2. llmstxt.org compliant docs/llms.txt + docs/llms-full.txt + docs/favicon.svg + docs/robots.txt
+    llms_txt = (ROOT / "docs" / "llms.txt").read_text(encoding="utf-8")
+    assert re.search(r"^- \[.+\]\(https://", llms_txt, flags=re.M), "docs/llms.txt must use llmstxt.org Markdown link syntax"
+    assert (ROOT / "docs" / "llms-full.txt").is_file() and len((ROOT / "docs" / "llms-full.txt").read_text(encoding="utf-8")) > 3000
+    assert (ROOT / "docs" / "favicon.svg").is_file()
+    robots_txt = (ROOT / "docs" / "robots.txt").read_text(encoding="utf-8")
+    assert "OAI-SearchBot" in robots_txt and "Sitemap:" in robots_txt
+
+    # 3. publish_to_docs() idempotently preserves JSON-LD, FAQ parity, model TechArticle, canonical links, and sitemap.xml
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_seo_"))
+    try:
+        cat_dir = tmp / "cat"
+        docs_out = tmp / "docs"
+        idx_portal = build_demo(cat_dir)
+        publish_to_docs(idx_portal.parent, docs_out)
+
+        idx_html = (docs_out / "index.html").read_text(encoding="utf-8")
+        assert '<meta name="robots" content="index, follow">' in idx_html
+        assert '<link rel="canonical" href="https://djrien-ai.github.io/pbi-doc-generator/">' in idx_html
+        assert 'type="text/markdown"' in idx_html and "llms-full.txt" in idx_html
+        ld_matches = re.findall(r'<script type="application/ld\+json">\s*(.*?)\s*</script>', idx_html, flags=re.S)
+        assert len(ld_matches) == 1, f"Expected 1 JSON-LD block on index.html, got {len(ld_matches)}"
+        graph = json.loads(ld_matches[0])["@graph"]
+        sw = next(n for n in graph if isinstance(n.get("@type"), list) and "SoftwareApplication" in n["@type"])
+        assert "SoftwareSourceCode" in sw["@type"] and sw["softwareVersion"] == pkg_ver
+        faq_node = next(n for n in graph if n.get("@type") == "FAQPage")
+        assert len(faq_node["mainEntity"]) >= 5
+        # Verify visible HTML FAQ parity with JSON-LD FAQPage
+        for qa in faq_node["mainEntity"]:
+            assert qa["name"] in idx_html, f"FAQ question missing from visible HTML: {qa['name']}"
+
+        model_files = sorted((docs_out / "models").glob("*.html"))
+        assert len(model_files) == 4
+        for mf in model_files:
+            mhtml = mf.read_text(encoding="utf-8")
+            assert 'href="../index.html"' not in mhtml, f"Non-canonical ../index.html link in {mf.name}"
+            assert '<meta name="robots" content="index, follow">' in mhtml
+            m_ld = re.findall(r'<script type="application/ld\+json">\s*(.*?)\s*</script>', mhtml, flags=re.S)
+            assert len(m_ld) == 1
+            m_types = {n.get("@type") for n in json.loads(m_ld[0])["@graph"]}
+            assert {"TechArticle", "BreadcrumbList"}.issubset(m_types)
+
+        sm_root = ET.fromstring((docs_out / "sitemap.xml").read_text(encoding="utf-8"))
+        locs = [el.text for el in sm_root.iter() if el.tag.endswith("loc")]
+        assert "https://djrien-ai.github.io/pbi-doc-generator/" in locs
+        assert len(locs) == 1 + len(model_files)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -3505,4 +3588,5 @@ if __name__ == "__main__":
     test_v12_ui_contracts_and_zero_regression()
     test_issue_30_bracket_and_paren_table_names()
     test_v122_redos_and_governance_precision()
-    print("ALL 22 V1.2 TEST SUITES PASSED SUCCESSFULLY!")
+    test_seo_geo_and_mcp_registry_contracts()
+    print("ALL 23 V1.2 TEST SUITES PASSED SUCCESSFULLY!")

@@ -1,28 +1,36 @@
 # Power BI & Microsoft Fabric Doc Generator (pbi-doc-generator)
 
-> 100% local, zero-admin, open-source (MIT) Power BI & Microsoft Fabric Architecture Portal, Report X-Ray, End-to-End Lineage Explorer, and 14-Tool Local MCP Server.
+> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric Architecture Portal, 16:9 Report X-Ray, End-to-End Medallion Lineage Explorer, Unused Column & Tabular Editor .csx Cleanup Generator, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.2.2).
 
-`pbi-doc-generator` inspects Power BI semantic models (`TMDL`, `.pbix`, `.pbip`, `.xlsx`) and Microsoft Fabric estates completely locally and read-only, generating a rich interactive HTML documentation portal, DAX dependency graphs, cross-workspace lineage, governance audits, and a Model Context Protocol (MCP) server for Claude, Copilot, and Gemini.
+`pbi-doc-generator` scans local files (`.pbix`, `.pbip`, `TMDL`, `PBIR`, Excel `.xlsx`, Fabric Git folders) and multi-workspace Power BI / Microsoft Fabric estates completely locally and read-only (`PowerBiReadOnlyClient`, zero telemetry, zero Tenant Admin permissions). Install via `pip install pbi-doc-generator` or download the zero-Python Windows Portable `.zip`.
 
-## Live Demo & Links
+## Live Demo & Core Links
 
-- Live Interactive Portal Demo: https://djrien-ai.github.io/pbi-doc-generator/
-- GitHub Repository: https://github.com/djrien-ai/pbi-doc-generator
-- PyPI Package (`pip install pbi-doc-generator`): https://pypi.org/project/pbi-doc-generator/
-- Latest Release & Portable Windows `.zip` (No Python required): https://github.com/djrien-ai/pbi-doc-generator/releases/latest
-- Glama MCP Server Listing: https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator
+- [Live Interactive Demo Portal](https://djrien-ai.github.io/pbi-doc-generator/): Clickable v1.2 catalog with 16:9 Report X-Ray, Medallion Notebook lineage, RLS-bypass radar, and `.csx` cleanup export.
+- [Full LLM Technical Reference (llms-full.txt)](https://djrien-ai.github.io/pbi-doc-generator/llms-full.txt): Self-contained technical specification covering all 14 MCP tools, 4 slash prompts, CLI commands, comparison matrix, and FAQ.
+- [GitHub Repository](https://github.com/djrien-ai/pbi-doc-generator): Source code, issue tracker, CI workflows, and community discussions (MIT License).
+- [PyPI Package (pbi-doc-generator)](https://pypi.org/project/pbi-doc-generator/): Cross-platform Python 3.10+ package (`pip install pbi-doc-generator`).
+- [Latest Release & Windows Portable ZIP](https://github.com/djrien-ai/pbi-doc-generator/releases/latest): Zero-Python Windows `.zip` executable with SHA256SUMS and build provenance.
+- [Glama MCP Server Listing (TDQS A)](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator): Verified MCP server profile rated A across all 14 tools.
 
-## Core Capabilities
+## Documentation
 
-- **Zero-Admin Local Scanning:** Scan `.pbix`, `.pbip`, `TMDL`, Power BI Workspaces, and Excel Power Pivot models without requiring Fabric Tenant Admin privileges.
-- **16:9 Report X-Ray & Hidden Filter Audit:** Inspect exact visual layouts on a 16:9 canvas, surface hidden hardcoded report/page/visual filters, and catch workspace Contributors silently bypassing Row-Level Security (RLS).
-- **Unused Columns & 1-Click Tabular Editor `.csx` Cleanup:** Automatically detect unreferenced columns and measures across reports and export ready-to-run Tabular Editor `.csx` cleanup scripts.
-- **End-to-End Medallion Lineage (Bronze-to-Gold):** Trace data lineage from SQL databases, Power Query / Dataflows, and Microsoft Fabric Notebooks to Direct Lake semantic models, DAX measures, and exact report visuals.
-- **DEV vs. PROD Semantic Model Diff:** Compare environments to spot schema drift, changed DAX expressions, relationship modifications, and broken report bindings before deployment.
-- **14-Tool Local MCP Server (Model Context Protocol):** Query your Power BI & Fabric metadata directly from AI assistants (Claude Desktop, GitHub Copilot, Cursor, Antigravity) without uploading proprietary data to the cloud.
-- **Interactive Star Schema & Mermaid Relationship Viewer:** Visualize fact/dimension relationships, cardinality, and filter directions directly in the browser.
+- [README (Full Feature & Quick Start Guide)](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/README.md): Capabilities, ecosystem comparison, FAQ, CLI usage, and MCP client configs for VS Code Copilot, Claude Desktop, Cursor, and Claude Code.
+- [SKILL.md (AI Agent Playbook)](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/SKILL.md): Step-by-step tool orchestration rules, lineage disambiguation, and safe `.csx` cleanup workflows for AI coding agents.
+- [Architecture Overview](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/ARCHITECTURE_V1.md): Local catalog storage, TMDL/PBIR/Notebook AST parsers, and read-only transport design.
+- [Security & Privacy Policy](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/SECURITY.md): Hardcoded read-only API guard, in-memory OAuth tokens, and automatic secret masking.
+- [Changelog](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/CHANGELOG.md): Release history from v1.0 through v1.2.2.
+- [Roadmap](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/ROADMAP.md): Upcoming exploration items including optional `.vpax` VertiPaq Analyzer ingestion and nested Fabric Git workspaces.
 
-## Licensing & Author
+## Live Demo Model Blueprints
 
-- **License:** MIT License (100% open-source, free for personal and commercial use).
-- **Author:** Rien Scheerlinck (Bohan VOF, Belgium).
+- [Global Supply Chain & OTIF Core (PROD)](https://djrien-ai.github.io/pbi-doc-generator/models/enterprise-core-semantic-models-global-supply-chain-otif-core.html): Flagship Direct Lake + Dataflow + SAP HANA model blueprint with interactive SVG Star Schema and SQLBI-formatted DAX.
+- [Group Working Capital & Margin](https://djrien-ai.github.io/pbi-doc-generator/models/corporate-finance-fp-a-group-working-capital-margin.html): Corporate Finance & FP&A semantic model with RLS roles, relationships, and Power Query M steps.
+- [Regional Vendor Spend Tracker](https://djrien-ai.github.io/pbi-doc-generator/models/supply-chain-procurement-analytics-regional-vendor-spend-tracker.html): Procurement semantic model linked to thin reports and broken visual binding examples.
+- [Global Supply Chain & OTIF Core (DEV)](https://djrien-ai.github.io/pbi-doc-generator/models/supply-chain-dev-global-supply-chain-otif-core-dev.html): Development environment model used to demonstrate `DEV` vs. `PROD` breaking-change diffs.
+
+## Optional
+
+- [MIT License](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/LICENSE): Free for personal and commercial use.
+- [GitHub Issues](https://github.com/djrien-ai/pbi-doc-generator/issues): Bug reports and feature requests.
+- [Author Profile (Rien Scheerlinck)](https://www.linkedin.com/in/rienscheerlinck/): Creator and maintainer (Bohan VOF, Belgium).

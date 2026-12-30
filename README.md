@@ -4,14 +4,14 @@
 [![CI](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/djrien-ai/pbi-doc-generator?label=Release&color=0284c7)](https://github.com/djrien-ai/pbi-doc-generator/releases/latest)
 [![Live Demo](https://img.shields.io/badge/Live_Demo-Explore_v1.2-2563eb)](https://djrien-ai.github.io/pbi-doc-generator/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/djrien-ai/pbi-doc-generator/blob/main/LICENSE)
 [![djrien-ai/pbi-doc-generator MCP server](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator/badges/score.svg)](https://glama.ai/mcp/servers/djrien-ai/pbi-doc-generator)
 
-[**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Security**](SECURITY.md) &bull; [**Roadmap**](ROADMAP.md)
+[**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Compare**](#how-it-compares) &bull; [**FAQ**](#frequently-asked-questions) &bull; [**Security**](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SECURITY.md) &bull; [**Roadmap**](https://github.com/djrien-ai/pbi-doc-generator/blob/main/ROADMAP.md)
 
 **100% local, read-only Power BI & Microsoft Fabric auditing, lineage, and 16:9 Report X-Ray.** Catch workspace Contributors silently bypassing RLS, surface hidden hardcoded report filters and unused columns with 1-click Tabular Editor `.csx` cleanup, trace end-to-end lineage from SQL/Dataflows/Fabric Notebooks to exact visuals, diff `DEV` vs. `PROD`, or query your estate locally through the built-in **14-tool MCP server** (`Copilot`, `Claude`, `Cursor`).
 
-![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](docs/media/v1_2_showcase_walkthrough.gif)
+![pbi-doc-generator v1.2 Interactive Portal, RLS-Bypass, .csx Cleanup, Medallion Lineage & MCP Walkthrough](https://raw.githubusercontent.com/djrien-ai/pbi-doc-generator/main/docs/media/v1_2_showcase_walkthrough.gif)
 
 > [!TIP]
 > **Try `v1.2.2` in 30 Seconds**
@@ -26,12 +26,12 @@
 Most Power BI tools stop at a single `.pbix` file, while Power BI's native Lineage View stops at the container boundary (`Dataflow -> Semantic Model -> Report`) without showing which SQL query, Fabric Notebook, column, or DAX measure drives which visual. `pbi-doc-generator v1.2` serves both classic Power BI estates and modern Microsoft Fabric lakehouses inside one calm **4-tab offline portal**:
 
 ### For Power BI Pro & Premium Developers
-- **16:9 Report X-Ray & Broken Visual Stepper:** Click any report (`PBIR` or legacy `report.json`) to open a slide-over wireframe inspector showing visual bindings, thin-report local DAX (`reportExtensions.json`), and a 1-click stepper highlighting visuals pointing to deleted or renamed fields.
+- **16:9 Report X-Ray & PBIR `visual.json` Field-Binding Extractor:** Click any report (`PBIR` or legacy `report.json`, locally or from Service without Fabric capacity) to open a slide-over wireframe inspector showing exact visual field bindings, thin-report local DAX (`reportExtensions.json`), and a 1-click stepper highlighting visuals pointing to deleted or renamed fields.
 - **RLS-Bypass Security Radar:** Cross-checks every RLS-protected semantic model against workspace `Admin`, `Member`, and `Contributor` roles that silently bypass Row-Level Security, flagging critical findings (with automatic principal redaction in `--anonymous` mode).
 - **Hidden/Locked Hardcoded Filter & Stale Bookmark Detector:** Surfaces `isHiddenInViewMode` / `isLockedInViewMode` hardcoded filters at report, page, and visual scope alongside filter-restoring or stale bookmarks that silently override viewer numbers.
 - **Implicit Measures, Visual Overload (`>15`) & Custom Visuals Inventory:** Detects raw-column implicit aggregations (`Sum`, `Count`, etc.), flags overloaded pages with `>15` non-decorative visuals, and maintains a clean inventory of third-party AppSource/custom visuals across the estate.
-- **Unused Field Auditing + 1-Click Tabular Editor `.csx` Cleanup:** Audits columns and DAX measures across intra-model references and scanned bound reports, then exports a safe, leaf-first Tabular Editor 2/3 `.csx` cleanup script (defaulting to non-destructive `hide` with deprecation tags).
-- **`DEV` vs. `PROD` Breaking-Change Diff (`pbi-doc-generator diff`):** Compares tables, columns, DAX measures, relationships, partitions, and RLS roles across environments and lists every `PROD` report visual that would break on deployment.
+- **Unused Field Auditing + 1-Click Tabular Editor `.csx` Cleanup:** Audits columns and DAX measures across intra-model references and scanned bound thin reports (solving Tabular Editor's report-blindness), then exports a safe, leaf-first Tabular Editor 2/3 `.csx` cleanup script (defaulting to non-destructive `hide` with deprecation tags).
+- **`DEV` vs. `PROD` Breaking-Change Diff (`pbi-doc-generator diff`):** Goes beyond raw Git TMDL diffs by comparing tables, columns, DAX measures, relationships, partitions, and RLS roles across environments and listing every `PROD` report visual that would break on deployment.
 - **Opt-In `--pro-export-fallback` for Restricted Pro Workspaces:** When tenant switches or legacy Pro metadata block `getDefinition`, opt into the read-only `Export?downloadType=IncludeModel` bridge (temporary `.pbix` is parsed in-memory/temp dir and deleted immediately).
 - **Zero-Python Windows Portable `.zip` or `pip install pbi-doc-generator`:** Run on locked-down corporate laptops with zero Azure Admin setup.
 
@@ -68,7 +68,7 @@ Connect **VS Code GitHub Copilot**, **Claude Desktop**, **Cursor**, **Claude Cod
   - `trace-breaking-change` - Multi-layer blast radius before a DB, view, or Dataflow change
   - `find-unused-bloat` - Unused column/measure review (enforcing `has_parsed_layouts`) + `.csx` script
   - `explain-dax-chain` - Combines upstream-to-SQL trace with downstream dependent KPIs
-- **Bundled Agent Playbook (`SKILL.md`):** Ships at repository root ([SKILL.md](SKILL.md)), inside the Python package (`pbi_catalog/resources/SKILL.md`), and via **Studio Mode 3 (`Ask AI (MCP)`)** with 1-click Copy/Download and an in-process **MCP Self-Test** button.
+- **Bundled Agent Playbook (`SKILL.md`) & LLM Docs:** Ships at repository root ([SKILL.md](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SKILL.md)), inside the Python package (`pbi_catalog/resources/SKILL.md`), via **Studio Mode 3 (`Ask AI (MCP)`)** with 1-click Copy/Download and an in-process **MCP Self-Test** button, plus machine-readable [`llms.txt`](https://djrien-ai.github.io/pbi-doc-generator/llms.txt) and [`llms-full.txt`](https://djrien-ai.github.io/pbi-doc-generator/llms-full.txt).
 
 ### Client Configuration (Canonical Server Key: `"pbi-doc-generator"`)
 
@@ -197,7 +197,42 @@ pbi-doc-generator mcp
 - **100% Local Execution:** Metadata, TMDL/PBIR/Notebook definitions, and generated HTML stay on your machine (`127.0.0.1`). Zero telemetry or external CDN calls.
 - **Hardcoded Read-Only Power BI API Guard:** `PowerBiReadOnlyClient` blocks `DELETE`, `PATCH`, `PUT`, and mutating `POST` calls at the transport layer (including binary export requests), allowing only `GET` metadata/export endpoints and read-only `getDefinition` calls.
 - **In-Memory Tokens Only:** OAuth access tokens live strictly in Python RAM for the active session and are never written to disk.
-- **Automatic Secret & Storage Redaction:** Connection passwords, SAS signatures, API keys, bearer tokens, and internal Dataflow storage URLs are automatically masked or stripped. See [SECURITY.md](SECURITY.md) for details.
+- **Automatic Secret & Storage Redaction:** Connection passwords, SAS signatures, API keys, bearer tokens, and internal Dataflow storage URLs are automatically masked or stripped. See [SECURITY.md](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SECURITY.md) for details.
+
+---
+
+## How It Compares
+
+`pbi-doc-generator` is designed to **complement** model-authoring IDEs, live VertiPaq profilers, and commercial tenant governance platforms rather than replace them:
+
+| Tool | Primary Focus | License / Model | Cross-Workspace Column & Visual Lineage | Report X-Ray, RLS-Bypass & Hidden Filters | Unused Fields & `.csx` Cleanup | Built-In MCP Server | How It Pairs with `pbi-doc-generator` |
+| --- | --- | --- | :---: | :---: | :---: | :---: | --- |
+| **`pbi-doc-generator`** | Local read-only auditing, lineage, offline portals & estate MCP | **MIT Open Source ($0)** | SQL / Notebooks / Dataflows -> Visuals | Yes (PBIR + PBIX) | Cross-report audit + leaf-first `.csx` | **14 read-only estate tools** | *(Baseline)* |
+| **Power BI Native Lineage View** | Built-in workspace artifact graph | Included w/ PBI / Fabric | Artifact-level, single workspace | Refresh status only | No | No | Quick in-service overview; `pbi-doc-generator` adds column/visual & cross-workspace depth |
+| **Measure Killer** *(Brunner BI)* | Unused cleanup, tenant governance & Fabric CU cost tracking | Free (single local file) / Paid (Enterprise & Automation) | Paid tiers (incl. CU cost & usage metrics) | Visual usage & access audits (paid) | Direct local & online cleanup | CLI (no OSS MCP) | Commercial CU billing & scheduled cloud pipelines; `pbi-doc-generator` gives a $0 MIT local option |
+| **Tabular Editor 2 / 3** | Semantic model authoring IDE, C# scripting & BPA | TE2 MIT ($0) / TE3 Commercial | Intra-model DAX only | Model BPA only | Executes `.csx` scripts | TE3 built-in AI | **Direct partner:** run `pbi-doc-generator` hide-first `.csx` scripts inside TE2/TE3 |
+| **DAX Studio & VertiPaq Analyzer** | Live DAX profiling & byte-level RAM diagnostics | Free Open Source ($0) | No | No | Shows column RAM bytes | No | **Direct partner:** check RAM savings of unused columns & tune live DAX queries |
+| **Microsoft `powerbi-modeling-mcp`** | AI-assisted semantic model authoring & refactoring | Free proprietary binary | Intra-model schema & DAX | Model BPA only | AI model edits | **Authoring MCP** | **Ideal dual-MCP pair:** audit blast radius in `pbi-doc-generator`, author edits in Microsoft MCP |
+| **Power BI Helper** *(RADACAD)* | Windows desktop `.pbix` / XMLA documentation utility | Freeware ($0, Windows) | Model + page/bookmark map | Basic `.pbix` inventory | Single-file audit | No | Classic `.pbix` desktop helper; `pbi-doc-generator` adds PBIP/PBIR, Fabric Notebooks, CLI & MCP |
+
+---
+
+## Frequently Asked Questions
+
+**Is `pbi-doc-generator` a free, open-source alternative to Measure Killer for finding unused columns across shared semantic models?**
+Yes for local, read-only multi-workspace auditing and safe cleanup generation. Under the MIT License ($0), `pbi-doc-generator` scans shared semantic models and all bound thin reports across workspaces or local `.pbip`/`.pbix` files, enforces a `has_parsed_layouts` safety guard, and exports a leaf-first, hide-first Tabular Editor `.csx` script. If you need Fabric Capacity Unit (CU) cost history, usage metrics, or scheduled automated cloud cleanup, Measure Killer's commercial tiers remain the dedicated choice.
+
+**How does `pbi-doc-generator` compare to Microsoft's official `powerbi-modeling-mcp`? Should I use both?**
+Yes, they cover complementary halves of the workflow. Microsoft's `powerbi-modeling-mcp` (Power BI Authoring MCP) is built for **writing and refactoring** a semantic model (tables, DAX, relationships, descriptions), while `pbi-doc-generator mcp` is a **100% open-source, read-only estate auditing and lineage server** covering multi-workspace SQL/Notebook/Dataflow lineage, report visual bindings, RLS-bypass checks, hidden filters, and `DEV` vs. `PROD` diffs. Running both side by side lets your AI check blast radius first and edit safely afterward.
+
+**Why not just run a Tabular Editor `.csx` script directly to find unused columns?**
+Tabular Editor `.csx` scripts inspect TOM metadata inside a single semantic model and cannot see which columns or measures are used by Power BI report visuals, page/visual filters, or thin-report local DAX (`reportExtensions.json`). `pbi-doc-generator` scans both the model and its bound report layouts first, then generates a reviewable `.csx` script specifically for Tabular Editor 2/3.
+
+**Do I need Fabric Tenant Admin permissions or Fabric capacity to extract PBIR `visual.json` field bindings and audit RLS bypasses?**
+No. Local `.pbix`, `.pbip`/`PBIR`, `TMDL`, `.xlsx`, and Fabric Git folders require zero Power BI Service permissions and zero Fabric capacity. Cloud scanning uses Microsoft's read-only `getDefinition` API with workspace `Contributor` (or higher), plus `--pro-export-fallback` for restricted Pro workspaces.
+
+**How is `pbi-doc-generator diff` different from a raw Git diff on TMDL files?**
+A raw Git diff shows text edits in TMDL files without telling you which production reports will break. `pbi-doc-generator diff` compares two semantic models structurally (`PROD` vs. `DEV`) across tables, columns, DAX, Power Query M, relationships, and RLS roles, and lists every impacted `PROD` report visual and thin-report measure.
 
 ---
 
@@ -209,4 +244,6 @@ If `pbi-doc-generator` saves your BI team hours of manual documentation or impac
 
 ## License
 
-MIT License - Copyright (c) 2024-2026 Rien Scheerlinck. See [LICENSE](LICENSE) for full text.
+MIT License - Copyright (c) 2024-2026 Rien Scheerlinck. See [LICENSE](https://github.com/djrien-ai/pbi-doc-generator/blob/main/LICENSE) for full text.
+
+<!-- mcp-name: io.github.djrien-ai/pbi-doc-generator -->

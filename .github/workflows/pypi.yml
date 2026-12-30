@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release git tag to build and publish to PyPI (e.g. v1.2.1)"
+        description: "Release git tag to build and publish to PyPI (e.g. v1.2.3)"
         required: true
-        default: "v1.2.1"
+        default: "v1.2.2"
 
 permissions:
   contents: read
@@ -43,3 +43,69 @@ jobs:
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  mcp-registry-publish:
+    name: Publish to Official MCP Registry
+    needs: pypi-publish
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: "v1.8.61"
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: Sync server.json version and verify PyPI propagation
+        run: |
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')
+          echo "Resolved package version: ${VERSION}"
+          jq --arg v "$VERSION" '.version = $v | .packages[0].version = $v' server.json > server.json.tmp
+          mv server.json.tmp server.json
+
+          echo "Waiting for PyPI JSON API propagation for pbi-doc-generator==${VERSION}..."
+          for i in $(seq 1 24); do
+            STATUS=$(curl -sS -o /tmp/pypi.json -w "%{http_code}" "https://pypi.org/pypi/pbi-doc-generator/${VERSION}/json")
+            if [ "$STATUS" = "200" ]; then
+              READY=$(python3 -c '
+          import json
+          d = json.load(open("/tmp/pypi.json", encoding="utf-8"))
+          has_files = bool(d.get("urls"))
+          has_marker = "mcp-name: io.github.djrien-ai/pbi-doc-generator" in (d.get("info", {}).get("description") or "")
+          print("yes" if (has_files and has_marker) else "no")
+          ')
+              if [ "$READY" = "yes" ]; then
+                echo "PyPI package and mcp-name ownership marker verified."
+                exit 0
+              fi
+            fi
+            echo "Attempt ${i}/24: waiting 10s..."
+            sleep 10
+          done
+          echo "PyPI package or mcp-name marker not ready after 4 minutes."
+          exit 1
+
+      - name: Install Cosign for mcp-publisher signature verification
+        uses: sigstore/cosign-installer@v3
+
+      - name: Download, verify, and publish via mcp-publisher
+        run: |
+          ASSET="mcp-publisher_linux_amd64.tar.gz"
+          BASE_URL="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSL -o "${ASSET}" "${BASE_URL}/${ASSET}"
+          curl -fsSL -o "${ASSET}.pem" "${BASE_URL}/${ASSET}.pem"
+          curl -fsSL -o "${ASSET}.sig" "${BASE_URL}/${ASSET}.sig"
+          cosign verify-blob \
+            --certificate "${ASSET}.pem" \
+            --signature "${ASSET}.sig" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${ASSET}"
+          tar -xzf "${ASSET}" mcp-publisher
+          chmod +x ./mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish --skip-existing
