@@ -20,6 +20,7 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
+from . import __version__
 from .api import PowerBiReadOnlyClient
 from .auth import TokenProvider
 from .export_bundle import build_single_model_export, build_site_export
@@ -858,14 +859,12 @@ function toggleStudioTheme() {
 }
 
 function switchStudioPane(target) {
-  if (latestBusy) return;
   document.querySelectorAll(".mode-tab").forEach(function(b) { b.classList.toggle("active", b.getAttribute("data-pane") === target); });
   document.querySelectorAll(".pane").forEach(function(p) { p.classList.toggle("active", p.id === target); });
 }
 
 document.querySelectorAll(".mode-tab").forEach(function(btn) {
   btn.addEventListener("click", function() {
-    if (latestBusy) return;
     var target = btn.getAttribute("data-pane");
     switchStudioPane(target);
   });
@@ -1187,7 +1186,6 @@ async function refreshStatus() {
 
     if (step2) step2.classList.toggle("is-locked", !isAuth || !!st.busy);
     if (step3) step3.classList.toggle("is-locked", (!isAuth && !hasModels && !portalReady && !isLegacy));
-    document.querySelectorAll(".mode-tab").forEach(function(b) { b.disabled = !!st.busy; });
 
     var existingModeWrap = document.getElementById("existingCatalogModeWrap");
     if (existingModeWrap) existingModeWrap.style.display = (hasModels || isLegacy) ? "" : "none";
@@ -1778,7 +1776,7 @@ async function importLocalPath() {
 </script>
 </body>
 </html>
-"""
+""".replace("PBI Doc Generator v1.2", f"PBI Doc Generator v{__version__}")
 
 
 def _locate_local_pbip_on_disk(filename: str, raw_bytes: bytes, timeout_sec: float = 3.0) -> Path | None:
@@ -1907,7 +1905,7 @@ def _render_portal_state_html(busy: bool, logs: list[str], models_count: int, re
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} - PBI Doc Generator v1.2</title>
+  <title>{title} - PBI Doc Generator v{__version__}</title>
   <style>
     :root {{
       --bg:#f4f7fb; --surface:#ffffff; --fg:#0f172a; --muted:#526077;

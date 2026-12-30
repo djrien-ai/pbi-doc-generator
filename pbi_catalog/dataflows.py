@@ -281,6 +281,7 @@ def parse_dataflow_definition(meta: dict, definition: dict) -> dict[str, Any]:
             "load_enabled": load_enabled,
             "description": desc_txt,
             "code": masked_code,
+            "m_code": masked_code,
             "depends_on": query_deps,
             "parameters": param_deps,
             "dataflow_refs": refs,

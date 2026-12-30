@@ -20,6 +20,22 @@ from .security import safe_filename
 _STATE_LOCK = threading.RLock()
 LOCAL_WORKSPACE_IDS = {"", "local-workspace"}
 CURRENT_SCHEMA_VERSION = "1.1"
+MIN_COMPATIBLE_SCHEMA_VERSION = (1, 1)
+
+
+def _parse_schema_version(ver: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for seg in str(ver or "").strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in seg if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+        else:
+            break
+    if not parts:
+        return (1, 0)
+    if len(parts) == 1:
+        parts.append(0)
+    return tuple(parts)
 
 
 def utc_now_iso() -> str:
@@ -158,7 +174,7 @@ class CatalogStore:
         df_cnt = len(st.get("dataflows") or {})
         has_artifacts = (m_cnt + w_cnt + r_cnt + df_cnt) > 0
         return {
-            "is_legacy": bool(has_artifacts and ver != CURRENT_SCHEMA_VERSION),
+            "is_legacy": bool(has_artifacts and _parse_schema_version(ver) < MIN_COMPATIBLE_SCHEMA_VERSION),
             "schema_version": ver,
             "models_count": m_cnt,
             "workspaces_count": w_cnt,

@@ -1809,7 +1809,8 @@ def test_start_studio_cmd_batch_launcher() -> None:
 
     # Verify `python -m pbi_catalog --version` works when Scripts folder is not on PATH
     res_mod = subprocess.run([sys.executable, "-m", "pbi_catalog", "--version"], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
-    assert res_mod.returncode == 0 and "1.2.2" in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
+    from pbi_catalog import __version__ as _pkg_v
+    assert res_mod.returncode == 0 and _pkg_v in (res_mod.stdout or ""), f"`python -m pbi_catalog --version` failed: {res_mod.stdout} {res_mod.stderr}"
 
     cmd_file = ROOT / "Start_Studio.cmd"
     assert cmd_file.is_file(), "Missing Start_Studio.cmd in repository root"
@@ -1907,7 +1908,8 @@ def test_v12_mcp_server_glama_a_prompts_and_tools() -> None:
             assert r_init is not None and "result" in r_init
             res = r_init["result"]
             assert res["protocolVersion"] == exp_ver, f"Got {res['protocolVersion']} for {req_ver}"
-            assert res["serverInfo"]["version"] == "1.2.2"
+            from pbi_catalog import __version__ as _pkg_v
+            assert res["serverInfo"]["version"] == _pkg_v
             assert "prompts" in res["capabilities"] and "tools" in res["capabilities"]
             instr = res.get("instructions") or ""
             assert "pbi_get_catalog_summary" in instr and "PBI_CATALOG_DIR" in instr
@@ -3565,6 +3567,345 @@ def test_seo_geo_and_mcp_registry_contracts() -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_v123_correctness_and_hardening() -> None:
+    """v1.2.3 regression suite covering Sections 2.1 to 2.8:
+    2.1 DAX User-Defined Functions (`definition/functions.tmdl`) usage, MCP search, and diff.
+    2.2 Dataflow M code (`code` + `m_code`) in X-Ray, MCP search, and `pbi_trace_source_impact` via `endpoints`.
+    2.3 Inventory rescan field preservation across consecutive scans.
+    2.4 Schema version compatibility (`1.1` written; `1.0` legacy; `1.1`/`1.3`/`2.0` not legacy).
+    2.5 Issue #31 Part 1: nested Power BI/Fabric models, `definition.pbir` `byPath`/`byConnection`, traversal guard, zero-table error.
+    2.6 Fabric `get_fabric_workspace_items()` pagination via `continuationToken` and non-200 logging.
+    2.7 HTTP client hardening: bearer-token host allowlist, strict end-of-path `/getdefinition`, HTTP-date `Retry-After`.
+    2.8 Small UX fixes: composed quick filter + usage pill, non-locked Studio tabs during scan, filtered CSV export, tab hash, dynamic version.
+    """
+    import base64
+    import time
+    from email.utils import format_datetime
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import patch
+    from pbi_catalog import __version__ as pkg_ver
+    from pbi_catalog.api import HttpResponse
+    from pbi_catalog.dataflows import parse_dataflow_definition
+    from pbi_catalog.mcp_tools import collect_unused_fields, diff_semantic_models, generate_cleanup_csx, render_diff_markdown
+    from pbi_catalog.portal import generate_portal
+    from pbi_catalog.portal_widgets import build_dataflow_xray_entry
+    from pbi_catalog.web_ui import STUDIO_HTML
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_v123_"))
+    try:
+        # --- 2.1 DAX User-Defined Functions (definition/functions.tmdl) ---
+        tmdl_udf_base = {
+            "definition/model.tmdl": "model Model\n\tculture: en-US\n",
+            "definition/tables/Sales.tmdl": (
+                "table Sales\n"
+                "\tmeasure 'Active Rev' = SUM(Sales[Amount])\n"
+                "\tcolumn Amount\n\t\tdataType: decimal\n\t\tsourceColumn: Amount\n"
+                "\tcolumn TaxRate\n\t\tdataType: double\n\t\tsourceColumn: TaxRate\n"
+                "\tcolumn TrulyUnused\n\t\tdataType: string\n\t\tsourceColumn: TrulyUnused\n"
+                "\tpartition Sales = m\n\t\tmode: import\n\t\tsource =\n\t\t\tlet Source = Sql.Database(\"srv\", \"db\") in Source\n"
+            ),
+            "definition/functions.tmdl": (
+                "/// Computes total including tax rate from Sales[TaxRate]\n"
+                "function Finance.CalcTax = (amt : NUMERIC) => amt * MAX(Sales[TaxRate])\n"
+            ),
+        }
+        rep_layout = {
+            "version": 3,
+            "format": "PBIR",
+            "pages": [
+                {
+                    "name": "P1",
+                    "visuals": [
+                        {
+                            "id": "v1",
+                            "type": "card",
+                            "fields": [{"entity": "Sales", "property": "Active Rev", "kind": "measure"}],
+                            "filters": [],
+                        }
+                    ],
+                    "filters": [],
+                    "filter_fields": [],
+                }
+            ],
+            "report_filters": [],
+            "report_filter_fields": [],
+            "report_measures": [],
+            "bookmarks": [],
+        }
+        a_udf = analyze_model(
+            {"id": "ds-udf", "name": "UdfModel", "workspace": "PROD"},
+            tmdl_udf_base,
+            reports=[{"id": "r1", "name": "R1", "layout_status": "ok", "layout": rep_layout}],
+        )
+        assert len(a_udf["parsed"].get("functions") or []) == 1, "Expected 1 parsed DAX UDF from functions.tmdl"
+        assert a_udf["parsed"]["functions"][0]["name"] == "Finance.CalcTax"
+        unused_udf = collect_unused_fields(a_udf)
+        unused_col_names = {c.get("name") or c.get("column") for c in unused_udf["unused_columns"]}
+        assert "TaxRate" not in unused_col_names, "Column referenced only by DAX UDF must NOT be marked unused!"
+        assert "TrulyUnused" in unused_col_names
+        csx_del = generate_cleanup_csx(a_udf, action="delete", field_type="columns")
+        assert "TaxRate" not in csx_del["script_csx"], "Column referenced by DAX UDF must NEVER appear in delete .csx!"
+        assert "TrulyUnused" in csx_del["script_csx"]
+
+        # UDF in diff
+        tmdl_udf_target = dict(tmdl_udf_base)
+        tmdl_udf_target["definition/functions.tmdl"] = (
+            "function Finance.CalcTax = (amt : NUMERIC) => amt * (1 + MAX(Sales[TaxRate]))\n"
+        )
+        a_udf_tgt = analyze_model({"id": "ds-udf-dev", "name": "UdfModel", "workspace": "DEV"}, tmdl_udf_target)
+        d_udf = diff_semantic_models(a_udf, a_udf_tgt)
+        assert len((d_udf.get("functions") or {}).get("modified") or []) == 1, "Modified DAX UDF must appear in diff!"
+        assert "DAX Functions" in render_diff_markdown(d_udf)
+
+        # UDF in MCP pbi_search_dax_and_m + 2.2 Dataflow M code in X-Ray / MCP search / trace_source_impact
+        s_udf = CatalogStore(tmp / "cat_udf_df")
+        st_u = s_udf.load()
+        st_u["workspaces"]["ws-1"] = {"id": "ws-1", "name": "PROD", "type": "Workspace"}
+        s_udf.write_tmdl_bundle("UdfModel", "ds-udf", tmdl_udf_base)
+        st_u["models"]["ds-udf"] = {
+            "id": "ds-udf",
+            "name": "UdfModel",
+            "workspace_id": "ws-1",
+            "workspace": "PROD",
+            "definition_status": "ok",
+        }
+        df_def = {
+            "name": "DF_SecretSrv",
+            "pbi:mashup": {
+                "document": (
+                    'section Section1;\n'
+                    'shared Orders = let Source = Sql.Database("df-only-host.corp.local", "SalesDW") in Source;\n'
+                ),
+                "queriesMetadata": {"Orders": {"queryId": "q1", "loadEnabled": True}},
+            },
+            "entities": [{"name": "Orders", "attributes": [{"name": "OrderId", "dataType": "int64"}]}],
+        }
+        df_meta = {"id": "df-1", "name": "DF_SecretSrv", "workspace_id": "ws-1", "workspace": "PROD", "generation": "Gen1"}
+        parsed_df = parse_dataflow_definition(df_meta, df_def)
+        assert parsed_df["queries"][0].get("m_code") and "df-only-host.corp.local" in parsed_df["queries"][0]["m_code"]
+        assert parsed_df["queries"][0].get("code") == parsed_df["queries"][0].get("m_code")
+        xray_df = build_dataflow_xray_entry(parsed_df, lambda s: s)
+        assert any("df-only-host.corp.local" in (q.get("pq_block_html") or "") for q in xray_df.get("entities") or []), "Dataflow X-Ray dropped M code!"
+
+        s_udf.write_dataflow_definition("df-1", df_def)
+        st_u["dataflows"]["df-1"] = {**df_meta, "definition_status": "ok"}
+        s_udf.save(st_u)
+        eng = CatalogMcpEngine(s_udf)
+        search_udf = eng.call_tool("pbi_search_dax_and_m", {"query": "CalcTax"})
+        assert any(h.get("kind") == "DAX Function" and h.get("name") == "Finance.CalcTax" for h in search_udf["matches"])
+        search_df = eng.call_tool("pbi_search_dax_and_m", {"query": "df-only-host.corp.local"})
+        assert search_df["total_matches"] >= 1, "MCP search missed server name occurring only in Dataflow query!"
+        impact_df = eng.call_tool("pbi_trace_source_impact", {"source": "df-only-host.corp.local"})
+        assert any(d.get("id") == "df-1" for d in impact_df.get("impacted_dataflows") or []), "pbi_trace_source_impact missed Dataflow endpoint!"
+
+        # --- 2.3 Inventory rescans preserve extra fields on models, reports, dataflows, workspaces ---
+        s_inv = CatalogStore(tmp / "cat_inv")
+        ro_inv = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"))
+        sc_inv = WorkspaceScanner(ro_inv, s_inv)
+        with (
+            patch.object(
+                ro_inv,
+                "pbi_get_list",
+                side_effect=lambda p: (
+                    [{"id": "ws-a", "name": "WS A", "isOnDedicatedCapacity": True}]
+                    if p.startswith("groups?")
+                    else [{"id": "ds-a", "name": "Model A", "isRefreshable": True}]
+                    if p.endswith("/datasets")
+                    else [{"id": "rep-a", "name": "Rep A", "datasetId": "ds-a"}]
+                    if p.endswith("/reports")
+                    else [{"objectId": "df-a", "name": "DF A", "modifiedDateTime": "2026-12-01T00:00:00Z"}]
+                    if p.endswith("/dataflows")
+                    else []
+                ),
+            ),
+            patch.object(ro_inv, "get_dataset_dataflow_links", return_value=[]),
+            patch.object(ro_inv, "get_fabric_workspace_items", return_value=[]),
+        ):
+            sc_inv.scan_inventory(workspace_ids=["ws-a"])
+            st_i = s_inv.load()
+            st_i["models"]["ds-a"]["definition_source"] = "pro_pbix_export"
+            st_i["models"]["ds-a"]["custom_v13_key"] = {"vpax_mb": 42}
+            st_i["reports"]["rep-a"]["custom_rep_key"] = "keep-me"
+            st_i["dataflows"]["df-a"]["custom_df_key"] = "keep-df"
+            st_i["workspaces"]["ws-a"]["custom_ws_key"] = "keep-ws"
+            s_inv.save(st_i)
+            # Two consecutive incremental rescans
+            sc_inv.scan_inventory(workspace_ids=["ws-a"])
+            sc_inv.scan_inventory(workspace_ids=["ws-a"])
+            st_after = s_inv.load()
+            assert st_after["models"]["ds-a"].get("definition_source") == "pro_pbix_export"
+            assert st_after["models"]["ds-a"].get("custom_v13_key") == {"vpax_mb": 42}
+            assert st_after["reports"]["rep-a"].get("custom_rep_key") == "keep-me"
+            assert st_after["dataflows"]["df-a"].get("custom_df_key") == "keep-df"
+            assert st_after["workspaces"]["ws-a"].get("custom_ws_key") == "keep-ws"
+
+        # --- 2.4 Schema version compatibility: keep writing 1.1; 1.0 legacy; 1.1, 1.3, 2.0 NOT legacy ---
+        s_ver = CatalogStore(tmp / "cat_ver")
+        st_v = s_ver.load()
+        assert st_v["schema_version"] == "1.1"
+        st_v["models"]["m1"] = {"id": "m1", "name": "M1"}
+        for ver_str, exp_legacy in [("1.0", True), ("1.1", False), ("1.3", False), ("2.0", False)]:
+            st_v["schema_version"] = ver_str
+            s_ver.save(st_v)
+            assert s_ver.legacy_schema_info()["is_legacy"] is exp_legacy, f"schema_version={ver_str} expected is_legacy={exp_legacy}"
+
+        # --- 2.5 Issue #31 Part 1: nested Power BI models & reports, byPath, byConnection (schema 1 & 2), traversal guard, zero-table error ---
+        ws_nested = tmp / "NestedPBIWorkspace"
+        for sub, mname, lid in [("Models/Sales.SemanticModel", "Sales", "11111111-1111-1111-1111-111111111111"), ("Models/Finance.SemanticModel", "Finance", "22222222-2222-2222-2222-222222222222")]:
+            tdir = ws_nested / sub / "definition" / "tables"
+            tdir.mkdir(parents=True)
+            (ws_nested / sub / ".platform").write_text(
+                json.dumps({"metadata": {"type": "SemanticModel", "displayName": mname, "logicalId": lid}}),
+                encoding="utf-8",
+            )
+            (ws_nested / sub / "definition" / "model.tmdl").write_text("model Model\n\tculture: en-US\n", encoding="utf-8")
+            (tdir / f"{mname}Fact.tmdl").write_text(
+                f"table {mname}Fact\n\tcolumn Val\n\t\tdataType: int64\n\t\tsourceColumn: Val\n",
+                encoding="utf-8",
+            )
+        # Report 1: byPath relative to Reports/SalesExec.Report -> ../../Models/Sales.SemanticModel
+        r1_dir = ws_nested / "Reports" / "SalesExec.Report"
+        (r1_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r1_dir / "definition.pbir").write_text(
+            json.dumps({"version": "4.0", "datasetReference": {"byPath": {"path": "../../Models/Sales.SemanticModel"}}}),
+            encoding="utf-8",
+        )
+        (r1_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Overview"}), encoding="utf-8")
+        # Report 2: byConnection Schema 1 (pbiModelDatabaseName = Finance logicalId)
+        r2_dir = ws_nested / "Reports" / "FinBoard.Report"
+        (r2_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r2_dir / "definition.pbir").write_text(
+            json.dumps({"version": "1.0", "datasetReference": {"byConnection": {"pbiModelDatabaseName": "22222222-2222-2222-2222-222222222222"}}}),
+            encoding="utf-8",
+        )
+        (r2_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Fin"}), encoding="utf-8")
+        # Report 2b: byConnection Schema 2 (semanticmodelid= inside connectionString)
+        r2b_dir = ws_nested / "Reports" / "SalesConn.Report"
+        (r2b_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r2b_dir / "definition.pbir").write_text(
+            json.dumps({"version": "4.0", "datasetReference": {"byConnection": {"connectionString": "Data Source=powerbi://api.powerbi.com/v1.0/myorg/WS;Initial Catalog=Sales;semanticmodelid=11111111-1111-1111-1111-111111111111"}}}),
+            encoding="utf-8",
+        )
+        (r2b_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Conn"}), encoding="utf-8")
+        # Report 3: path traversal attempt outside import root -> must NOT bind, stays unbound
+        r3_dir = ws_nested / "Reports" / "Escape.Report"
+        (r3_dir / "definition" / "pages" / "p1").mkdir(parents=True)
+        (r3_dir / "definition.pbir").write_text(
+            json.dumps({"version": "4.0", "datasetReference": {"byPath": {"path": "../../../../outside.SemanticModel"}}}),
+            encoding="utf-8",
+        )
+        (r3_dir / "definition" / "pages" / "p1" / "page.json").write_text(json.dumps({"name": "p1", "displayName": "Esc"}), encoding="utf-8")
+
+        s_n = CatalogStore(tmp / "cat_nested")
+        WorkspaceScanner.register_local_any(s_n, str(ws_nested))
+        st_n = s_n.load()
+        assert len(st_n["models"]) == 2, f"Expected 2 nested models, got {len(st_n['models'])}: {list(st_n['models'].values())}"
+        by_mname = {m["name"]: m for m in st_n["models"].values()}
+        assert by_mname["Sales"].get("logical_id") == "11111111-1111-1111-1111-111111111111"
+        assert by_mname["Sales"]["id"].endswith("-local"), "Local model IDs must stay stable (-local)"
+        by_rname = {r["name"]: r for r in st_n["reports"].values()}
+        assert by_rname["SalesExec"]["dataset_id"] == by_mname["Sales"]["id"]
+        assert by_rname["SalesConn"]["dataset_id"] == by_mname["Sales"]["id"]
+        assert by_rname["FinBoard"]["dataset_id"] == by_mname["Finance"]["id"]
+        assert by_rname["Escape"]["dataset_id"] == "", "Traversal report must remain unbound!"
+
+        # Zero-table import must raise an error, not succeed silently
+        empty_sm = tmp / "Empty.SemanticModel" / "definition"
+        empty_sm.mkdir(parents=True)
+        (empty_sm / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+        zero_raised = False
+        try:
+            WorkspaceScanner.register_local_tmdl(CatalogStore(tmp / "cat_empty"), str(empty_sm.parent))
+        except ValueError:
+            zero_raised = True
+        assert zero_raised, "Importing a semantic model with 0 tables must raise ValueError!"
+
+        # --- 2.6 Fabric get_fabric_workspace_items() pagination + non-200 logging ---
+        logs_cap: list[str] = []
+        ro_pg = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"), log_fn=logs_cap.append)
+        page_calls: list[str] = []
+
+        def _fake_req(method: str, url: str, max_retries: int = 6) -> HttpResponse:
+            page_calls.append(url)
+            if "continuationToken=tok2" in url:
+                return HttpResponse(200, {}, json.dumps({"value": [{"id": "i2", "type": "Notebook", "displayName": "NB2"}]}))
+            return HttpResponse(
+                200,
+                {},
+                json.dumps({"value": [{"id": "i1", "type": "Lakehouse", "displayName": "LH1"}], "continuationToken": "tok2"}),
+            )
+
+        with patch.object(ro_pg, "request", side_effect=_fake_req):
+            items = ro_pg.get_fabric_workspace_items("ws-1")
+        assert [x["id"] for x in items] == ["i1", "i2"], f"Expected paginated items [i1, i2], got {items}"
+        with patch.object(ro_pg, "request", return_value=HttpResponse(403, {}, '{"message":"Forbidden"}')):
+            assert ro_pg.get_fabric_workspace_items("ws-1") == []
+        assert any("403" in m for m in logs_cap), "Non-200 from get_fabric_workspace_items must be logged!"
+
+        # --- 2.7 HTTP client hardening: host allowlist, strict end-of-path /getdefinition, HTTP-date Retry-After ---
+        hdr_b = base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+        pay_b = base64.urlsafe_b64encode(json.dumps({"upn": "u@contoso.com", "exp": int(time.time()) + 3600}).encode()).decode().rstrip("=")
+        tp_h = TokenProvider(mode="token", manual_token=f"{hdr_b}.{pay_b}.sig")
+        tp_h.set_manual_token(f"{hdr_b}.{pay_b}.sig")
+        ro_h = PowerBiReadOnlyClient(tp_h)
+        # Host allowlist blocks non-Microsoft hosts and plaintext http://
+        for bad_host_url in [
+            "https://evil.example.com/v1/workspaces/w1/items",
+            "https://api.powerbi.com.evil.com/v1.0/myorg/groups",
+            "http://api.powerbi.com/v1.0/myorg/groups",
+        ]:
+            blocked_h = False
+            try:
+                ro_h._assert_readonly("GET", bad_host_url)
+            except PermissionError:
+                blocked_h = True
+            assert blocked_h, f"Expected host allowlist to block: {bad_host_url}"
+
+        # Strict end-of-path /getdefinition check
+        for bad_post_url in [
+            "https://api.fabric.microsoft.com/v1/workspaces/w1/semanticModels/d1/getDefinition/delete",
+            "https://api.fabric.microsoft.com/v1/workspaces/w1/items?next=/getDefinition",
+        ]:
+            blocked_p = False
+            try:
+                ro_h._assert_readonly("POST", bad_post_url)
+            except PermissionError:
+                blocked_p = True
+            assert blocked_p, f"Expected strict /getdefinition path guard to block: {bad_post_url}"
+        # Valid regional & standard hosts pass
+        ro_h._assert_readonly("POST", "https://api.fabric.microsoft.com/v1/workspaces/w1/semanticModels/d1/getDefinition?format=TMDL")
+        ro_h._assert_readonly("GET", "https://wabi-west-europe-redirect.analysis.windows.net/v1/operations/op1")
+
+        # HTTP-date Retry-After parsing does not crash and respects cap
+        future_dt = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=12), usegmt=True)
+        slept: list[float] = []
+        seq = [HttpResponse(429, {"retry-after": future_dt}, "throttled"), HttpResponse(200, {}, '{"ok":true}')]
+        with (
+            patch.object(ro_h, "_request_urllib", side_effect=seq),
+            patch("pbi_catalog.api.time.sleep", side_effect=lambda s: slept.append(s)),
+        ):
+            r_ok = ro_h.request("GET", "https://api.powerbi.com/v1.0/myorg/groups")
+        assert r_ok.status == 200 and len(slept) == 1 and 5 <= slept[0] <= 120
+
+        # --- 2.8 Small UX fixes ---
+        # Studio tabs must NOT be locked during scan, dynamic version present, v1.1 schema upgrade copy preserved
+        assert 'if (latestBusy) return;' not in STUDIO_HTML, "Mode tabs must remain switchable during active scans!"
+        assert 'b.disabled = !!st.busy' not in STUDIO_HTML, "Mode tabs must not be disabled during active scans!"
+        assert f"PBI Doc Generator v{pkg_ver}" in STUDIO_HTML
+        assert "Upgrade Notice: v1.0 -> v1.1" in STUDIO_HTML or "Start Clean for v1.1" in STUDIO_HTML
+
+        # Portal: composed quick filter + usage pill, filtered CSV export, tab hash sync, dynamic version
+        idx_p = generate_portal(s_udf)
+        idx_txt = idx_p.read_text(encoding="utf-8")
+        common_js = (idx_p.parent / "assets" / "portal_common.js").read_text(encoding="utf-8")
+        assert f"PBI Doc Generator v{pkg_ver}" in idx_txt
+        assert 'tr.style.display === "none"' in common_js or 'tr.style.display !== "none"' in common_js, "exportGovernanceCsv must export only visible/filtered rows!"
+        assert "location.hash" in common_js and "replaceState" in common_js, "Top tabs must sync with location.hash!"
+        assert "PbiApplyModelFilters" in common_js, "Model quick filter and usage pills must compose cleanly!"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -3589,4 +3930,5 @@ if __name__ == "__main__":
     test_issue_30_bracket_and_paren_table_names()
     test_v122_redos_and_governance_precision()
     test_seo_geo_and_mcp_registry_contracts()
-    print("ALL 23 V1.2 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v123_correctness_and_hardening()
+    print("ALL 24 V1.2 TEST SUITES PASSED SUCCESSFULLY!")

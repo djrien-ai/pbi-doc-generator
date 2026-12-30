@@ -1,6 +1,6 @@
 # Power BI & Microsoft Fabric Doc Generator (pbi-doc-generator) - Full Technical Reference
 
-> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric Architecture Portal, 16:9 Report X-Ray, End-to-End Medallion Lineage Explorer, Unused Column & Tabular Editor .csx Cleanup Generator, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.2.2).
+> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric Architecture Portal, 16:9 Report X-Ray, End-to-End Medallion Lineage Explorer, Unused Column & Tabular Editor .csx Cleanup Generator, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.2.3).
 
 - Canonical Package / MCP Server Key: `pbi-doc-generator`
 - Official MCP Registry Name: `io.github.djrien-ai/pbi-doc-generator`

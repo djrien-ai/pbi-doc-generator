@@ -276,6 +276,7 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
     expressions: list[dict] = []
     relationships: list[dict] = []
     roles: list[dict] = []
+    functions: list[dict] = []
 
     if isinstance(tmdl, dict):
         tmdl_str = "\n".join(f"// ===== {k}\n{v}" for k, v in tmdl.items())
@@ -513,12 +514,36 @@ def parse_tmdl_bundle(tmdl: str | dict[str, str]) -> dict:
                 }
             )
 
+        elif path.lower() == "definition/functions.tmdl" or path.lower().startswith("definition/functions/"):
+            fn_entries: list[tuple[str, list[str], str, int]] = []
+            for hdr, body, desc in _objects(lines, 0):
+                if hdr.strip().lower() == "createorreplace":
+                    for shdr, sbody, sdesc in _objects(body, 1):
+                        fn_entries.append((shdr, sbody, sdesc, 1))
+                else:
+                    fn_entries.append((hdr, body, desc, 0))
+            for hdr, body, desc, lvl in fn_entries:
+                fm = re.match(r"^function\s+('(?:[^']|'')+'|[^=]+?)\s*=\s*(.*)$", hdr, re.I)
+                if not fm:
+                    continue
+                pr = _props(body, lvl)
+                functions.append(
+                    {
+                        "name": _unquote(fm.group(1)),
+                        "expr": mask_secrets(_expression(fm.group(2), body, lvl)),
+                        "description": desc,
+                        "lineage_tag": str(pr.get("lineageTag") or ""),
+                    }
+                )
+
     tables.sort(key=lambda t: (t["auto_date"], t["name"].lower()))
+    functions.sort(key=lambda f: f["name"].lower())
     return {
         "tables": tables,
         "expressions": expressions,
         "relationships": relationships,
         "roles": roles,
+        "functions": functions,
     }
 
 
@@ -1544,6 +1569,20 @@ def analyze_full_model(
             opair = ((ols.get("table") or "").lower(), (ols.get("column") or "").lower())
             if opair in col_canon_by_low:
                 rls_cols_low.add(opair)
+
+    # DAX User-Defined Functions (`definition/functions.tmdl`)
+    for fn in parsed.get("functions") or []:
+        fn_expr = fn.get("expr") or ""
+        if not fn_expr:
+            continue
+        fn_cols, fn_meas, fn_sets, _ = _scan_dax_usage(fn_expr)
+        intra_model_used_measures.update(fn_meas)
+        for cp in fn_cols:
+            dax_ref_counts[cp] += 1
+        for st_l in fn_sets:
+            for col_pair in col_canon_by_low:
+                if col_pair[0] == st_l:
+                    dax_ref_counts[col_pair] += 1
 
     from .report_parser import is_custom_visual_type
 

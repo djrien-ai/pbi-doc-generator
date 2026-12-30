@@ -15,6 +15,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
+from . import __version__
 from .analyzer import analyze_model, split_qualified_ref
 from .dataflows import parse_dataflow_definition
 from .e2e_lineage import build_e2e_graph
@@ -2595,6 +2596,7 @@ PORTAL_COMMON_JS = r"""
     function exportGovernanceCsv() {
         var rows = ["SemanticModel,Workspace,Severity,Finding,RecommendedAction"];
         document.querySelectorAll("#tab-health tbody tr[data-health-sev]").forEach(function (tr) {
+            if (tr.style.display === "none") return;
             var tds = tr.querySelectorAll("td");
             if (tds.length >= 5) {
                 rows.push([tds[0].textContent, tds[1].textContent, tds[2].textContent, tds[3].textContent, tds[4].textContent].map(csvEscape).join(","));
@@ -3021,6 +3023,101 @@ PORTAL_COMMON_JS = r"""
         }
     });
 
+    window.PbiApplyModelFilters = function () {
+        var input = document.getElementById("modelQuickFilter");
+        var q = input ? (input.value || "").toLowerCase().trim() : "";
+        var activeColBtn = document.querySelector("[data-col-usage].active");
+        var cMode = activeColBtn ? (activeColBtn.getAttribute("data-col-usage") || "all") : "all";
+        var activeDaxBtn = document.querySelector("[data-dax-usage].active");
+        var dMode = activeDaxBtn ? (activeDaxBtn.getAttribute("data-dax-usage") || "all") : "all";
+
+        var colNote = document.getElementById("colUnusedScopeNote");
+        if (colNote) colNote.classList.toggle("is-visible", cMode === "unused");
+        var daxNote = document.getElementById("daxUnusedScopeNote");
+        if (daxNote) daxNote.classList.toggle("is-visible", dMode === "unused");
+
+        document.querySelectorAll("tr[data-column-usage]").forEach(function (row) {
+            var cu = row.getAttribute("data-column-usage");
+            var usageOk = (cMode === "all") || (cu === cMode);
+            var textOk = !q || (row.getAttribute("data-searchable") || row.textContent || "").toLowerCase().indexOf(q) !== -1;
+            row.style.display = (usageOk && textOk) ? "" : "none";
+        });
+
+        document.querySelectorAll("details.table-blueprint").forEach(function (det) {
+            var colRows = Array.from(det.querySelectorAll("tr[data-column-usage]"));
+            var tableTextMatch = !q || (det.getAttribute("data-searchable") || "").toLowerCase().indexOf(q) !== -1;
+            if (q && tableTextMatch && colRows.length) {
+                colRows.forEach(function (row) {
+                    var cu = row.getAttribute("data-column-usage");
+                    if ((cMode === "all") || (cu === cMode)) row.style.display = "";
+                });
+            }
+            var anyColVis = colRows.some(function (r) { return r.style.display !== "none"; });
+            var showDet = colRows.length
+                ? ((cMode === "all" && !q) || anyColVis || (cMode === "all" && tableTextMatch))
+                : (cMode === "all" && tableTextMatch);
+            det.style.display = showDet ? "" : "none";
+            if ((cMode !== "all" || q) && showDet) det.open = true;
+        });
+
+        document.querySelectorAll("[data-measure-usage]").forEach(function (el) {
+            var u = el.getAttribute("data-measure-usage");
+            var usageOk = (dMode === "all") || (u === dMode);
+            var textOk = !q || (el.getAttribute("data-searchable") || el.textContent || "").toLowerCase().indexOf(q) !== -1;
+            el.style.display = (usageOk && textOk) ? "" : "none";
+        });
+        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {
+            var anyVis = Array.from(f.querySelectorAll(".measure-card[data-measure-usage]")).some(function (c) { return c.style.display !== "none"; });
+            f.style.display = ((dMode === "all" && !q) || anyVis) ? "" : "none";
+            if ((dMode !== "all" || q) && anyVis) f.open = true;
+        });
+        document.querySelectorAll("details.dax-table-group").forEach(function (grp) {
+            var anyFolderVis = Array.from(grp.querySelectorAll("details.dax-folder-details")).some(function (f) { return f.style.display !== "none"; });
+            grp.style.display = ((dMode === "all" && !q) || anyFolderVis) ? "" : "none";
+            if ((dMode !== "all" || q) && anyFolderVis) grp.open = true;
+        });
+
+        document.querySelectorAll("[data-searchable]").forEach(function (el) {
+            if (el.matches("details.table-blueprint, tr[data-column-usage], [data-measure-usage]")) return;
+            var match = !q || (el.getAttribute("data-searchable") || "").toLowerCase().indexOf(q) !== -1;
+            el.style.display = match ? "" : "none";
+            if (q && match && el.tagName === "DETAILS") el.open = true;
+        });
+    };
+
+    function activateTopTab(target, syncHash) {
+        var btn = document.querySelector('.top-tab[data-tab="' + target + '"]');
+        if (!btn) return;
+        document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
+        document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
+        if (syncHash) {
+            try {
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, "", "#" + target);
+                }
+            } catch (err) {}
+        }
+        if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
+    }
+
+    (function syncInitialTabFromHash() {
+        try {
+            var h = (window.location.hash || "").replace(/^#/, "");
+            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
+                activateTopTab(h, false);
+            }
+        } catch (err) {}
+    })();
+
+    window.addEventListener("hashchange", function () {
+        try {
+            var h = (window.location.hash || "").replace(/^#/, "");
+            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
+                activateTopTab(h, false);
+            }
+        } catch (err) {}
+    });
+
     document.addEventListener("click", function (e) {
         var openPub = e.target.closest("[data-open-publish-modal]");
         if (openPub) {
@@ -3154,48 +3251,14 @@ PORTAL_COMMON_JS = r"""
         }
         var colUsageBtn = e.target.closest("[data-col-usage]");
         if (colUsageBtn) {
-            var cMode = colUsageBtn.getAttribute("data-col-usage");
             document.querySelectorAll("[data-col-usage]").forEach(function (b) { b.classList.toggle("active", b === colUsageBtn); });
-            var colNote = document.getElementById("colUnusedScopeNote");
-            if (colNote) colNote.classList.toggle("is-visible", cMode === "unused");
-            document.querySelectorAll("tr[data-column-usage]").forEach(function (row) {
-                var cu = row.getAttribute("data-column-usage");
-                var showRow = (cMode === "all") || (cu === cMode);
-                row.style.display = showRow ? "" : "none";
-            });
-            document.querySelectorAll("details.table-blueprint").forEach(function (det) {
-                var colRows = Array.from(det.querySelectorAll("tr[data-column-usage]"));
-                if (!colRows.length) {
-                    det.style.display = (cMode === "all") ? "" : "none";
-                    return;
-                }
-                var anyColVis = colRows.some(function (r) { return r.style.display !== "none"; });
-                det.style.display = (cMode === "all" || anyColVis) ? "" : "none";
-                if (cMode !== "all" && anyColVis) det.open = true;
-            });
+            window.PbiApplyModelFilters();
             return;
         }
         var daxUsageBtn = e.target.closest("[data-dax-usage]");
         if (daxUsageBtn) {
-            var mode = daxUsageBtn.getAttribute("data-dax-usage");
             document.querySelectorAll("[data-dax-usage]").forEach(function (b) { b.classList.toggle("active", b === daxUsageBtn); });
-            var daxNote = document.getElementById("daxUnusedScopeNote");
-            if (daxNote) daxNote.classList.toggle("is-visible", mode === "unused");
-            document.querySelectorAll("[data-measure-usage]").forEach(function (el) {
-                var u = el.getAttribute("data-measure-usage");
-                var show = (mode === "all") || (u === mode);
-                el.style.display = show ? "" : "none";
-            });
-            document.querySelectorAll("details.dax-folder-details").forEach(function (f) {
-                var anyVis = Array.from(f.querySelectorAll(".measure-card[data-measure-usage]")).some(function (c) { return c.style.display !== "none"; });
-                f.style.display = (mode === "all" || anyVis) ? "" : "none";
-                if (mode !== "all" && anyVis) f.open = true;
-            });
-            document.querySelectorAll("details.dax-table-group").forEach(function (grp) {
-                var anyFolderVis = Array.from(grp.querySelectorAll("details.dax-folder-details")).some(function (f) { return f.style.display !== "none"; });
-                grp.style.display = (mode === "all" || anyFolderVis) ? "" : "none";
-                if (mode !== "all" && anyFolderVis) grp.open = true;
-            });
+            window.PbiApplyModelFilters();
             return;
         }
         var themeBtn = e.target.closest("[data-toggle-theme]");
@@ -3219,9 +3282,7 @@ PORTAL_COMMON_JS = r"""
         var tabBtn = e.target.closest(".top-tab[data-tab]");
         if (tabBtn) {
             var target = tabBtn.getAttribute("data-tab");
-            document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
-            document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
-            if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
+            activateTopTab(target, true);
         }
     });
 
@@ -4643,7 +4704,7 @@ def render_model_html(
       <li><a href="#sec-health"><span>7. Health Checks</span><span class="toc-count">{len(findings)}</span></a></li>
     </ul>
     <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--fg-muted)">
-      <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
+      <span><a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:inherit;text-decoration:none;font-weight:600">PBI Doc Generator v{__version__}</a> &bull; <a href="https://www.linkedin.com/in/rienscheerlinck/" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">Rien Scheerlinck</a></span>
     </div>
   </aside>
 
@@ -4656,7 +4717,7 @@ def render_model_html(
       </div>
       <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
         <div><b>{stats['tables']}</b> Tables &bull; <b>{stats['measures']}</b> Measures &bull; <b>{stats['relationships']}</b> Rels</div>
-        <div style="margin-top:2px">PBI Doc Generator v1.2</div>
+        <div style="margin-top:2px">PBI Doc Generator v{__version__}</div>
       </div>
     </div>
     <div class="doc-topbar">
@@ -4787,25 +4848,7 @@ def render_model_html(
   var input = document.getElementById("modelQuickFilter");
   if (input) {{
     input.addEventListener("input", function () {{
-      var q = (input.value || "").toLowerCase().trim();
-      document.querySelectorAll("[data-searchable]").forEach(function (el) {{
-        var match = !q || (el.getAttribute("data-searchable") || "").indexOf(q) !== -1;
-        el.style.display = match ? "" : "none";
-        if (q && match && el.tagName === "DETAILS") el.open = true;
-      }});
-      if (q) {{
-        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {{
-          var anyMatch = Array.from(f.querySelectorAll(".measure-card[data-searchable]")).some(function (c) {{ return c.style.display !== "none"; }});
-          f.style.display = anyMatch ? "" : "none";
-          if (anyMatch) f.open = true;
-        }});
-      }} else {{
-        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {{ f.style.display = ""; }});
-        var activeDaxBtn = document.querySelector("[data-dax-usage].active");
-        if (activeDaxBtn && activeDaxBtn.getAttribute("data-dax-usage") !== "all") activeDaxBtn.click();
-        var activeColBtn = document.querySelector("[data-col-usage].active");
-        if (activeColBtn && activeColBtn.getAttribute("data-col-usage") !== "all") activeColBtn.click();
-      }}
+      if (window.PbiApplyModelFilters) window.PbiApplyModelFilters();
     }});
   }}
 
@@ -5503,7 +5546,7 @@ def generate_portal(
     </div>
     <div style="text-align:right;font-size:10.5px;color:#475569;white-space:nowrap">
       <div><b>{total_ws}</b> Workspaces &bull; <b>{len(analyses)}</b> Models &bull; <b>{total_reports}</b> Reports</div>
-      <div style="margin-top:2px">PBI Doc Generator v1.2</div>
+      <div style="margin-top:2px">PBI Doc Generator v{__version__}</div>
     </div>
   </div>
   <div class="kpi-grid">
@@ -5677,7 +5720,7 @@ def generate_portal(
 </main>
 
 <footer style="max-width:1440px;margin:28px auto 14px auto;padding:14px 24px;border-top:1px solid var(--border);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--fg-muted)">
-  <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v1.2</a> (MIT Open Source)</span>
+  <span>Generated locally with <a href="https://github.com/djrien-ai/pbi-doc-generator" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">PBI Doc Generator v{__version__}</a> (MIT Open Source)</span>
   <span>Created by <a href="https://github.com/djrien-ai" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-weight:600">Rien Scheerlinck</a></span>
 </footer>
 

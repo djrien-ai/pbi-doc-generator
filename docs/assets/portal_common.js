@@ -361,6 +361,7 @@
     function exportGovernanceCsv() {
         var rows = ["SemanticModel,Workspace,Severity,Finding,RecommendedAction"];
         document.querySelectorAll("#tab-health tbody tr[data-health-sev]").forEach(function (tr) {
+            if (tr.style.display === "none") return;
             var tds = tr.querySelectorAll("td");
             if (tds.length >= 5) {
                 rows.push([tds[0].textContent, tds[1].textContent, tds[2].textContent, tds[3].textContent, tds[4].textContent].map(csvEscape).join(","));
@@ -787,6 +788,101 @@
         }
     });
 
+    window.PbiApplyModelFilters = function () {
+        var input = document.getElementById("modelQuickFilter");
+        var q = input ? (input.value || "").toLowerCase().trim() : "";
+        var activeColBtn = document.querySelector("[data-col-usage].active");
+        var cMode = activeColBtn ? (activeColBtn.getAttribute("data-col-usage") || "all") : "all";
+        var activeDaxBtn = document.querySelector("[data-dax-usage].active");
+        var dMode = activeDaxBtn ? (activeDaxBtn.getAttribute("data-dax-usage") || "all") : "all";
+
+        var colNote = document.getElementById("colUnusedScopeNote");
+        if (colNote) colNote.classList.toggle("is-visible", cMode === "unused");
+        var daxNote = document.getElementById("daxUnusedScopeNote");
+        if (daxNote) daxNote.classList.toggle("is-visible", dMode === "unused");
+
+        document.querySelectorAll("tr[data-column-usage]").forEach(function (row) {
+            var cu = row.getAttribute("data-column-usage");
+            var usageOk = (cMode === "all") || (cu === cMode);
+            var textOk = !q || (row.getAttribute("data-searchable") || row.textContent || "").toLowerCase().indexOf(q) !== -1;
+            row.style.display = (usageOk && textOk) ? "" : "none";
+        });
+
+        document.querySelectorAll("details.table-blueprint").forEach(function (det) {
+            var colRows = Array.from(det.querySelectorAll("tr[data-column-usage]"));
+            var tableTextMatch = !q || (det.getAttribute("data-searchable") || "").toLowerCase().indexOf(q) !== -1;
+            if (q && tableTextMatch && colRows.length) {
+                colRows.forEach(function (row) {
+                    var cu = row.getAttribute("data-column-usage");
+                    if ((cMode === "all") || (cu === cMode)) row.style.display = "";
+                });
+            }
+            var anyColVis = colRows.some(function (r) { return r.style.display !== "none"; });
+            var showDet = colRows.length
+                ? ((cMode === "all" && !q) || anyColVis || (cMode === "all" && tableTextMatch))
+                : (cMode === "all" && tableTextMatch);
+            det.style.display = showDet ? "" : "none";
+            if ((cMode !== "all" || q) && showDet) det.open = true;
+        });
+
+        document.querySelectorAll("[data-measure-usage]").forEach(function (el) {
+            var u = el.getAttribute("data-measure-usage");
+            var usageOk = (dMode === "all") || (u === dMode);
+            var textOk = !q || (el.getAttribute("data-searchable") || el.textContent || "").toLowerCase().indexOf(q) !== -1;
+            el.style.display = (usageOk && textOk) ? "" : "none";
+        });
+        document.querySelectorAll("details.dax-folder-details").forEach(function (f) {
+            var anyVis = Array.from(f.querySelectorAll(".measure-card[data-measure-usage]")).some(function (c) { return c.style.display !== "none"; });
+            f.style.display = ((dMode === "all" && !q) || anyVis) ? "" : "none";
+            if ((dMode !== "all" || q) && anyVis) f.open = true;
+        });
+        document.querySelectorAll("details.dax-table-group").forEach(function (grp) {
+            var anyFolderVis = Array.from(grp.querySelectorAll("details.dax-folder-details")).some(function (f) { return f.style.display !== "none"; });
+            grp.style.display = ((dMode === "all" && !q) || anyFolderVis) ? "" : "none";
+            if ((dMode !== "all" || q) && anyFolderVis) grp.open = true;
+        });
+
+        document.querySelectorAll("[data-searchable]").forEach(function (el) {
+            if (el.matches("details.table-blueprint, tr[data-column-usage], [data-measure-usage]")) return;
+            var match = !q || (el.getAttribute("data-searchable") || "").toLowerCase().indexOf(q) !== -1;
+            el.style.display = match ? "" : "none";
+            if (q && match && el.tagName === "DETAILS") el.open = true;
+        });
+    };
+
+    function activateTopTab(target, syncHash) {
+        var btn = document.querySelector('.top-tab[data-tab="' + target + '"]');
+        if (!btn) return;
+        document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === btn); });
+        document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
+        if (syncHash) {
+            try {
+                if (window.history && window.history.replaceState) {
+                    window.history.replaceState(null, "", "#" + target);
+                }
+            } catch (err) {}
+        }
+        if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
+    }
+
+    (function syncInitialTabFromHash() {
+        try {
+            var h = (window.location.hash || "").replace(/^#/, "");
+            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
+                activateTopTab(h, false);
+            }
+        } catch (err) {}
+    })();
+
+    window.addEventListener("hashchange", function () {
+        try {
+            var h = (window.location.hash || "").replace(/^#/, "");
+            if (h && document.querySelector('.top-tab[data-tab="' + h + '"]')) {
+                activateTopTab(h, false);
+            }
+        } catch (err) {}
+    });
+
     document.addEventListener("click", function (e) {
         var openPub = e.target.closest("[data-open-publish-modal]");
         if (openPub) {
@@ -920,48 +1016,14 @@
         }
         var colUsageBtn = e.target.closest("[data-col-usage]");
         if (colUsageBtn) {
-            var cMode = colUsageBtn.getAttribute("data-col-usage");
             document.querySelectorAll("[data-col-usage]").forEach(function (b) { b.classList.toggle("active", b === colUsageBtn); });
-            var colNote = document.getElementById("colUnusedScopeNote");
-            if (colNote) colNote.classList.toggle("is-visible", cMode === "unused");
-            document.querySelectorAll("tr[data-column-usage]").forEach(function (row) {
-                var cu = row.getAttribute("data-column-usage");
-                var showRow = (cMode === "all") || (cu === cMode);
-                row.style.display = showRow ? "" : "none";
-            });
-            document.querySelectorAll("details.table-blueprint").forEach(function (det) {
-                var colRows = Array.from(det.querySelectorAll("tr[data-column-usage]"));
-                if (!colRows.length) {
-                    det.style.display = (cMode === "all") ? "" : "none";
-                    return;
-                }
-                var anyColVis = colRows.some(function (r) { return r.style.display !== "none"; });
-                det.style.display = (cMode === "all" || anyColVis) ? "" : "none";
-                if (cMode !== "all" && anyColVis) det.open = true;
-            });
+            window.PbiApplyModelFilters();
             return;
         }
         var daxUsageBtn = e.target.closest("[data-dax-usage]");
         if (daxUsageBtn) {
-            var mode = daxUsageBtn.getAttribute("data-dax-usage");
             document.querySelectorAll("[data-dax-usage]").forEach(function (b) { b.classList.toggle("active", b === daxUsageBtn); });
-            var daxNote = document.getElementById("daxUnusedScopeNote");
-            if (daxNote) daxNote.classList.toggle("is-visible", mode === "unused");
-            document.querySelectorAll("[data-measure-usage]").forEach(function (el) {
-                var u = el.getAttribute("data-measure-usage");
-                var show = (mode === "all") || (u === mode);
-                el.style.display = show ? "" : "none";
-            });
-            document.querySelectorAll("details.dax-folder-details").forEach(function (f) {
-                var anyVis = Array.from(f.querySelectorAll(".measure-card[data-measure-usage]")).some(function (c) { return c.style.display !== "none"; });
-                f.style.display = (mode === "all" || anyVis) ? "" : "none";
-                if (mode !== "all" && anyVis) f.open = true;
-            });
-            document.querySelectorAll("details.dax-table-group").forEach(function (grp) {
-                var anyFolderVis = Array.from(grp.querySelectorAll("details.dax-folder-details")).some(function (f) { return f.style.display !== "none"; });
-                grp.style.display = (mode === "all" || anyFolderVis) ? "" : "none";
-                if (mode !== "all" && anyFolderVis) grp.open = true;
-            });
+            window.PbiApplyModelFilters();
             return;
         }
         var themeBtn = e.target.closest("[data-toggle-theme]");
@@ -985,9 +1047,7 @@
         var tabBtn = e.target.closest(".top-tab[data-tab]");
         if (tabBtn) {
             var target = tabBtn.getAttribute("data-tab");
-            document.querySelectorAll(".top-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
-            document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === target); });
-            if (window.PbiLineageRedrawAll) setTimeout(window.PbiLineageRedrawAll, 40);
+            activateTopTab(target, true);
         }
     });
 

@@ -5,6 +5,7 @@ Workspace, Semantic Model, Report, Dataflow (Gen1 & Gen2), and Governance Metada
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import tempfile
 import time
@@ -331,16 +332,20 @@ class WorkspaceScanner:
             cap_id = g.get("capacityId") or ""
             sku = capacities.get(cap_id, "Dedicated" if cap_id else "Shared (Pro)")
             prev = state["workspaces"].get(ws_id) or {}
-            state["workspaces"][ws_id] = {
-                "id": ws_id,
-                "name": g.get("name", ""),
-                "type": g.get("type", "Workspace"),
-                "capacity_sku": sku,
-                "is_dedicated": bool(g.get("isOnDedicatedCapacity")),
-                "is_read_only": bool(g.get("isReadOnly")),
-                "users": prev.get("users", []),
-                "last_scanned": prev.get("last_scanned", ""),
-            }
+            ws_obj = dict(prev)
+            ws_obj.update(
+                {
+                    "id": ws_id,
+                    "name": g.get("name", ""),
+                    "type": g.get("type", "Workspace"),
+                    "capacity_sku": sku,
+                    "is_dedicated": bool(g.get("isOnDedicatedCapacity")),
+                    "is_read_only": bool(g.get("isReadOnly")),
+                    "users": prev.get("users", []),
+                    "last_scanned": prev.get("last_scanned", ""),
+                }
+            )
+            state["workspaces"][ws_id] = ws_obj
 
         if workspace_ids:
             chosen = [state["workspaces"][wid] for wid in workspace_ids if wid in state["workspaces"]]
@@ -376,26 +381,29 @@ class WorkspaceScanner:
                     r_count += 1
                     rid = r["id"]
                     prev_r = prev_reports.get(rid) or {}
-                    same_ds = prev_r.get("dataset_id") == r.get("datasetId", "")
-                    rep_obj = {
-                        "id": rid,
-                        "name": r.get("name") or "",
-                        "report_type": r.get("reportType") or "PowerBIReport",
-                        "dataset_id": r.get("datasetId") or "",
-                        "dataset_workspace_id": r.get("datasetWorkspaceId") or ws_id,
-                        "workspace_id": ws_id,
-                        "workspace": ws_name,
-                        "web_url": r.get("webUrl") or "",
-                        "layout_status": prev_r.get("layout_status", "pending") if same_ds else "pending",
-                        "measures_status": prev_r.get("measures_status", "pending") if same_ds else "pending",
-                        "layout_version": prev_r.get("layout_version", 0) if same_ds else 0,
-                        "pages_count": prev_r.get("pages_count", 0) if same_ds else 0,
-                        "page_count": prev_r.get("pages_count", 0) if same_ds else 0,
-                        "visuals_count": prev_r.get("visuals_count", 0) if same_ds else 0,
-                        "visual_count": prev_r.get("visuals_count", 0) if same_ds else 0,
-                        "report_measures_count": prev_r.get("report_measures_count", 0) if same_ds else 0,
-                        "report_measure_count": prev_r.get("report_measures_count", 0) if same_ds else 0,
-                    }
+                    same_ds = prev_r.get("dataset_id") == (r.get("datasetId") or "")
+                    rep_obj = dict(prev_r)
+                    rep_obj.update(
+                        {
+                            "id": rid,
+                            "name": r.get("name") or "",
+                            "report_type": r.get("reportType") or "PowerBIReport",
+                            "dataset_id": r.get("datasetId") or "",
+                            "dataset_workspace_id": r.get("datasetWorkspaceId") or ws_id,
+                            "workspace_id": ws_id,
+                            "workspace": ws_name,
+                            "web_url": r.get("webUrl") or "",
+                            "layout_status": prev_r.get("layout_status", "pending") if same_ds else "pending",
+                            "measures_status": prev_r.get("measures_status", "pending") if same_ds else "pending",
+                            "layout_version": prev_r.get("layout_version", 0) if same_ds else 0,
+                            "pages_count": prev_r.get("pages_count", 0) if same_ds else 0,
+                            "page_count": prev_r.get("pages_count", 0) if same_ds else 0,
+                            "visuals_count": prev_r.get("visuals_count", 0) if same_ds else 0,
+                            "visual_count": prev_r.get("visuals_count", 0) if same_ds else 0,
+                            "report_measures_count": prev_r.get("report_measures_count", 0) if same_ds else 0,
+                            "report_measure_count": prev_r.get("report_measures_count", 0) if same_ds else 0,
+                        }
+                    )
                     state["reports"][rid] = rep_obj
             except Exception as exc:
                 state["errors"].append({"step": "reports", "workspace": ws_name, "error": str(exc)})
@@ -408,22 +416,26 @@ class WorkspaceScanner:
                     ds_name = d.get("name") or ""
                     ws_ds_ids.add(ds_id)
                     prev_m = state["models"].get(ds_id) or {}
-                    state["models"][ds_id] = {
-                        "id": ds_id,
-                        "name": ds_name,
-                        "workspace_id": ws_id,
-                        "workspace": ws_name,
-                        "configured_by": d.get("configuredBy") or "",
-                        "created_date": d.get("createdDate") or "",
-                        "target_storage_mode": d.get("targetStorageMode") or "",
-                        "is_refreshable": bool(d.get("isRefreshable")),
-                        "datasources": prev_m.get("datasources", []),
-                        "last_refresh": prev_m.get("last_refresh", {}),
-                        "permissions": prev_m.get("permissions", []),
-                        "workspace_users": prev_m.get("workspace_users", []),
-                        "definition_status": prev_m.get("definition_status", "pending"),
-                        "definition_read_at": prev_m.get("definition_read_at", ""),
-                    }
+                    m_obj = dict(prev_m)
+                    m_obj.update(
+                        {
+                            "id": ds_id,
+                            "name": ds_name,
+                            "workspace_id": ws_id,
+                            "workspace": ws_name,
+                            "configured_by": d.get("configuredBy") or "",
+                            "created_date": d.get("createdDate") or "",
+                            "target_storage_mode": d.get("targetStorageMode") or "",
+                            "is_refreshable": bool(d.get("isRefreshable")),
+                            "datasources": prev_m.get("datasources", []),
+                            "last_refresh": prev_m.get("last_refresh", {}),
+                            "permissions": prev_m.get("permissions", []),
+                            "workspace_users": prev_m.get("workspace_users", []),
+                            "definition_status": prev_m.get("definition_status", "pending"),
+                            "definition_read_at": prev_m.get("definition_read_at", ""),
+                        }
+                    )
+                    state["models"][ds_id] = m_obj
                     datasource_jobs.append((ws_id, ws_name, ds_id, ds_name))
                 for old_id in [
                     mid for mid, m in state["models"].items() if m.get("workspace_id") == ws_id and mid not in ws_ds_ids
@@ -441,22 +453,26 @@ class WorkspaceScanner:
                     unchanged = bool(prev_df) and prev_df.get("modified_at", "") == modified
                     gen_val = df.get("generation", 1)
                     gen_label = "Gen2" if str(gen_val) in ("2", "Gen2") else "Gen1"
-                    state["dataflows"][df_id] = {
-                        "id": df_id,
-                        "name": df.get("name") or "",
-                        "description": df.get("description") or "",
-                        "generation": gen_label,
-                        "workspace_id": ws_id,
-                        "workspace": ws_name,
-                        "configured_by": df.get("configuredBy") or "",
-                        "modified_at": modified,
-                        "upstream": prev_df.get("upstream", []),
-                        "datasources": prev_df.get("datasources", []),
-                        "entities": prev_df.get("entities", []) if unchanged else [],
-                        "source_types": prev_df.get("source_types", []) if unchanged else [],
-                        "definition_status": prev_df.get("definition_status", "pending") if unchanged else "pending",
-                        "definition_read_at": prev_df.get("definition_read_at", "") if unchanged else "",
-                    }
+                    df_obj = dict(prev_df)
+                    df_obj.update(
+                        {
+                            "id": df_id,
+                            "name": df.get("name") or "",
+                            "description": df.get("description") or "",
+                            "generation": gen_label,
+                            "workspace_id": ws_id,
+                            "workspace": ws_name,
+                            "configured_by": df.get("configuredBy") or "",
+                            "modified_at": modified,
+                            "upstream": prev_df.get("upstream", []),
+                            "datasources": prev_df.get("datasources", []),
+                            "entities": prev_df.get("entities", []) if unchanged else [],
+                            "source_types": prev_df.get("source_types", []) if unchanged else [],
+                            "definition_status": prev_df.get("definition_status", "pending") if unchanged else "pending",
+                            "definition_read_at": prev_df.get("definition_read_at", "") if unchanged else "",
+                        }
+                    )
+                    state["dataflows"][df_id] = df_obj
                 if ws_id in state["workspaces"]:
                     state["workspaces"][ws_id]["dataflows_listed"] = True
             except Exception as exc:
@@ -493,22 +509,26 @@ class WorkspaceScanner:
                     if ftype == "Dataflow" and fid not in state["dataflows"]:
                         df_count += 1
                         prev_df = prev_dfs.get(fid) or {}
-                        state["dataflows"][fid] = {
-                            "id": fid,
-                            "name": fname,
-                            "description": fdesc,
-                            "generation": "Gen2",
-                            "workspace_id": ws_id,
-                            "workspace": ws_name,
-                            "configured_by": prev_df.get("configured_by", ""),
-                            "modified_at": prev_df.get("modified_at", ""),
-                            "upstream": prev_df.get("upstream", []),
-                            "datasources": prev_df.get("datasources", []),
-                            "entities": prev_df.get("entities", []),
-                            "source_types": prev_df.get("source_types", []),
-                            "definition_status": prev_df.get("definition_status", "pending"),
-                            "definition_read_at": prev_df.get("definition_read_at", ""),
-                        }
+                        df_obj = dict(prev_df)
+                        df_obj.update(
+                            {
+                                "id": fid,
+                                "name": fname,
+                                "description": fdesc,
+                                "generation": "Gen2",
+                                "workspace_id": ws_id,
+                                "workspace": ws_name,
+                                "configured_by": prev_df.get("configured_by", ""),
+                                "modified_at": prev_df.get("modified_at", ""),
+                                "upstream": prev_df.get("upstream", []),
+                                "datasources": prev_df.get("datasources", []),
+                                "entities": prev_df.get("entities", []),
+                                "source_types": prev_df.get("source_types", []),
+                                "definition_status": prev_df.get("definition_status", "pending"),
+                                "definition_read_at": prev_df.get("definition_read_at", ""),
+                            }
+                        )
+                        state["dataflows"][fid] = df_obj
                     if fid not in state["dataflows"]:
                         state["fabric_items"][fid] = {
                             "id": fid,
@@ -1246,73 +1266,128 @@ class WorkspaceScanner:
         return state
 
     @staticmethod
-    def register_local_tmdl(store: CatalogStore, path: str, workspace_name: str = "Local Projects") -> dict:
+    def _read_platform_meta(item_dir: Path) -> dict[str, str]:
+        """Read Fabric Git `.platform` metadata (`displayName`, `logicalId`) if present."""
+        plat = item_dir / ".platform"
+        if not plat.is_file():
+            return {"display_name": "", "logical_id": ""}
+        try:
+            raw = json.loads(plat.read_text(encoding="utf-8-sig", errors="replace"))
+            meta = raw.get("metadata") or {}
+            cfg = raw.get("config") or {}
+            return {
+                "display_name": str(meta.get("displayName") or "").strip(),
+                "logical_id": str(cfg.get("logicalId") or meta.get("logicalId") or "").strip(),
+            }
+        except Exception:
+            return {"display_name": "", "logical_id": ""}
+
+    @staticmethod
+    def register_local_tmdl(
+        store: CatalogStore,
+        path: str,
+        workspace_name: str = "Local Projects",
+        *,
+        register_sibling_reports: bool = True,
+    ) -> dict:
         """Import a local `.pbip` or `.SemanticModel` directory directly into the catalog store."""
+        from .analyzer import parse_tmdl_bundle
+
         p = Path(path).resolve()
         model_name, bundle = bundle_from_local_tmdl_dir(p)
+        parsed_check = parse_tmdl_bundle(bundle)
+        if not (parsed_check.get("tables") or []):
+            raise ValueError(f"No semantic model tables found inside '{p}'.")
+
+        sm_dir = p
+        if p.is_file() and p.suffix.lower() == ".pbip":
+            cand = p.parent / f"{p.stem}.SemanticModel"
+            sm_dir = cand if cand.is_dir() else (sorted(p.parent.glob("*.SemanticModel"))[0] if list(p.parent.glob("*.SemanticModel")) else p.parent)
+        elif p.is_dir() and not (p / "definition").is_dir() and not p.name.endswith(".SemanticModel"):
+            cands = sorted(p.glob("*.SemanticModel"))
+            if cands:
+                sm_dir = cands[0]
+        plat_meta = WorkspaceScanner._read_platform_meta(sm_dir)
+
         h12 = hashlib.sha1(f"{str(p.parent).lower()}::{model_name.lower()}".encode("utf-8")).hexdigest()[:12]
         ds_id = f"{h12}-local"
         ws_id = "local-workspace"
 
         state = store.load()
-        state["workspaces"][ws_id] = {
-            "id": ws_id,
-            "name": workspace_name,
-            "type": "Local",
-            "capacity_sku": "Local Disk",
-            "is_dedicated": False,
-            "is_read_only": True,
-            "users": [],
-            "last_scanned": utc_now_iso(),
-        }
+        prev_ws = state["workspaces"].get(ws_id) or {}
+        ws_rec = dict(prev_ws)
+        ws_rec.update(
+            {
+                "id": ws_id,
+                "name": workspace_name,
+                "type": "Local",
+                "capacity_sku": "Local Disk",
+                "is_dedicated": False,
+                "is_read_only": True,
+                "users": prev_ws.get("users", []),
+                "last_scanned": utc_now_iso(),
+            }
+        )
+        state["workspaces"][ws_id] = ws_rec
         out_tmdl = store.tmdl_path(model_name, ds_id)
         out_tmdl.write_text(bundle, encoding="utf-8")
 
-        state["models"][ds_id] = {
-            "id": ds_id,
-            "name": model_name,
-            "workspace_id": ws_id,
-            "workspace": workspace_name,
-            "configured_by": "Local Developer",
-            "created_date": utc_now_iso(),
-            "target_storage_mode": "TMDL (PBIP)",
-            "is_refreshable": False,
-            "datasources": [],
-            "last_refresh": {"status": "Local", "end_time": utc_now_iso(), "refresh_type": "PBIP"},
-            "permissions": [],
-            "workspace_users": [],
-            "definition_status": "ok",
-            "definition_read_at": utc_now_iso(),
-        }
-
-        # Register matching sibling .Report folder if present so downstream report lineage lights up
-        search_root = p.parent if (p.is_file() or p.name.endswith(".SemanticModel")) else p
-        exact_rep = search_root / f"{model_name}.Report"
-        if exact_rep.is_dir():
-            rep_dirs = [exact_rep]
-        elif len(list(search_root.glob("*.SemanticModel"))) <= 1:
-            rep_dirs = sorted(search_root.glob("*.Report"))
-        else:
-            rep_dirs = []
-        for rdir in rep_dirs:
-            rep_name = rdir.name[: -len(".Report")]
-            rh12 = hashlib.sha1(str(rdir).lower().encode("utf-8")).hexdigest()[:12]
-            rep_id = f"rep-{rh12}"
-            layout = parse_pbip_report_dir(rdir)
-            if layout.get("pages"):
-                store.write_report_layout(rep_id, layout)
-            state["reports"][rep_id] = {
-                "id": rep_id,
-                "name": rep_name,
+        prev_m = state["models"].get(ds_id) or {}
+        model_rec = dict(prev_m)
+        model_rec.update(
+            {
+                "id": ds_id,
+                "name": model_name,
                 "workspace_id": ws_id,
                 "workspace": workspace_name,
-                "dataset_id": ds_id,
-                "report_type": "PowerBIReport (PBIP)",
-                "layout_status": "ok" if layout.get("pages") else "unavailable",
-                "pages_count": len(layout.get("pages", [])),
-                "visuals_count": sum(len(pg.get("visuals", [])) for pg in layout.get("pages", [])),
-                "report_measures_count": len(layout.get("report_measures", [])),
+                "configured_by": "Local Developer",
+                "created_date": prev_m.get("created_date") or utc_now_iso(),
+                "target_storage_mode": "TMDL (PBIP)",
+                "is_refreshable": False,
+                "datasources": prev_m.get("datasources", []),
+                "last_refresh": {"status": "Local", "end_time": utc_now_iso(), "refresh_type": "PBIP"},
+                "permissions": prev_m.get("permissions", []),
+                "workspace_users": prev_m.get("workspace_users", []),
+                "definition_status": "ok",
+                "definition_read_at": utc_now_iso(),
+                "local_path": str(sm_dir),
             }
+        )
+        if plat_meta["logical_id"]:
+            model_rec["logical_id"] = plat_meta["logical_id"]
+        if plat_meta["display_name"]:
+            model_rec["platform_display_name"] = plat_meta["display_name"]
+        state["models"][ds_id] = model_rec
+
+        # Register matching sibling .Report folder if present so downstream report lineage lights up
+        if register_sibling_reports:
+            search_root = p.parent if (p.is_file() or p.name.endswith(".SemanticModel")) else p
+            exact_rep = search_root / f"{model_name}.Report"
+            if exact_rep.is_dir():
+                rep_dirs = [exact_rep]
+            elif len(list(search_root.glob("*.SemanticModel"))) <= 1:
+                rep_dirs = sorted(search_root.glob("*.Report"))
+            else:
+                rep_dirs = []
+            for rdir in rep_dirs:
+                rep_name = rdir.name[: -len(".Report")]
+                rh12 = hashlib.sha1(str(rdir).lower().encode("utf-8")).hexdigest()[:12]
+                rep_id = f"rep-{rh12}"
+                layout = parse_pbip_report_dir(rdir)
+                if layout.get("pages"):
+                    store.write_report_layout(rep_id, layout)
+                state["reports"][rep_id] = {
+                    "id": rep_id,
+                    "name": rep_name,
+                    "workspace_id": ws_id,
+                    "workspace": workspace_name,
+                    "dataset_id": ds_id,
+                    "report_type": "PowerBIReport (PBIP)",
+                    "layout_status": "ok" if layout.get("pages") else "unavailable",
+                    "pages_count": len(layout.get("pages", [])),
+                    "visuals_count": sum(len(pg.get("visuals", [])) for pg in layout.get("pages", [])),
+                    "report_measures_count": len(layout.get("report_measures", [])),
+                }
 
         store.save(state)
         return state["models"][ds_id]
@@ -1387,26 +1462,35 @@ class WorkspaceScanner:
     @classmethod
     def register_local_any(cls, store: CatalogStore, path: str, workspace_name: str = "Local Projects") -> dict:
         """Import any supported local Power BI or Fabric Git artifact (.pbip, .SemanticModel, .Notebook, .Lakehouse, .Warehouse, .pbix, .xlsx)."""
+        from .report_parser import parse_pbir_dataset_binding
+
         p = Path(path).expanduser().resolve()
-        if p.is_dir():
+        is_direct_sm = p.is_dir() and (p.name.endswith(".SemanticModel") or (p / "definition").is_dir())
+        if p.is_dir() and not is_direct_sm:
             fabric_scan = scan_local_fabric_workspace(p)
             has_fabric = bool(fabric_scan["notebooks"] or fabric_scan["lakehouses"] or fabric_scan["warehouses"])
-            if has_fabric:
+            has_workspace_items = has_fabric or bool(fabric_scan["semantic_models"] or fabric_scan["reports"])
+            if has_workspace_items:
                 ws_id = "local-workspace"
                 state = store.load()
                 state.setdefault("fabric_items", {})
                 state.setdefault("fabric_notebooks", {})
                 state.setdefault("lakehouse_tables", {})
-                state["workspaces"][ws_id] = {
-                    "id": ws_id,
-                    "name": workspace_name,
-                    "type": "Local",
-                    "capacity_sku": "Local Disk",
-                    "is_dedicated": False,
-                    "is_read_only": True,
-                    "users": [],
-                    "last_scanned": utc_now_iso(),
-                }
+                prev_ws = state["workspaces"].get(ws_id) or {}
+                ws_rec = dict(prev_ws)
+                ws_rec.update(
+                    {
+                        "id": ws_id,
+                        "name": workspace_name,
+                        "type": "Local",
+                        "capacity_sku": "Local Disk",
+                        "is_dedicated": False,
+                        "is_read_only": True,
+                        "users": prev_ws.get("users", []),
+                        "last_scanned": utc_now_iso(),
+                    }
+                )
+                state["workspaces"][ws_id] = ws_rec
 
                 lh_by_name: dict[str, dict] = {}
                 for lh in fabric_scan["lakehouses"]:
@@ -1547,11 +1631,121 @@ class WorkspaceScanner:
                 store.save(state)
 
                 registered_models: list[dict] = []
+                model_by_path: dict[str, str] = {}
+                model_by_logical_id: dict[str, str] = {}
+                models_by_name: dict[str, list[str]] = {}
+                models_by_parent: dict[str, list[str]] = {}
+
                 for sm_path in fabric_scan["semantic_models"]:
-                    registered_models.append(cls.register_local_tmdl(store, sm_path, workspace_name=workspace_name))
+                    m_rec = cls.register_local_tmdl(
+                        store,
+                        sm_path,
+                        workspace_name=workspace_name,
+                        register_sibling_reports=False,
+                    )
+                    registered_models.append(m_rec)
+                    sm_resolved = Path(sm_path).resolve()
+                    ds_id = m_rec["id"]
+                    model_by_path[str(sm_resolved).lower()] = ds_id
+                    if m_rec.get("logical_id"):
+                        model_by_logical_id[str(m_rec["logical_id"]).lower()] = ds_id
+                    model_by_logical_id[ds_id.lower()] = ds_id
+                    for nm in {m_rec.get("name") or "", m_rec.get("platform_display_name") or ""}:
+                        if nm.strip():
+                            models_by_name.setdefault(nm.strip().lower(), []).append(ds_id)
+                    models_by_parent.setdefault(str(sm_resolved.parent).lower(), []).append(ds_id)
+
+                # Register and bind all discovered .Report folders (byPath -> byConnection -> unambiguous name/sibling -> unbound)
+                state = store.load()
+                bound_reports_count = 0
+                unbound_reports_count = 0
+                for rep_path in fabric_scan.get("reports") or []:
+                    rdir = Path(rep_path).resolve()
+                    plat_r = cls._read_platform_meta(rdir)
+                    rep_name = plat_r["display_name"] or rdir.name[: -len(".Report")]
+                    rh12 = hashlib.sha1(str(rdir).lower().encode("utf-8")).hexdigest()[:12]
+                    rep_id = f"rep-{rh12}"
+                    layout = parse_pbip_report_dir(rdir)
+
+                    pbir_file = rdir / "definition.pbir"
+                    binding = (
+                        parse_pbir_dataset_binding(pbir_file.read_text(encoding="utf-8-sig", errors="replace"))
+                        if pbir_file.is_file()
+                        else (layout.get("dataset_binding") or {})
+                    )
+
+                    resolved_ds_id = ""
+                    binding_note = ""
+                    by_path = str(binding.get("by_path") or "").strip()
+                    by_conn_id = str(binding.get("by_connection_id") or "").strip().lower()
+                    by_conn_name = str(binding.get("by_connection_name") or "").strip().lower()
+
+                    if by_path:
+                        try:
+                            target_path = (rdir / by_path).resolve()
+                            if target_path.is_relative_to(p):
+                                resolved_ds_id = model_by_path.get(str(target_path).lower(), "")
+                                if not resolved_ds_id:
+                                    binding_note = f"byPath target not found in workspace: {by_path}"
+                            else:
+                                binding_note = f"Rejected byPath outside import root: {by_path}"
+                        except (OSError, ValueError):
+                            binding_note = f"Invalid byPath in definition.pbir: {by_path}"
+                    elif by_conn_id:
+                        resolved_ds_id = model_by_logical_id.get(by_conn_id, "")
+                        if not resolved_ds_id:
+                            binding_note = f"byConnection model ID not found in local workspace: {by_conn_id}"
+                    elif by_conn_name:
+                        cands = models_by_name.get(by_conn_name) or []
+                        if len(cands) == 1:
+                            resolved_ds_id = cands[0]
+                        elif len(cands) > 1:
+                            binding_note = f"Ambiguous byConnection model name '{by_conn_name}'"
+                        else:
+                            binding_note = f"byConnection model name not found: {by_conn_name}"
+                    else:
+                        # Unambiguous same-name match or single sibling semantic model in same folder
+                        name_cands = models_by_name.get(rep_name.lower()) or []
+                        sib_cands = models_by_parent.get(str(rdir.parent).lower()) or []
+                        if len(name_cands) == 1:
+                            resolved_ds_id = name_cands[0]
+                        elif len(sib_cands) == 1:
+                            resolved_ds_id = sib_cands[0]
+                        else:
+                            binding_note = "Unbound local report (no unambiguous datasetReference in definition.pbir)"
+
+                    if layout.get("pages"):
+                        store.write_report_layout(rep_id, layout)
+                    rep_rec = {
+                        "id": rep_id,
+                        "name": rep_name,
+                        "workspace_id": ws_id,
+                        "workspace": workspace_name,
+                        "dataset_id": resolved_ds_id,
+                        "report_type": "PowerBIReport (PBIP)",
+                        "layout_status": "ok" if layout.get("pages") else "unavailable",
+                        "pages_count": len(layout.get("pages", [])),
+                        "visuals_count": sum(len(pg.get("visuals", [])) for pg in layout.get("pages", [])),
+                        "report_measures_count": len(layout.get("report_measures", [])),
+                        "binding_status": "bound" if resolved_ds_id else "unbound",
+                    }
+                    if binding_note:
+                        rep_rec["binding_note"] = binding_note
+                    if plat_r["logical_id"]:
+                        rep_rec["logical_id"] = plat_r["logical_id"]
+                    state["reports"][rep_id] = rep_rec
+                    if resolved_ds_id:
+                        bound_reports_count += 1
+                    else:
+                        unbound_reports_count += 1
+
+                store.save(state)
 
                 if registered_models:
                     res = dict(registered_models[0])
+                    res["models_count"] = len(registered_models)
+                    res["reports_bound_count"] = bound_reports_count
+                    res["reports_unbound_count"] = unbound_reports_count
                     res["fabric_notebooks_count"] = len(fabric_scan["notebooks"])
                     res["lakehouses_count"] = len(fabric_scan["lakehouses"])
                     res["warehouses_count"] = len(fabric_scan["warehouses"])
@@ -1562,8 +1756,10 @@ class WorkspaceScanner:
                     "workspace_id": ws_id,
                     "workspace": workspace_name,
                     "type": "FabricWorkspace",
+                    "reports_bound_count": bound_reports_count,
+                    "reports_unbound_count": unbound_reports_count,
                     "fabric_notebooks_count": len(fabric_scan["notebooks"]),
-                    "lakehouses_count": len(fabric_scan["lakehouses"]),
+                    "lakehouses_count": len(fabric_scan["lakehouses"]) ,
                     "warehouses_count": len(fabric_scan["warehouses"]),
                 }
 

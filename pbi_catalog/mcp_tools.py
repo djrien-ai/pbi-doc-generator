@@ -1096,6 +1096,31 @@ def diff_semantic_models(
         if changes:
             roles_modified.append({"name": tr["name"], "changes": changes})
 
+    # DAX User-Defined Functions (`definition/functions.tmdl`)
+    b_funcs = {(f["name"].lower()): f for f in (b_parsed.get("functions") or [])}
+    t_funcs = {(f["name"].lower()): f for f in (t_parsed.get("functions") or [])}
+    funcs_added = [
+        {"name": t_funcs[k]["name"], "description": t_funcs[k].get("description", "")}
+        for k in sorted(set(t_funcs) - set(b_funcs))
+    ]
+    funcs_removed = [
+        {"name": b_funcs[k]["name"], "description": b_funcs[k].get("description", "")}
+        for k in sorted(set(b_funcs) - set(t_funcs))
+    ]
+    funcs_modified: list[dict[str, Any]] = []
+    for k in sorted(set(b_funcs) & set(t_funcs)):
+        bf = b_funcs[k]
+        tf = t_funcs[k]
+        b_ex = bf.get("expr") or ""
+        t_ex = tf.get("expr") or ""
+        if _norm_code(b_ex, ignore_formatting_only) != _norm_code(t_ex, ignore_formatting_only):
+            funcs_modified.append(
+                {
+                    "name": tf["name"],
+                    "changes": {"expression": {"base": mask_secrets(b_ex), "target": mask_secrets(t_ex)}},
+                }
+            )
+
     # Classify Breaking Changes & Silent Logic Risks (weighted by actual report/model usage)
     has_base_layouts = bool(base_analysis.get("has_parsed_layouts"))
     base_lineage = base_analysis.get("lineage") or {}
@@ -1269,6 +1294,25 @@ def diff_semantic_models(
                 "detail": f"RLS role '{role['name']}' security definition changed ({', '.join(sorted(role['changes']))}).",
             }
         )
+    for fn in funcs_removed:
+        breaking_changes.append(
+            {
+                "severity": "high",
+                "category": "function_removed",
+                "object": fn["name"],
+                "detail": f"DAX user-defined function '{fn['name']}' was removed.",
+            }
+        )
+    for fn in funcs_modified:
+        silent_logic_changes += 1
+        breaking_changes.append(
+            {
+                "severity": "medium",
+                "category": "function_expression_changed",
+                "object": fn["name"],
+                "detail": f"DAX user-defined function '{fn['name']}' expression changed (silent logic risk for dependent measures).",
+            }
+        )
 
     impacted_base_reports: list[dict[str, str]] = []
     if check_report_impact:
@@ -1294,6 +1338,7 @@ def diff_semantic_models(
         "partitions": {"added": len(parts_added), "removed": len(parts_removed), "modified": len(parts_modified)},
         "expressions": {"added": len(exprs_added), "removed": len(exprs_removed), "modified": len(exprs_modified)},
         "rls_roles": {"added": len(roles_added), "removed": len(roles_removed), "modified": len(roles_modified)},
+        "functions": {"added": len(funcs_added), "removed": len(funcs_removed), "modified": len(funcs_modified)},
         "breaking_changes": len(breaking_changes),
         "silent_logic_changes": silent_logic_changes,
         "impacted_base_reports": len(impacted_base_reports),
@@ -1324,6 +1369,7 @@ def diff_semantic_models(
         "partitions": {"added": parts_added, "removed": parts_removed, "modified": parts_modified},
         "expressions": {"added": exprs_added, "removed": exprs_removed, "modified": exprs_modified},
         "rls_roles": {"added": roles_added, "removed": roles_removed, "modified": roles_modified},
+        "functions": {"added": funcs_added, "removed": funcs_removed, "modified": funcs_modified},
     }
 
 
@@ -1352,6 +1398,7 @@ def render_diff_markdown(diff_payload: dict[str, Any]) -> str:
         f"| Partitions | {summary.get('partitions', {}).get('added', 0)} | {summary.get('partitions', {}).get('removed', 0)} | {summary.get('partitions', {}).get('modified', 0)} |",
         f"| Shared Expressions | {summary.get('expressions', {}).get('added', 0)} | {summary.get('expressions', {}).get('removed', 0)} | {summary.get('expressions', {}).get('modified', 0)} |",
         f"| RLS Roles | {summary.get('rls_roles', {}).get('added', 0)} | {summary.get('rls_roles', {}).get('removed', 0)} | {summary.get('rls_roles', {}).get('modified', 0)} |",
+        f"| DAX Functions | {summary.get('functions', {}).get('added', 0)} | {summary.get('functions', {}).get('removed', 0)} | {summary.get('functions', {}).get('modified', 0)} |",
         "",
     ]
 

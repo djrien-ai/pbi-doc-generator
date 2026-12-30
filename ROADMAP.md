@@ -1,6 +1,12 @@
 # Roadmap
 
-## Delivered in `v1.2.2` (Latest Stable)
+## Delivered in `v1.2.3` (Latest Stable)
+
+- **DAX User-Defined Functions (`functions.tmdl`), Dataflow M Restoration & Hardening:** Added full `definition/functions.tmdl` parsing across unused-field auditing, MCP search, and `diff`; restored Dataflow M scripts and `endpoints` in Portal X-Ray and MCP; preserved extra catalog fields across incremental rescans; added full Fabric `continuationToken` pagination, strict HTTPS host allowlisting, end-of-path `/getdefinition` checking, and HTTP-date `Retry-After` handling; shipped nested Power BI/Fabric `.SemanticModel` + `definition.pbir` cross-folder `.Report` binding (#31 Part 1); and added Studio/Portal UX polish + Official MCP Registry automation (`server.json`).
+
+---
+
+## Delivered in `v1.2.2`
 
 - **Spark SQL Parser ReDoS Hardening (`GHSA-g32g-q2r2-pj48`):** Replaced repeated prefix slicing in `parse_spark_sql_lineage()` with a single-pass `O(n)` cursor and precomputed statement offsets.
 - **Governance Precision, Diff Risk Signals & MCP Redaction Default ([#28](https://github.com/djrien-ai/pbi-doc-generator/issues/28)):** Defaulted MCP `pbi_inspect_report_layout` `redact_literals` to `true`, split `acc`/`test` non-prod endpoint warnings from Critical signals, broke down RLS-bypass findings by `principalType` + App context, added silent DAX logic-change detection & usage-weighted removals in `diff`, and prioritized high-risk bidirectional relationship traps (`many-to-many`, ambiguous cycles, `fact-to-fact`).

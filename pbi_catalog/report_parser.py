@@ -846,6 +846,43 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
     }
 
 
+def parse_pbir_dataset_binding(pbir_text: str) -> dict[str, str]:
+    """Parse `definition.pbir` datasetReference (supports byPath, byConnection Schema 1 `pbiModelDatabaseName`, and Schema 2 `semanticModelId`)."""
+    out = {"by_path": "", "by_connection_id": "", "by_connection_name": "", "dataset_ref": ""}
+    if not (pbir_text or "").strip():
+        return out
+    data = _loads(pbir_text, {})
+    if isinstance(data, dict):
+        ds_ref = data.get("datasetReference")
+        if isinstance(ds_ref, dict):
+            bp = ds_ref.get("byPath")
+            if isinstance(bp, dict) and bp.get("path"):
+                out["by_path"] = str(bp.get("path") or "").strip()
+            bc = ds_ref.get("byConnection")
+            if isinstance(bc, dict):
+                conn_str = str(bc.get("connectionString") or "")
+                db_name = str(bc.get("pbiModelDatabaseName") or "").strip()
+                m_sm = re.search(r"semanticmodelid\s*=\s*([0-9a-fA-F-]{36})", conn_str, re.I)
+                m_cat = re.search(r"initial\s+catalog\s*=\s*([^;\"']+)", conn_str, re.I)
+                if m_sm:
+                    out["by_connection_id"] = m_sm.group(1).strip()
+                elif db_name and re.fullmatch(r"[0-9a-fA-F-]{36}", db_name):
+                    out["by_connection_id"] = db_name
+                if m_cat:
+                    out["by_connection_name"] = m_cat.group(1).strip().strip('"').strip("'")
+                elif db_name and not re.fullmatch(r"[0-9a-fA-F-]{36}", db_name):
+                    out["by_connection_name"] = db_name
+    # Regex fallback for malformed/partial JSON
+    if not out["by_connection_id"]:
+        m_ds = re.search(r"semanticModelId\s*=\s*([0-9a-fA-F-]{36})", pbir_text, re.I)
+        if not m_ds:
+            m_ds = re.search(r'"semanticModelId"\s*:\s*"([0-9a-fA-F-]{36})"', pbir_text, re.I)
+        if m_ds:
+            out["by_connection_id"] = m_ds.group(1)
+    out["dataset_ref"] = out["by_connection_id"] or out["by_path"] or out["by_connection_name"]
+    return out
+
+
 def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
     """Parse modern PBIR file map (`definition/pages/*/page.json`, `visuals/*/visual.json`, `reportExtensions.json`, `definition.pbir`)."""
     norm: dict[str, str] = {}
@@ -858,24 +895,24 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
         lower_to_norm[clean_k.lower()] = clean_k
 
     dataset_ref = ""
+    dataset_binding = {"by_path": "", "by_connection_id": "", "by_connection_name": "", "dataset_ref": ""}
     pbir_key = lower_to_norm.get("definition.pbir") or lower_to_norm.get("report/definition.pbir")
     if pbir_key:
-        m_ds = re.search(r"semanticModelId\s*=\s*([0-9a-fA-F-]{36})", norm[pbir_key], re.I)
-        if not m_ds:
-            m_ds = re.search(r'"semanticModelId"\s*:\s*"([0-9a-fA-F-]{36})"', norm[pbir_key], re.I)
-        if m_ds:
-            dataset_ref = m_ds.group(1)
+        dataset_binding = parse_pbir_dataset_binding(norm[pbir_key])
+        dataset_ref = dataset_binding["by_connection_id"]
 
     if "report.json" in lower_to_norm and not any(p.startswith("definition/pages/") for p in lower_to_norm):
         raw_rep = _loads(norm[lower_to_norm["report.json"]], {})
         if isinstance(raw_rep, dict):
             out = parse_legacy_report_json(raw_rep, fmt_label="PBIR-Legacy")
             out["dataset_ref"] = dataset_ref
+            out["dataset_binding"] = dataset_binding
             return out
         return {
             "version": LAYOUT_VERSION,
             "format": "PBIR-Legacy",
             "dataset_ref": dataset_ref,
+            "dataset_binding": dataset_binding,
             "report_filters": [],
             "report_filter_items": [],
             "report_measures": [],

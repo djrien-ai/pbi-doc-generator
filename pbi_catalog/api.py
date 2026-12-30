@@ -12,6 +12,7 @@ Features:
 from __future__ import annotations
 
 import base64
+import email.utils
 import http.client
 import json
 import shutil
@@ -24,6 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -31,6 +33,40 @@ from .auth import TokenProvider
 
 PBI_BASE = "https://api.powerbi.com/v1.0/myorg/"
 FABRIC_BASE = "https://api.fabric.microsoft.com/v1/"
+
+_ALLOWED_EXACT_HOSTS = frozenset({"api.powerbi.com", "api.fabric.microsoft.com"})
+_ALLOWED_HOST_SUFFIXES = (
+    ".api.fabric.microsoft.com",
+    ".api.powerbi.com",
+    ".analysis.windows.net",
+    ".pbidedicated.windows.net",
+)
+
+
+def _parse_retry_after(
+    header_value: str | None,
+    *,
+    default: float = 30.0,
+    minimum: float = 5.0,
+    maximum: float = 120.0,
+) -> float:
+    """Parse an HTTP Retry-After header (delay-seconds or RFC 7231 HTTP-date) with safe clamping."""
+    raw = str(header_value or "").strip()
+    if not raw:
+        return max(minimum, min(default, maximum))
+    try:
+        secs = float(raw)
+        return max(minimum, min(secs, maximum))
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(minimum, min(delta, maximum))
+    except (TypeError, ValueError, OverflowError):
+        return max(minimum, min(default, maximum))
 
 
 @dataclass
@@ -55,11 +91,30 @@ class PowerBiReadOnlyClient:
         self._proxies = urllib.request.getproxies()
         self._tls = threading.local()
 
+    def _assert_allowed_host(self, url: str) -> None:
+        parsed = urllib.parse.urlsplit(url)
+        scheme = (parsed.scheme or "").lower()
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if not host:
+            raise PermissionError(f"Blocked request with empty host: {url}")
+        if scheme == "https" and (host in _ALLOWED_EXACT_HOSTS or host.endswith(_ALLOWED_HOST_SUFFIXES)):
+            return
+        # Allow local mock test servers only when module-level PBI_BASE or FABRIC_BASE is explicitly patched to localhost
+        for base in (PBI_BASE, FABRIC_BASE):
+            bp = urllib.parse.urlsplit(base)
+            bhost = (bp.hostname or "").lower()
+            if bhost in ("127.0.0.1", "localhost") and scheme == (bp.scheme or "").lower() and host == bhost and parsed.port == bp.port:
+                return
+        raise PermissionError(f"Blocked bearer-token request to disallowed host or scheme: {url}")
+
     def _assert_readonly(self, method: str, url: str) -> None:
+        self._assert_allowed_host(url)
         m = method.upper()
         if m == "GET":
             return
-        if m == "POST" and "/getdefinition" in url.lower():
+        parsed = urllib.parse.urlsplit(url)
+        path_low = (parsed.path or "").rstrip("/").lower()
+        if m == "POST" and path_low.endswith("/getdefinition"):
             return
         raise PermissionError(f"Blocked non-read-only HTTP call: {method} {url}")
 
@@ -216,9 +271,9 @@ class PowerBiReadOnlyClient:
                     pass
 
             if resp.status == 429 and attempt < max_retries:
-                wait_sec = max(5, int(resp.headers.get("retry-after") or 30))
+                wait_sec = _parse_retry_after(resp.headers.get("retry-after"), default=30.0, minimum=5.0, maximum=120.0)
                 if self.log_fn:
-                    self.log_fn(f"API rate-limited (429), waiting {wait_sec}s...")
+                    self.log_fn(f"API rate-limited (429), waiting {wait_sec:.0f}s...")
                 time.sleep(wait_sec)
                 continue
             return resp
@@ -353,9 +408,9 @@ class PowerBiReadOnlyClient:
                     pass
 
             if status == 429 and attempt < max_retries:
-                wait_sec = max(5, int(hdrs.get("retry-after") or 30))
+                wait_sec = _parse_retry_after(hdrs.get("retry-after"), default=30.0, minimum=5.0, maximum=120.0)
                 if self.log_fn:
-                    self.log_fn(f"API rate-limited (429), waiting {wait_sec}s...")
+                    self.log_fn(f"API rate-limited (429), waiting {wait_sec:.0f}s...")
                 time.sleep(wait_sec)
                 continue
             return status, hdrs, raw
@@ -403,10 +458,7 @@ class PowerBiReadOnlyClient:
             # Fabric returns a static Retry-After: 20 header on 202 Accepted even when definitions
             # finish in < 1s. Progressive polling (1s -> 2s -> 4s -> 8s -> server hint) cuts LRO latency ~10x
             # with zero extra API calls on fast definitions while backing off politely on huge models.
-            try:
-                server_hint = max(1.0, float(resp.headers.get("retry-after") or 2.0))
-            except ValueError:
-                server_hint = 5.0
+            server_hint = _parse_retry_after(resp.headers.get("retry-after"), default=2.0, minimum=1.0, maximum=30.0)
             poll_schedule = (1.0, 2.0, 4.0, 8.0)
             poll_idx = 0
             deadline = time.time() + 300
@@ -484,12 +536,48 @@ class PowerBiReadOnlyClient:
         """Dataset -> dataflow links for one workspace (`datasetObjectId`, `dataflowObjectId`, `workspaceObjectId`)."""
         return self.pbi_get_list(f"groups/{workspace_id}/datasets/upstreamDataflows")
 
+    def _fabric_get_paginated(self, base_url: str, max_pages: int = 20) -> list[dict]:
+        """Fetch paginated Microsoft Fabric list endpoints (handles continuationToken / continuationUri)."""
+        url = base_url
+        items: list[dict] = []
+        seen_urls: set[str] = set()
+        for _ in range(max_pages):
+            if not url or url in seen_urls:
+                break
+            seen_urls.add(url)
+            try:
+                resp = self.request("GET", url)
+            except Exception as exc:
+                if self.log_fn:
+                    self.log_fn(f"Fabric list request failed ({url}): {str(exc)[:160]}")
+                return items
+            if resp.status != 200:
+                if self.log_fn:
+                    snippet = (resp.body or "").replace("\n", " ")[:180]
+                    self.log_fn(f"Fabric list returned HTTP {resp.status} for {url}: {snippet}")
+                return items
+            try:
+                payload = resp.json()
+            except ValueError:
+                return items
+            page_items = payload.get("data") or payload.get("value") or []
+            if isinstance(page_items, list):
+                items.extend(item for item in page_items if isinstance(item, dict))
+            next_uri = str(payload.get("continuationUri") or "").strip()
+            next_tok = str(payload.get("continuationToken") or "").strip()
+            if next_uri and next_uri.lower().startswith(("https://", "http://")):
+                self._assert_allowed_host(next_uri)
+                url = next_uri
+            elif next_tok:
+                sep = "&" if "?" in base_url else "?"
+                url = f"{base_url}{sep}continuationToken={urllib.parse.quote(next_tok, safe='')}"
+            else:
+                break
+        return items
+
     def get_fabric_workspace_items(self, workspace_id: str) -> list[dict]:
-        """Fetch Microsoft Fabric items (Lakehouses, Warehouses, Dataflow Gen2, Notebooks) when workspace is on Fabric."""
-        resp = self.request("GET", f"{FABRIC_BASE}workspaces/{workspace_id}/items")
-        if resp.status == 200:
-            return list(resp.json().get("value") or [])
-        return []
+        """Fetch Microsoft Fabric items (Lakehouses, Warehouses, Dataflow Gen2, Notebooks) with full pagination."""
+        return self._fabric_get_paginated(f"{FABRIC_BASE}workspaces/{workspace_id}/items")
 
     def get_fabric_notebook_definition(self, workspace_id: str, notebook_id: str) -> dict[str, str]:
         """Fetch Fabric Notebook definition parts (`notebook-content.py` / `.ipynb` / `.platform`) via getDefinition."""
@@ -498,34 +586,4 @@ class PowerBiReadOnlyClient:
 
     def get_fabric_lakehouse_tables(self, workspace_id: str, lakehouse_id: str) -> list[dict]:
         """List Delta tables inside a Fabric Lakehouse (handles continuationToken / continuationUri up to 20 pages)."""
-        base_url = f"{FABRIC_BASE}workspaces/{workspace_id}/lakehouses/{lakehouse_id}/tables"
-        url = base_url
-        tables: list[dict] = []
-        seen_urls: set[str] = set()
-        for _ in range(20):
-            if not url or url in seen_urls:
-                break
-            seen_urls.add(url)
-            try:
-                resp = self.request("GET", url)
-            except Exception:
-                return tables
-            if resp.status != 200:
-                return tables
-            try:
-                payload = resp.json()
-            except ValueError:
-                return tables
-            page_items = payload.get("data") or payload.get("value") or []
-            if isinstance(page_items, list):
-                tables.extend(item for item in page_items if isinstance(item, dict))
-            next_uri = str(payload.get("continuationUri") or "").strip()
-            next_tok = str(payload.get("continuationToken") or "").strip()
-            if next_uri and next_uri.lower().startswith(("https://", "http://")):
-                url = next_uri
-            elif next_tok:
-                sep = "&" if "?" in base_url else "?"
-                url = f"{base_url}{sep}continuationToken={urllib.parse.quote(next_tok, safe='')}"
-            else:
-                break
-        return tables
+        return self._fabric_get_paginated(f"{FABRIC_BASE}workspaces/{workspace_id}/lakehouses/{lakehouse_id}/tables")

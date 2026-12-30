@@ -1027,6 +1027,18 @@ class CatalogMcpEngine:
                                     "expression_truncated": len(p_code) > 1200,
                                 }
                             )
+                for fn in a["parsed"].get("functions") or []:
+                    fn_expr = fn.get("expr") or ""
+                    if q in (fn.get("name") or "").lower() or q in fn_expr.lower() or q in (fn.get("description") or "").lower():
+                        hits.append(
+                            {
+                                "kind": "DAX Function",
+                                "model": a["name"],
+                                "workspace": a["workspace"],
+                                "name": fn.get("name", ""),
+                                "expression": mask_secrets(format_dax_pretty(fn_expr)),
+                            }
+                        )
             enriched_dfs = self._load_enriched_dataflows(state)
             for df in enriched_dfs.values():
                 for qry in df.get("queries") or df.get("entities") or []:
@@ -1061,12 +1073,25 @@ class CatalogMcpEngine:
             for df_id, df in enriched_dfs.items():
                 df_hit = q in (df.get("name") or "").lower() or q == df_id.lower()
                 for qry in df.get("queries") or df.get("entities") or []:
-                    m_txt = qry.get("m_code") or qry.get("expression") or ""
+                    m_txt = qry.get("m_code") or qry.get("code") or qry.get("expression") or ""
                     sql_txt = " ".join((sq.get("sql") or "") for sq in (qry.get("native_sql") or []))
-                    src_txt = " ".join(
-                        f"{s.get('kind', '')} {s.get('server', '')} {s.get('database', '')}" for s in (qry.get("sources") or [])
+                    ep_txt = " ".join(
+                        f"{ep.get('connector', '')} {ep.get('label', '')} {ep.get('server', '')} {ep.get('database', '')}"
+                        for ep in (qry.get("endpoints") or [])
+                        if isinstance(ep, dict)
                     )
-                    if q in (qry.get("name") or "").lower() or q in m_txt.lower() or q in sql_txt.lower() or q in src_txt.lower():
+                    src_txt = " ".join(
+                        f"{s.get('type', '')} {s.get('detail', '')}"
+                        for s in (qry.get("sources") or [])
+                        if isinstance(s, dict)
+                    )
+                    if (
+                        q in (qry.get("name") or "").lower()
+                        or q in m_txt.lower()
+                        or q in sql_txt.lower()
+                        or q in ep_txt.lower()
+                        or q in src_txt.lower()
+                    ):
                         df_hit = True
                 if df_hit:
                     matched_df_ids.add(df_id)

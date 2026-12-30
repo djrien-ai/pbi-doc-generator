@@ -3,6 +3,23 @@
 All notable changes to `pbi-doc-generator` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.3] - 2026-12-30
+
+### Fixed
+- **DAX User-Defined Functions (`definition/functions.tmdl`) Usage, Search & Diff:** Added `functions.tmdl` parsing in `parse_tmdl_bundle()` (`pbi_catalog/analyzer.py`), counted column and measure references inside DAX UDF bodies as active model usage so `pbi_find_unused_fields` and `pbi_generate_cleanup_script` (`action="delete"`) never flag or delete columns used only by UDFs, and included DAX UDFs in MCP `pbi_search_dax_and_m` and `diff_semantic_models` / `render_diff_markdown`.
+- **Dataflow Power Query M Code & Source Impact Restoration:** Emitted `m_code` alongside `code` in `parse_dataflow_definition()` (`pbi_catalog/dataflows.py`) so Portal Dataflow X-Ray and MCP `pbi_search_dax_and_m` no longer drop Dataflow M scripts, and updated `pbi_trace_source_impact` (`pbi_catalog/mcp_server.py`) to inspect normalized `endpoints` (`connector`, `label`, `server`, `database`) and `sources` (`type`, `detail`).
+- **Incremental Rescan Metadata Preservation:** Updated `WorkspaceScanner.scan_inventory()` (`pbi_catalog/scanner.py`) to preserve existing extra fields on models, reports, dataflows, and workspaces across consecutive incremental scans (preventing loss of `definition_source` and future catalog metadata while still resetting layout counters when a report switches datasets).
+- **Forward-Compatible Catalog Schema Check:** Kept writing `schema_version = "1.1"` (`pbi_catalog/store.py`) so catalogs remain backward-compatible with v1.2.2 installs, and updated `legacy_schema_info()` to treat only versions older than `1.1` (`1.0`) as legacy.
+- **Nested Power BI / Fabric Git Folders & `definition.pbir` Binding (#31, Part 1):** Updated `WorkspaceScanner.register_local_any()` and `parse_pbir_dataset_binding()` (`pbi_catalog/report_parser.py`) to discover multiple nested `*.SemanticModel` and `*.Report` folders even without Fabric Notebooks/Lakehouses, bind cross-folder reports via `byPath` (confined to the import root), `byConnection` (both Schema 1 `pbiModelDatabaseName` and Schema 2 `semanticmodelid=`), or unambiguous name fallback, preserve stable `-local` IDs while storing `.platform` `logical_id`, and raise an error instead of silently succeeding on 0-table imports. *(Local `*.Dataflow` folders remain tracked in #31 for v1.3.0.)*
+- **Microsoft Fabric Workspace Item Pagination:** Extracted reusable `_fabric_get_paginated()` in `pbi_catalog/api.py` so `get_fabric_workspace_items()` follows `continuationToken` / `continuationUri` pages and logs non-200 HTTP responses instead of silently truncating large workspaces.
+
+### Security
+- **HTTP Client Hardening (`pbi_catalog/api.py`):** Restricted bearer-token requests (including LRO `Location` and `continuationUri` redirects) to HTTPS Microsoft Power BI / Fabric hosts, tightened `_assert_readonly()` so `POST` is permitted only when the URL path ends with `/getdefinition`, and added RFC 7231 HTTP-date support with a safe upper cap for `Retry-After` headers.
+
+### Improved
+- **Portal & Studio UX Polish:** Composed `#modelQuickFilter` with active `Used`/`Unused` column and measure pills (`window.PbiApplyModelFilters`), unlocked Studio mode tabs during active scans so users can view MCP setup while scanning, made Governance CSV export respect active table filters, synced Portal top tabs with `window.location.hash`, and displayed `pbi_catalog.__version__` dynamically across Studio and Portal footers (preserving v1.0 -> v1.1 schema upgrade notices).
+- **MCP Server & Official MCP Registry Readiness:** Added `SERVER_INSTRUCTIONS` and MCP `2025-11-25` protocol negotiation (`pbi_catalog/mcp_server.py`), added `glama.json` and `server.json`, fixed relative README links/images for PyPI, added `How It Compares` and `FAQ`, and automated Official MCP Registry publication in `.github/workflows/pypi.yml`.
+
 ## [1.2.2] - 2026-12-28
 
 ### Security
