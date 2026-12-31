@@ -41,7 +41,7 @@ from .portal_widgets import (
     render_pq_partition_block,
     render_upstream_dataflows_banner,
 )
-from .security import esc, mask_secrets, slugify
+from .security import anchor_id, esc, mask_secrets, old_anchor_attr, slugify
 from .store import CatalogStore
 
 
@@ -304,6 +304,7 @@ PORTAL_CSS = r"""
   --tok-fn: #6d28d9;
   --tok-str: #116329;
   --tok-cmt: #64748b;
+  --on-accent: #fff;
   --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
   --radius: 12px;
 }
@@ -335,6 +336,7 @@ PORTAL_CSS = r"""
   --tok-fn: #c4b5fd;
   --tok-str: #6ee7b7;
   --tok-cmt: #94a3b8;
+  --on-accent: #0b1120;
   --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
@@ -348,6 +350,9 @@ body {
   line-height: 1.58;
   font-size: 14px;
 }
+button, input, select, textarea { font-family: inherit; }
+::placeholder { color: var(--fg-muted); opacity: 1; }
+@media screen { [data-theme="dark"] { color-scheme: dark; } }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre {
@@ -1258,7 +1263,7 @@ code, pre {
 }
 .chip-btn.active, .chip-btn:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 .model-grid {
@@ -1429,7 +1434,7 @@ th.sortable-th:hover { color: var(--accent); }
 /* Tables */
 .table-scroll {
   width: 100%;
-  overflow-x: hidden;
+  overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -1438,6 +1443,7 @@ th.sortable-th:hover { color: var(--accent); }
   max-height: 460px;
   overflow-y: auto;
 }
+.table-scroll.sticky-table-scroll { overflow-x: auto; }
 .sticky-table-scroll table.data-table thead th {
   position: sticky;
   top: 0;
@@ -1516,15 +1522,27 @@ table.data-table td.col-table b {
 table.data-table td.col-table {
   min-width: 118px;
 }
-table.data-table td.col-endpoint {
-  min-width: 175px;
-  overflow-wrap: break-word;
-  word-break: normal;
-}
+/* Eleven columns must fit a 1280px window: the text columns keep a readable
+   minimum width, and only words longer than that minimum may break. */
+table.tables-summary-table { font-size: 12px; }
 table.tables-summary-table th,
 table.tables-summary-table td {
-  padding: 8px 9px;
+  padding: 7px 6px;
 }
+table.tables-summary-table th.col-num { white-space: normal; }
+table.tables-summary-table th.col-share { min-width: 62px; }
+table.tables-summary-table td.col-table,
+table.tables-summary-table td.col-table a,
+table.tables-summary-table td.col-table b,
+table.tables-summary-table td.col-endpoint,
+table.tables-summary-table td.col-desc {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+table.tables-summary-table td.col-table { min-width: 112px; }
+table.tables-summary-table td.col-connector { min-width: 78px; }
+table.tables-summary-table td.col-endpoint { min-width: 128px; }
+table.tables-summary-table td.col-desc { min-width: 145px; }
 
 /* Visual Power Query Pipeline Ribbon */
 .pq-pipeline {
@@ -1730,7 +1748,7 @@ details.table-blueprint[open] > summary {
 .lineage-app.is-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 9985;
+  z-index: 9400; /* below the X-Ray drawer (9500) */
   height: 100vh;
   border-radius: 0;
 }
@@ -1770,7 +1788,7 @@ body.lin-fullscreen-lock { overflow: hidden; }
   font-weight: 600;
   cursor: pointer;
 }
-.lin-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.lin-pill.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .lin-nav-list {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -1925,7 +1943,7 @@ body.lin-fullscreen-lock { overflow: hidden; }
   cursor: pointer;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   transition: filter 0.12s ease, transform 0.1s ease;
 }
 .publish-top-btn:hover { filter: brightness(1.08); }
@@ -3297,13 +3315,24 @@ PORTAL_COMMON_JS = r"""
         triggerDownload("PBI_Governance_Remediation_Backlog.csv", "text/csv;charset=utf-8", "\uFEFF" + rows.join("\r\n"));
     }
 
-    var _ctrlPOpened = [];
+    var _ctrlPOpened = [], _printLinks = [];
     window.addEventListener("beforeprint", function () {
+        // A PDF stores relative links as full local paths (C:/Users/<account>/...), so leave them out of the print
+        var inFrame = location.protocol === "about:";
+        if (inFrame || location.protocol === "file:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+            document.querySelectorAll("a[href]").forEach(function (a) {
+                var h = a.getAttribute("href");
+                if (/^[a-z][a-z0-9+.-]*:/i.test(h) || (!inFrame && h.charAt(0) === "#")) return;
+                _printLinks.push([a, h]);
+                a.removeAttribute("href");
+            });
+        }
         document.querySelectorAll("details.dax-folder-details, details.dax-table-group, details.principals-details, #tab-workspaces.active details.section-accordion").forEach(function (d) {
             if (!d.open) { d.open = true; _ctrlPOpened.push(d); }
         });
     });
     window.addEventListener("afterprint", function () {
+        while (_printLinks.length) { var l = _printLinks.pop(); l[0].setAttribute("href", l[1]); }
         while (_ctrlPOpened.length) {
             var d = _ctrlPOpened.pop();
             try { d.open = false; } catch (e) {}
@@ -3313,6 +3342,7 @@ PORTAL_COMMON_JS = r"""
     function runCleanPrint(preset) {
         var prevTheme = document.documentElement.getAttribute("data-theme");
         document.documentElement.setAttribute("data-theme", "light");
+        document.documentElement.setAttribute("data-print-preset", preset);
         var openedDetails = [];
         var unhiddenEls = [];
         var hiddenScopeNotes = [];
@@ -3329,7 +3359,7 @@ PORTAL_COMMON_JS = r"""
             });
         }
         var alwaysOpenSel = "details.dax-folder-details, details.dax-table-group, details.principals-details, #tab-workspaces.active details.section-accordion";
-        var fullOpenSel = "details.table-blueprint, details.dax-folder-details, details.dax-table-group, details.section-accordion, details.principals-details";
+        var fullOpenSel = "details.table-blueprint, details.dax-folder-details, details.dax-table-group, details.section-accordion, details.principals-details, details.m-script-toggle";
         document.querySelectorAll(preset === "full" ? fullOpenSel : alwaysOpenSel).forEach(function (d) {
             if (!d.open) { d.open = true; openedDetails.push(d); }
         });
@@ -3340,6 +3370,7 @@ PORTAL_COMMON_JS = r"""
         function restoreAfterPrint() {
             if (restored) return;
             restored = true;
+            document.documentElement.removeAttribute("data-print-preset");
             if (prevTheme) document.documentElement.setAttribute("data-theme", prevTheme);
             else document.documentElement.removeAttribute("data-theme");
             openedDetails.forEach(function (d) { d.open = false; });
@@ -3470,7 +3501,7 @@ PORTAL_COMMON_JS = r"""
                       '<div class="publish-card">' +
                         '<h4>1. Print or Save as Clean PDF</h4>' +
                         '<p>' + (scope === "model"
-                          ? "A4 print-optimized layout (hides navigation chrome, switches to crisp light ink, prevents split code/tables)."
+                          ? "A4 print layout in light ink, without navigation. The Executive Summary lists the measures; the Full Technical Blueprint adds all tables, DAX and Power Query code."
                           : "Prints the active catalog view cleanly as an executive PDF inventory.") + '</p>' +
                         chaptersHtml +
                         (studio && anonChecked
@@ -3702,10 +3733,10 @@ PORTAL_COMMON_JS = r"""
             });
         }
         try {
-            var params = new URLSearchParams(location.search || "");
+            var params = new URLSearchParams(location.search || (window.PBIDOC_SHELL && window.PBIDOC_SHELL.query) || "");
             var ap = params.get("autoprint");
             if (ap === "exec" || ap === "full") {
-                if (window.history && typeof window.history.replaceState === "function") {
+                if (!window.PBIDOC_SHELL && window.history && typeof window.history.replaceState === "function") {
                     params.delete("autoprint");
                     var cleanQs = params.toString();
                     window.history.replaceState({}, document.title, location.pathname + (cleanQs ? ("?" + cleanQs) : "") + location.hash);
@@ -4538,6 +4569,11 @@ PORTAL_COMMON_JS = r"""
         }
     });
 
+    // A jump to a table or measure must not end behind a fullscreen diagram
+    window.PbiExitFullscreen = function (starOnly) {
+        document.querySelectorAll(".star-shell.is-fullscreen button[data-star-fs]" + (starOnly ? "" : ", .lineage-app.is-fullscreen .lin-toggle-fs")).forEach(function (b) { b.click(); });
+    };
+
     window.PbiApplyModelFilters = function () {
         var input = document.getElementById("modelQuickFilter");
         var q = input ? (input.value || "").toLowerCase().trim() : "";
@@ -4749,8 +4785,21 @@ PORTAL_COMMON_JS = r"""
                 return;
             }
             var targetEl = document.getElementById(ph.base);
+            if (!targetEl && /^[mt]-/.test(ph.base)) {
+                // Links saved before v1.3.1 have no hash at the end of the id
+                targetEl = document.querySelector('[data-old-id="' + ph.base.replace(/[^a-z0-9-]/g, "") + '"]');
+            }
             if (targetEl) {
-                pinActiveToc(ph.base);
+                var cardsBtn = /^m-/.test(ph.base) && document.querySelector('[data-dax-view="cards"]');
+                if (cardsBtn && !cardsBtn.classList.contains("active")) cardsBtn.click();
+                var quick = document.getElementById("modelQuickFilter");
+                if (quick && quick.value && targetEl.closest('[style*="display: none"], [style*="display:none"]')) {
+                    quick.value = "";
+                    if (window.PbiApplyModelFilters) window.PbiApplyModelFilters();
+                }
+                for (var d = targetEl; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
+                var host = targetEl.closest('section[id^="sec-"]');
+                pinActiveToc(host ? host.id : ph.base);
                 setTimeout(function () { targetEl.scrollIntoView({ behavior: "auto", block: "start" }); }, 40);
             }
         }
@@ -4871,6 +4920,7 @@ PORTAL_COMMON_JS = r"""
             root.querySelectorAll("details").forEach(function (d) { d.open = shouldOpen; });
             return;
         }
+        if (e.target.closest('.is-fullscreen a[href^="#m-"], .is-fullscreen a[href^="#t-"]')) window.PbiExitFullscreen();
         var measureJump = e.target.closest('a[href^="#m-"], a[href^="#measure-"]');
         if (measureJump) {
             var cardsBtn = document.querySelector('[data-dax-view="cards"]');
@@ -4953,6 +5003,9 @@ PORTAL_COMMON_JS = r"""
             if (search) { e.preventDefault(); search.focus(); search.select(); }
         }
         if (e.key === "Escape") {
+            if (document.querySelector(".xray-drawer.is-open")) return;
+            var starFs = document.querySelector(".star-shell.is-fullscreen button[data-star-fs]");
+            if (starFs) starFs.click();
             document.querySelectorAll(".lineage-app.is-fullscreen").forEach(function (el) {
                 el.classList.remove("is-fullscreen");
                 document.body.classList.remove("lin-fullscreen-lock");
@@ -5019,11 +5072,11 @@ def _highlight_m(code: str) -> str:
 
 
 def _measure_anchor(table_name: str, measure_name: str) -> str:
-    return "m-" + slugify(f"{table_name}-{measure_name}")
+    return anchor_id("m-", table_name, measure_name)
 
 
 def _table_anchor(table_name: str) -> str:
-    return "t-" + slugify(table_name)
+    return anchor_id("t-", table_name)
 
 
 def _compute_measure_depths(lineage: dict) -> dict[str, int]:
@@ -6046,7 +6099,7 @@ def render_model_html(
 
     # 2. Modern HTML+SVG Star-Schema Explorer + Relationships Table
     star_payload, facts, dims = build_star_schema_json(analysis)
-    star_json = json.dumps(star_payload, ensure_ascii=False).replace("</", "<\\/")
+    star_json = json.dumps(star_payload, ensure_ascii=False).replace("<", "\\u003c")
     rels = parsed["relationships"]
     rel_key_cols: dict[str, set[str]] = collections.defaultdict(set)
     for r in rels:
@@ -6141,9 +6194,9 @@ def render_model_html(
                 ri_rels_by_table[tt_l].append(r_ri)
 
     def _wrap_endpoint_html(raw_ep: str) -> str:
-        """Escape endpoint text and allow clean breaks at '.', '/', '-', ':' instead of mid-word."""
+        """Escape endpoint text and allow clean breaks at '.', '/', '-', ':', '_' and backslash instead of mid-word."""
         safe = esc(raw_ep)
-        return re.sub(r"([./:-])", r"\1<wbr>", safe)
+        return re.sub(r"([./:_\\-])", r"\1<wbr>", safe)
 
     summary_rows = []
     for ts in analysis["table_summaries"]:
@@ -6166,9 +6219,9 @@ def render_model_html(
             f'<td class="col-table"><a href="#{_table_anchor(ts["name"])}"><b>{esc(ts["name"])}</b></a>{hid_tbl_badge}</td>'
             f"<td>{role_badge}</td>"
             f'<td class="col-mode"><code>{esc(ts["mode"])}</code></td>'
-            f"<td>{esc(', '.join(ts['source_types']) or 'Calculated / Measures')}{sql_badge}</td>"
+            f'<td class="col-connector">{esc(", ".join(ts["source_types"]) or "Calculated / Measures")}{sql_badge}</td>'
             f'<td class="col-endpoint">{_wrap_endpoint_html(ep_txt)}</td>'
-            f"<td>{esc(ts['description'] or '-')}</td>"
+            f'<td class="col-desc">{esc(ts["description"] or "-")}</td>'
             f'<td class="col-num">{ts["columns_count"]}</td>'
             f'<td class="col-num">{ts["measures_count"]}</td>'
             f'<td class="col-num">{ts["pq_steps"]}</td>'
@@ -6334,7 +6387,7 @@ def render_model_html(
         unused_tbl_tokens = " unused unreferenced unused columns unreferenced columns" if (has_layouts and tbl_unused_cnt > 0) else ""
         tbl_search_blob = (ts["name"] + " " + ts["description"] + " " + " ".join(c["name"] for c in raw_t["columns"]) + unused_tbl_tokens).lower()
         blueprint_cards.append(
-            f'<details class="table-blueprint" id="{_table_anchor(ts["name"])}"{consistent_tbl_open} data-searchable="{esc(tbl_search_blob)}">'
+            f'<details class="table-blueprint" id="{_table_anchor(ts["name"])}"{old_anchor_attr("t-", ts["name"])}{consistent_tbl_open} data-searchable="{esc(tbl_search_blob)}">'
             f"<summary><span>{esc(ts['name'])}{desc_suffix}</span>"
             f'<div class="model-meta"><span class="badge badge-accent">{role_txt}</span><span class="badge">{ts["columns_count"]} cols</span>{tbl_size_badge}{tbl_unused_badge}<span class="badge">{ts["pq_steps"]} PQ steps</span></div></summary>'
             f'<div class="blueprint-body">{tbl_ri_note}{cols_html}{hier_html}{calc_col_blocks}{"".join(part_blocks)}</div>'
@@ -6479,7 +6532,7 @@ def render_model_html(
                     )
 
                 return (
-                    f'<div class="measure-card" id="{anchor}" data-measure-usage="{usage_attr}" data-searchable="{esc((m_name + " " + m.get("description", "") + " " + m.get("expr", "") + m_unused_tokens).lower())}">'
+                    f'<div class="measure-card" id="{anchor}"{old_anchor_attr("m-", tbl["name"], m_name)} data-measure-usage="{usage_attr}" data-searchable="{esc((m_name + " " + m.get("description", "") + " " + m.get("expr", "") + m_unused_tokens).lower())}">'
                     f'<div class="measure-head"><span class="measure-name">{esc(m_name)}</span><div class="model-meta">{tier_badge}{fmt_badge}{hid_badge}{unused_badge}</div></div>'
                     f"{desc_html}"
                     f'<div class="code-block"><button type="button" class="copy-btn" data-copy="1">Copy DAX</button><pre>{_highlight_dax(m.get("expr", ""), auto_pretty=True)}</pre></div>'
@@ -6649,7 +6702,7 @@ def render_model_html(
             "columns": dlg_cols,
             "measures": dlg_meas,
         }
-        dlg_json_str = json.dumps(cleanup_dialog_payload, ensure_ascii=False).replace("</", "<\\/")
+        dlg_json_str = json.dumps(cleanup_dialog_payload, ensure_ascii=False).replace("<", "\\u003c")
         csx_cleanup_script_tag = f'<script type="application/json" id="cleanupDialogData">{dlg_json_str}</script>\n'
 
     if dax_groups_html:
@@ -6664,7 +6717,7 @@ def render_model_html(
         dax_section_body = '<div class="card"><p style="margin:0;color:var(--fg-muted)">No DAX measures are defined in this semantic model.</p></div>'
 
     # 5. Model Live Lineage JSON
-    lineage_json = json.dumps(_build_model_lineage_json(analysis, e2e_graph=e2e_graph), ensure_ascii=False).replace("</", "<\\/")
+    lineage_json = json.dumps(_build_model_lineage_json(analysis, e2e_graph=e2e_graph), ensure_ascii=False).replace("<", "\\u003c")
 
     # 6. RLS, Downstream Reports & Governance (Overflow-Safe & Proportioned)
     rls_blocks = []
@@ -6717,7 +6770,7 @@ def render_model_html(
                     }
                 )
 
-    xray_json = json.dumps({"items": xray_items, "reportOrder": report_order}, ensure_ascii=False).replace("</", "<\\/")
+    xray_json = json.dumps({"items": xray_items, "reportOrder": report_order}, ensure_ascii=False).replace("<", "\\u003c")
 
     # Conditional #sec-refresh and #sec-cleanup sections (flat siblings; full Step B1 data)
     refresh_section_html = ""
@@ -6887,7 +6940,7 @@ def render_model_html(
       <h2>{esc(analysis['name'])}</h2>
       <div class="sub">Workspace: <b>{esc(analysis['workspace'])}</b></div>
     </div>
-    <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter measures &amp; tables (Ctrl+K)">
+    <input type="search" class="doc-search" data-quick-search="1" id="modelQuickFilter" placeholder="Filter model (Ctrl+K)">
     <div id="modelFilterCount" class="sidebar-filter-count" aria-live="polite"></div>
     <ul class="toc-list">
       <li class="toc-group-label">1. Overview</li>
@@ -7096,7 +7149,7 @@ def render_model_html(
 
 def _atomic_write_text(dest: Path, content: str) -> None:
     tmp = dest.with_suffix(dest.suffix + ".tmp")
-    tmp.write_text(content, encoding="utf-8")
+    tmp.write_text(content, encoding="utf-8", errors="replace")  # half an emoji in a name must not stop the build
     tmp.replace(dest)
 
 
@@ -7208,7 +7261,7 @@ def generate_portal(
     for m_entry in e2e_graph.get("models") or []:
         if isinstance(m_entry, dict) and m_entry.get("id") in slug_by_ds_id:
             m_entry["slug"] = slug_by_ds_id[m_entry["id"]]
-    e2e_js_payload = json.dumps(e2e_graph, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    e2e_js_payload = json.dumps(e2e_graph, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     _atomic_write_text(assets_dir / "e2e_graph.js", f"window.PBI_E2E_GRAPH = {e2e_js_payload};\n")
 
     all_models_nav = [(s, a["workspace"], a["name"]) for s, a in analyses]
@@ -7252,7 +7305,7 @@ def generate_portal(
             lakehouse_tables=lakehouse_tables_map,
         ),
         ensure_ascii=False,
-    ).replace("</", "<\\/")
+    ).replace("<", "\\u003c")
 
     # Build Catalog-Level Slide-Over X-Ray Registry (Reports + Dataflows)
     catalog_xray_items: dict[str, Any] = {}
@@ -7303,7 +7356,7 @@ def generate_portal(
         except Exception as exc:
             portal_warnings.append(f"[ERR_NOTEBOOK_XRAY] Notebook '{nb_obj.get('name') or nb_id}': {mask_secrets(str(exc))}")
 
-    catalog_xray_json = json.dumps({"items": catalog_xray_items, "reportOrder": catalog_report_order}, ensure_ascii=False).replace("</", "<\\/")
+    catalog_xray_json = json.dumps({"items": catalog_xray_items, "reportOrder": catalog_report_order}, ensure_ascii=False).replace("<", "\\u003c")
 
     # Build Workspace Scope Directory (includes report-only workspaces too)
     ws_dir_map: dict[str, dict[str, Any]] = {}

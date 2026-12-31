@@ -12,14 +12,24 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 import zipfile
 from pathlib import Path
 from typing import Any
 
+from .report_style import (
+    MAX_THEME_JSON_BYTES,
+    extract_page_style,
+    extract_visual_style,
+    is_theme_resource_path,
+    public_theme,
+    redact_style_literals,
+    resolve_theme_context,
+)
 from .security import mask_secrets
 
-LAYOUT_VERSION = 4
+LAYOUT_VERSION = 5
 
 NON_DATA_VISUAL_ROLES: frozenset[str] = frozenset({"sort by", "conditional formatting"})
 
@@ -171,6 +181,15 @@ def _loads(val: Any, default: Any = None) -> Any:
         except ValueError:
             return default
     return default
+
+
+def _fnum(val: Any, default: float) -> float:
+    """Position or size as a finite number; `1e999` is valid JSON but would write `Infinity` in the portal."""
+    try:
+        num = float(val or default)
+    except (TypeError, ValueError):
+        return float(default)
+    return num if math.isfinite(num) else float(default)
 
 
 def _resolve_source_entity(expr_node: Any, alias_map: dict[str, str]) -> str:
@@ -368,8 +387,10 @@ def _cond_text(cond: Any, aliases: dict[str, str]) -> tuple[str, list[str]]:
             return f"{', '.join(flds)} in (table)", []
         return f"{', '.join(flds)} in ({', '.join(vals)})", vals
     if "Not" in cond and isinstance(cond["Not"], dict):
-        t, v = _cond_text(cond["Not"].get("Expression"), aliases)
-        return (t.replace(" in (", " not in (", 1) if " in (" in t else f"not ({t})"), v
+        inner = cond["Not"].get("Expression")
+        t, v = _cond_text(inner, aliases)
+        # Decide on the tree, not on the text: a value may hold " in (" itself and must stay exactly as it is in `v`
+        return (t.replace(" in (", " not in (", 1) if isinstance(inner, dict) and "In" in inner else f"not ({t})"), v
     if "Comparison" in cond and isinstance(cond["Comparison"], dict):
         c = cond["Comparison"]
         right = c.get("Right") or {}
@@ -659,9 +680,18 @@ def _extract_model_extensions_measures(ext_list: Any) -> list[dict[str, Any]]:
     return measures
 
 
-def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy") -> dict[str, Any]:
-    """Parse classic `Report/Layout` or `report.json` payload."""
+def parse_legacy_report_json(
+    data: dict[str, Any],
+    fmt_label: str = "PBIR-Legacy",
+    theme_files: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Parse classic `Report/Layout` or `report.json` payload (`theme_files`: theme JSON text by resource path)."""
     cfg_obj = _loads(data.get("config"), {}) or {}
+    theme_ctx = resolve_theme_context(
+        cfg_obj.get("themeCollection") if isinstance(cfg_obj, dict) else None,
+        data.get("resourcePackages"),
+        theme_files,
+    )
     report_measures: list[dict[str, Any]] = []
     if isinstance(cfg_obj, dict) and "modelExtensions" in cfg_obj:
         report_measures.extend(_extract_model_extensions_measures(cfg_obj.get("modelExtensions")))
@@ -696,8 +726,8 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
         if not isinstance(sec, dict):
             continue
         p_name = str(sec.get("displayName") or sec.get("name") or f"Page {s_idx}")
-        pw = float(sec.get("width") or 1280)
-        ph = float(sec.get("height") or 720)
+        pw = _fnum(sec.get("width"), 1280)
+        ph = _fnum(sec.get("height"), 720)
         sec_cfg = _loads(sec.get("config"), {}) or {}
         p_hidden = int((sec_cfg if isinstance(sec_cfg, dict) else {}).get("visibility", 0) or 0) == 1
         p_filters, p_filter_items, p_filter_fields = _parse_filters_full(sec.get("filters"), "page")
@@ -718,11 +748,11 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
             if not isinstance(vc_cfg, dict):
                 vc_cfg = {}
             vid = str(vc_cfg.get("name") or f"v{s_idx}_{v_idx}")
-            vx = round(float(vc.get("x") or 0), 1)
-            vy = round(float(vc.get("y") or 0), 1)
-            vz = float(vc.get("z") or 0)
-            vw = round(float(vc.get("width") or 160), 1)
-            vh = round(float(vc.get("height") or 100), 1)
+            vx = round(_fnum(vc.get("x"), 0), 1)
+            vy = round(_fnum(vc.get("y"), 0), 1)
+            vz = _fnum(vc.get("z"), 0)
+            vw = round(_fnum(vc.get("width"), 160), 1)
+            vh = round(_fnum(vc.get("height"), 100), 1)
             parent_grp = str(vc_cfg.get("parentGroupName") or "")
 
             if "singleVisualGroup" in vc_cfg and "singleVisual" not in vc_cfg:
@@ -883,6 +913,11 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                 "filter_items": v_filter_items,
                 "filter_fields": v_filter_fields,
             }
+            v_style, shape_text = extract_visual_style(vtype, objs, vc_objs, theme_ctx)
+            if v_style:
+                v_item["style"] = v_style
+            if shape_text:
+                v_item["text"] = shape_text
             if vtype == "textbox":
                 txt = _extract_text_runs(objs)
                 if txt:
@@ -915,11 +950,15 @@ def parse_legacy_report_json(data: dict[str, Any], fmt_label: str = "PBIR-Legacy
                 "visuals": visuals,
             }
         )
+        p_style = extract_page_style(sec_cfg.get("objects") if isinstance(sec_cfg, dict) else None, theme_ctx)
+        if p_style:
+            pages[-1]["style"] = p_style
 
     return {
         "version": LAYOUT_VERSION,
         "format": fmt_label,
         "dataset_ref": "",
+        "theme": public_theme(theme_ctx),
         "report_filters": report_filters,
         "report_filter_items": report_filter_items,
         "report_filter_fields": report_filter_fields,
@@ -976,6 +1015,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             clean_k = clean_k[len("Report/") :]
         norm[clean_k] = v
         lower_to_norm[clean_k.lower()] = clean_k
+    theme_files = {k: v for k, v in norm.items() if is_theme_resource_path(k)}
 
     dataset_ref = ""
     dataset_binding = {"by_path": "", "by_connection_id": "", "by_connection_name": "", "dataset_ref": ""}
@@ -987,7 +1027,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
     if "report.json" in lower_to_norm and not any(p.startswith("definition/pages/") for p in lower_to_norm):
         raw_rep = _loads(norm[lower_to_norm["report.json"]], {})
         if isinstance(raw_rep, dict):
-            out = parse_legacy_report_json(raw_rep, fmt_label="PBIR-Legacy")
+            out = parse_legacy_report_json(raw_rep, fmt_label="PBIR-Legacy", theme_files=theme_files)
             out["dataset_ref"] = dataset_ref
             out["dataset_binding"] = dataset_binding
             return out
@@ -1013,14 +1053,19 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
     report_filters: list[str] = []
     report_filter_items: list[dict[str, Any]] = []
     report_filter_fields: list[dict[str, str]] = []
+    theme_collection: Any = None
+    resource_packages: Any = None
     rep_key = lower_to_norm.get("definition/report.json")
     if rep_key:
         rep_root = _loads(norm[rep_key], {})
         if isinstance(rep_root, dict):
+            theme_collection = rep_root.get("themeCollection")
+            resource_packages = rep_root.get("resourcePackages")
             report_filters, report_filter_items, report_filter_fields = _parse_filters_full(
                 (rep_root.get("filterConfig") or {}).get("filters") or rep_root.get("filters"),
                 "report",
             )
+    theme_ctx = resolve_theme_context(theme_collection, resource_packages, theme_files)
     bookmarks: list[dict[str, Any]] = []
     for b_path, b_txt in sorted(norm.items()):
         if re.match(r"(?i)^definition/bookmarks/.*\.json$", b_path):
@@ -1057,8 +1102,8 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
         pdata = _loads(txt, {})
         if not isinstance(pdata, dict):
             continue
-        pw = float(pdata.get("width") or (pdata.get("displayOption") or {}).get("width") or 1280)
-        ph = float(pdata.get("height") or (pdata.get("displayOption") or {}).get("height") or 720)
+        pw = _fnum(pdata.get("width") or (pdata.get("displayOption") or {}).get("width"), 1280)
+        ph = _fnum(pdata.get("height") or (pdata.get("displayOption") or {}).get("height"), 720)
         vis_flag = pdata.get("visibility")
         p_hidden = vis_flag in (1, "HiddenInViewMode", True)
         pb_obj = pdata.get("pageBinding") if isinstance(pdata.get("pageBinding"), dict) else {}
@@ -1093,6 +1138,9 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             "filter_fields": p_filter_fields,
             "visuals": [],
         }
+        p_style = extract_page_style(pdata.get("objects"), theme_ctx)
+        if p_style:
+            pages_by_id[pid]["style"] = p_style
 
     for path, txt in sorted(norm.items()):
         m = re.match(r"(?i)^definition/pages/([^/]+)/visuals/([^/]+)/visual\.json$", path)
@@ -1105,11 +1153,11 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
         if not isinstance(vdata, dict):
             continue
         pos = vdata.get("position") or {}
-        vx = round(float(pos.get("x") or 0), 1)
-        vy = round(float(pos.get("y") or 0), 1)
-        vz = float(pos.get("z") or 0)
-        vw = round(float(pos.get("width") or 160), 1)
-        vh = round(float(pos.get("height") or 100), 1)
+        vx = round(_fnum(pos.get("x"), 0), 1)
+        vy = round(_fnum(pos.get("y"), 0), 1)
+        vz = _fnum(pos.get("z"), 0)
+        vw = round(_fnum(pos.get("width"), 160), 1)
+        vh = round(_fnum(pos.get("height"), 100), 1)
         parent_grp = str(vdata.get("parentGroupName") or "")
         v_hidden = bool(vdata.get("isHidden") or vdata.get("visibility") in (1, "HiddenInViewMode"))
 
@@ -1214,6 +1262,11 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
             "filter_items": v_filter_items,
             "filter_fields": v_filter_fields,
         }
+        v_style, shape_text = extract_visual_style(vtype, objs, vc_objs, theme_ctx)
+        if v_style:
+            v_item["style"] = v_style
+        if shape_text:
+            v_item["text"] = shape_text
         if vtype == "textbox":
             txt = _extract_text_runs(objs)
             if txt:
@@ -1229,6 +1282,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
         "version": LAYOUT_VERSION,
         "format": "PBIR",
         "dataset_ref": dataset_ref,
+        "theme": public_theme(theme_ctx),
         "report_filters": report_filters,
         "report_filter_items": report_filter_items,
         "report_filter_fields": report_filter_fields,
@@ -1239,7 +1293,7 @@ def parse_pbir_files_map(files: dict[str, str]) -> dict[str, Any]:
 
 
 def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, Any]:
-    """Return a copy of `layout` with all business filter/slicer literal values and textbox paragraphs redacted."""
+    """Return a copy of `layout` with all business filter/slicer literal values, custom theme names, and authored visual text redacted."""
     if not isinstance(layout, dict):
         return {}
     out = copy.deepcopy(layout)
@@ -1250,38 +1304,60 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
             after = s[m.end() :]
             if after.lstrip().startswith("["):
                 return m.group(0)
-            return "'<redacted>'"
+            return "'\0'"
 
-        cleaned = re.sub(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"", _repl_quote, str(s or ""))
+        # Placeholders are held as one NUL mark until the end, so the "<" and ">" in "<redacted>" are never read as operators
+        s = str(s or "").replace("<redacted>", "\0")
+        cleaned = re.sub(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"", _repl_quote, s)
+        # Values that start with an apostrophe ('s-Gravenhage) leave a tail behind the closing quote
+        cleaned = re.sub(r"'\0'[^\s,)]+", "'\0'", cleaned)
         cleaned = re.sub(
             r"(\bin\s*\()([^)]+)(\))",
             lambda m: m.group(1)
-            + ", ".join("table" if p.strip().lower() == "table" else "<redacted>" for p in m.group(2).split(","))
+            + ", ".join("table" if p.strip().lower() == "table" else "\0" for p in m.group(2).split(","))
             + m.group(3),
             cleaned,
             flags=re.I,
         )
         cleaned = re.sub(
-            r"(\bbetween\s+)(?!'<redacted>')[^\s,)]+(\s+and\s+)(?!'<redacted>')[^\s,)]+",
-            r"\1<redacted>\2<redacted>",
+            r"(\bbetween\s+)(?!'\0')[^\s,)]+(\s+and\s+)(?!'\0')[^\s,)]+",
+            "\\1\0\\2\0",
             cleaned,
             flags=re.I,
         )
         cleaned = re.sub(
-            r"((?:=|<>|!=|>=|<=|>|<|\bin\b|\bcontains\b|\bstarts with\b|\bends with\b)\s*)(?!'<redacted>'|\()[^\s,)]+",
-            r"\1<redacted>",
+            r"((?:<>|!=|>=|<=|=|>(?!=)|<(?![>=])|\bin\b|\bcontains\b|\bstarts with\b|\bends with\b)\s*)(?!'\0'|\()[^\s,)]+",
+            "\\1\0",
             cleaned,
             flags=re.I,
         )
-        return cleaned
+        return cleaned.replace("\0", "<redacted>")
+
+    def _scrub_cond(cond: str, vals: list[Any], refs: list[str]) -> str:
+        """Replace every known literal, but never inside a field name (`Dim Level1[IsCredit]` with value 1)."""
+        lits = [str(v) for v in vals or [] if v and v != "(blank)"]
+        refs = [r for r in dict.fromkeys(refs) if r and "[" in r and r not in lits]
+        if any(v not in cond for v in lits):
+            # The text was changed after the values were read (older cached layouts): keep only the field
+            return f"{refs[0] if refs else ''} <redacted>".strip()
+        for text in sorted([*lits, *refs], key=len, reverse=True):
+            cond = cond.replace(text, chr(0xE000 + refs.index(text)) if text in refs else "<redacted>")
+        cond = _scrub_str(cond)
+        for i, r in enumerate(refs):
+            cond = cond.replace(chr(0xE000 + i), r)
+        return cond
 
     def _scrub_items(items: list[dict[str, Any]]) -> None:
         for it in items or []:
             vals = it.get("values") or []
             cond = str(it.get("condition") or "")
-            for val in sorted((str(v) for v in vals if v and v != "(blank)"), key=len, reverse=True):
-                cond = cond.replace(val, "<redacted>")
-            it["condition"] = _scrub_str(cond) if cond else ""
+            if cond and "values" not in it:
+                # No list of literals to replace exactly, and free text can hold spaces: keep only the field
+                ref = str(it.get("ref") or "").strip()
+                it["condition"] = f"{ref} <redacted>".strip()
+                continue
+            refs = [str(it.get("ref") or "")] + [str(r.get("ref") or "") for r in it.get("field_refs") or [] if isinstance(r, dict)]
+            it["condition"] = _scrub_cond(cond, vals, refs) if cond else ""
             if vals:
                 it["values"] = ["<redacted>" for _ in vals]
 
@@ -1302,11 +1378,13 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
         b_vals = bm.get("filter_values") or []
         if "filter_conditions" in bm:
             scrubbed_conds: list[str] = []
+            b_all = "\n".join(str(c or "") for c in bm.get("filter_conditions") or [])
+            b_known = all(str(v) in b_all for v in b_vals if v and v != "(blank)")
             for cond in bm.get("filter_conditions") or []:
                 c_str = str(cond or "")
-                for val in sorted((str(v) for v in b_vals if v and v != "(blank)"), key=len, reverse=True):
-                    c_str = c_str.replace(val, "<redacted>")
-                scrubbed_conds.append(_scrub_str(c_str) if c_str else "")
+                # `filter_values` holds the values of all conditions together
+                own = [v for v in b_vals if str(v) in c_str] if b_known else b_vals
+                scrubbed_conds.append(_scrub_cond(c_str, own, []) if c_str else "")
             bm["filter_conditions"] = scrubbed_conds
         if b_vals:
             bm["filter_values"] = ["<redacted>" for _ in b_vals]
@@ -1328,15 +1406,48 @@ def redact_report_layout_literals(layout: dict[str, Any] | None) -> dict[str, An
                 if isinstance(vis["selection"], dict):
                     s_vals = vis["selection"].get("values") or []
                     s_cond = str(vis["selection"].get("condition") or "")
-                    for val in sorted((str(v) for v in s_vals if v and v != "(blank)"), key=len, reverse=True):
-                        s_cond = s_cond.replace(val, "<redacted>")
-                    vis["selection"] = {"condition": _scrub_str(s_cond), "values": ["<redacted>" for _ in s_vals]}
+                    s_refs = [str(f.get("ref") or "") for f in vis.get("fields") or [] if isinstance(f, dict)]
+                    vis["selection"] = {"condition": _scrub_cond(s_cond, s_vals, s_refs), "values": ["<redacted>" for _ in s_vals]}
                 elif isinstance(vis["selection"], list):
                     vis["selection"] = ["<redacted>" for _ in vis["selection"]]
                 elif vis["selection"]:
                     vis["selection"] = "<redacted>"
             if vis.get("text"):
                 vis["text"] = "<redacted in anonymous export>"
+    redact_style_literals(out)
+    return out
+
+
+def _collect_pbix_theme_jsons(z: zipfile.ZipFile, names: set[str]) -> dict[str, str]:
+    """Read the theme JSON files of a `.pbix`, skipping oversized entries before they are decompressed."""
+    out: dict[str, str] = {}
+    for name in sorted(names):
+        if not is_theme_resource_path(name) or z.getinfo(name).file_size > MAX_THEME_JSON_BYTES:
+            continue
+        try:
+            with z.open(name) as fh:  # bounded read: the declared size can be wrong
+                raw = fh.read(MAX_THEME_JSON_BYTES + 1)
+        except Exception:
+            continue
+        if len(raw) <= MAX_THEME_JSON_BYTES:
+            out[name] = raw.decode("utf-8-sig", errors="ignore")
+    return out
+
+
+def _collect_dir_theme_jsons(report_dir: Path) -> dict[str, str]:
+    """Read the theme JSON files of a `.Report` folder, skipping oversized files before they are read."""
+    out: dict[str, str] = {}
+    try:
+        found = sorted((report_dir / "StaticResources").rglob("*.json"))
+    except OSError:
+        return out
+    for jf in found:
+        rel = jf.relative_to(report_dir).as_posix()
+        try:
+            if is_theme_resource_path(rel) and jf.stat().st_size <= MAX_THEME_JSON_BYTES:
+                out[rel] = jf.read_text(encoding="utf-8-sig", errors="ignore")
+        except OSError:
+            continue
     return out
 
 
@@ -1370,13 +1481,14 @@ def parse_pbix_report(pbix_path: str | Path) -> dict[str, Any]:
                 if not txt.startswith("{"):
                     txt = raw.decode("utf-8", errors="ignore").lstrip("\ufeff")
                 data = json.loads(txt)
-                return parse_legacy_report_json(data, fmt_label="PBIX")
+                return parse_legacy_report_json(data, fmt_label="PBIX", theme_files=_collect_pbix_theme_jsons(z, names))
 
             pbir_files: dict[str, str] = {}
             for name in names:
                 if name.startswith("Report/") and name.lower().endswith((".json", ".pbir")) and "resources/" not in name.lower():
                     pbir_files[name] = z.read(name).decode("utf-8-sig", errors="ignore")
             if pbir_files:
+                pbir_files.update(_collect_pbix_theme_jsons(z, names))
                 return parse_pbir_files_map(pbir_files)
     except Exception:
         pass
@@ -1406,13 +1518,14 @@ def parse_pbip_report_dir(report_dir: str | Path) -> dict[str, Any]:
             except Exception:
                 pass
         if files_map:
+            files_map.update(_collect_dir_theme_jsons(rdir))
             return parse_pbir_files_map(files_map)
 
     legacy_json = rdir / "report.json"
     if legacy_json.is_file():
         try:
             data = json.loads(legacy_json.read_text(encoding="utf-8-sig", errors="ignore"))
-            out = parse_legacy_report_json(data, fmt_label="PBIR-Legacy")
+            out = parse_legacy_report_json(data, fmt_label="PBIR-Legacy", theme_files=_collect_dir_theme_jsons(rdir))
             if "definition.pbir" in files_map:
                 m_ds = re.search(r"semanticModelId\s*=\s*([0-9a-fA-F-]{36})", files_map["definition.pbir"], re.I)
                 if m_ds:

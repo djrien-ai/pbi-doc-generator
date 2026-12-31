@@ -61,8 +61,20 @@ SHELL_JS = r"""
     return out.join("/");
   }
 
-  function prelude(cfg) {
+  // Ctrl+P must print the page inside the frame. Keep the key for the browser when print() is blocked there.
+  function onCtrlP(e, w) {
+    if (!w || !((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key || "").toLowerCase() === "p")) return;
+    var ok = false, on = function () { ok = true; };
+    w.addEventListener("beforeprint", on);
+    w.focus();
+    w.print();
+    w.removeEventListener("beforeprint", on);
+    if (ok) e.preventDefault();
+  }
+
+  function prelude(cfg, onCtrlP) {
     var root = window;
+    document.addEventListener("keydown", function (e) { onCtrlP(e, window); }, true);
     for (var i = 0; i < cfg.depth; i++) root = root.parent;
     var seq = 0, waits = {};
     window.addEventListener("message", function (ev) {
@@ -133,7 +145,7 @@ SHELL_JS = r"""
       out.push(html.slice(last));
       return Promise.all(jobs).then(function () {
         var cfg = { path: path, hash: opts.hash || "", query: opts.query || "", depth: opts.depth || 1, store: store };
-        var pre = "<script>(" + prelude.toString() + ")(" + JSON.stringify(cfg).replace(/</g, "\\u003c") + ");<\/script>";
+        var pre = "<script>(" + prelude.toString() + ")(" + JSON.stringify(cfg).replace(/</g, "\\u003c") + "," + onCtrlP.toString() + ");<\/script>";
         var doc = out.join("");
         return /<head[^>]*>/i.test(doc) ? doc.replace(/<head[^>]*>/i, function (h) { return h + pre; }) : pre + doc;
       });
@@ -141,17 +153,19 @@ SHELL_JS = r"""
   }
 
   function nav(path, hash, from) {
+    var q = path.indexOf("?"), query = q < 0 ? "" : path.slice(q + 1);
+    if (q >= 0) path = path.slice(0, q);
     var p = from != null ? resolve(from, path) : path;
     hash = hash || "";
     if (!Object.prototype.hasOwnProperty.call(VFS, p)) { return; }
-    if (p === cur.path && view.getAttribute("data-ready")) {
+    if (p === cur.path && !query && view.getAttribute("data-ready")) {
       cur.hash = hash;
       view.contentWindow.postMessage({ type: "pbidoc-set-hash", hash: hash }, "*");
       return;
     }
     cur = { path: p, hash: hash };
     view.removeAttribute("data-ready");
-    render(p, { hash: hash, depth: 1 }).then(function (doc) {
+    render(p, { hash: hash, query: query, depth: 1 }).then(function (doc) {
       view.srcdoc = doc;
       view.style.display = "block";
       boot.style.display = "none";
@@ -167,6 +181,7 @@ SHELL_JS = r"""
     else if (d.type === "pbidoc-shell-store") store[d.key] = d.value;
     else if (d.type === "pbidoc-shell-print") { if (view && view.contentWindow) { view.contentWindow.focus(); view.contentWindow.print(); } }
   });
+  document.addEventListener("keydown", function (e) { onCtrlP(e, view.contentWindow); }, true);
   nav("index.html", "", null);
 })();
 """
@@ -181,10 +196,13 @@ SHELL_HTML = """<!DOCTYPE html>
 html, body { margin: 0; height: 100%; background: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; }
 #view { border: 0; width: 100%; height: 100%; display: none; }
 #boot { padding: 40px; font-size: 15px; color: #334155; }
+#printNote { display: none; }
+@media print { html, body { height: auto; } #view { display: none !important; } #printNote { display: block; padding: 24px; font-size: 14px; } }
 </style>
 </head>
 <body>
 <div id="boot">Loading Power BI Documentation Portal (@@SIZE@@ MB)...</div>
+<p id="printNote">This single-file portal prints one page at a time: press Ctrl+P inside the portal, or use Export / Publish and choose a print option.</p>
 <iframe id="view" title="Power BI Documentation Portal"></iframe>
 <script type="application/json" id="pbidoc-vfs">@@VFS@@</script>
 <script>@@SHELL_JS@@</script>
@@ -307,7 +325,7 @@ def _scope_e2e_js_for_model(raw_e2e_js: str, model_name: str) -> str:
         "nodes": {nid: nodes[nid] for nid in keep if nid in nodes},
         "edges": [e for e in edges if e.get("from") in keep and e.get("to") in keep],
     }
-    payload = json.dumps(scoped, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    payload = json.dumps(scoped, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return f"window.PBI_E2E_GRAPH = {payload};\n"
 
 

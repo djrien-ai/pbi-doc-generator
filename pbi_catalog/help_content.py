@@ -52,6 +52,8 @@ UI_CONTROL_LABELS: tuple[str, ...] = (
     "Download script",
     "Trace to SQL",
     "View in Model",
+    "Report Look",
+    "Wireframe",
     "Print Executive Summary PDF",
     "Single-File Portal (.html)",
     "Download Standalone Model (.html)",
@@ -155,9 +157,9 @@ HELP_LEGENDS: dict[str, dict[str, Any]] = {
         "title": "Report X-Ray legend",
         "items": [
             {"swatch": "ok", "label": "Healthy visual", "desc": "All data-role fields resolve cleanly in the semantic model."},
-            {"swatch": "bad", "label": "Broken visual", "desc": "Red border marks a missing field in a visual data role (or a broken report measure in a data role)."},
+            {"swatch": "bad", "label": "Broken visual", "desc": "Red border, red tint and a warning triangle mark a missing field in a visual data role (or a broken report measure in a data role)."},
             {"swatch": "warn", "label": "Filter / DAX warning", "desc": "Amber chip marks an active filter on a missing field, unused broken report DAX, or a hidden hardcoded filter."},
-            {"swatch": "dim", "label": "Hidden / leftover", "desc": "Hidden page (counts as used) or neutral leftover reference (Sort By, Conditional Formatting, or filter without a condition)."},
+            {"swatch": "dim", "label": "Hidden / leftover", "desc": "Hidden page (counts as used), hidden visual (dimmed with a dashed border) or neutral leftover reference (Sort By, Conditional Formatting, or filter without a condition)."},
         ],
     },
 }
@@ -195,7 +197,8 @@ HELP_VIEWS: dict[str, dict[str, Any]] = {
         "summary": "Inspect workspace capacity, report-to-model bindings, broken reports, cross-workspace links, and upstream Dataflows.",
         "bullets": [
             "Filter reports by workspace (top Scope bar), underlying semantic model, Broken Bindings, or Cross-Workspace links.",
-            "Click any report button to open Report X-Ray directly on its page wireframes and broken fields.",
+            "Click any report button to open Report X-Ray directly on its page layouts and broken fields.",
+            'In Report X-Ray, "Report Look" draws each page with its theme colors, headers and labels from report metadata, without report data. "Wireframe" shows the classic structural view.',
         ],
         "guide_links": [
             {"label": "Find a broken report", "anchor": "task-broken-report"},
@@ -245,7 +248,7 @@ HELP_VIEWS: dict[str, dict[str, Any]] = {
 HELP_GLOSSARY: tuple[dict[str, str], ...] = (
     {"term": "Semantic Model", "def": "The Power BI data model (tables, relationships, Power Query M, DAX measures, and RLS) that feeds reports."},
     {"term": "Bound Report", "def": "A Power BI report connected to a semantic model in the same or another workspace."},
-    {"term": "Report X-Ray", "def": "Slide-over viewer showing report page wireframes, projected fields, filters, bookmarks, and broken references."},
+    {"term": "Report X-Ray", "def": "Slide-over viewer showing report page layouts (Report Look or Wireframe, drawn from metadata without report data), projected fields, filters, bookmarks, and broken references."},
     {"term": "Verdict", "def": "Model health summary: Healthy, Needs attention (Warnings), or Action required (Critical findings)."},
     {"term": "Advice", "def": "Optional best-practice suggestions. Closed by default and never counted in finding totals or the verdict."},
     {"term": "Model size (Power BI Service)", "def": "Memory footprint measured at scan time via 2 read-only INFO.STORAGETABLE metadata queries."},
@@ -384,7 +387,7 @@ def build_help_drawer_payload() -> dict[str, Any]:
 
 def render_help_data_js() -> str:
     """Render `assets/help_data.js` (loaded once by index, model pages, standalone exports, and SharePoint shell)."""
-    payload = json.dumps(build_help_drawer_payload(), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    payload = json.dumps(build_help_drawer_payload(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     return f"window.PBI_HELP_DATA={payload};\n"
 
 

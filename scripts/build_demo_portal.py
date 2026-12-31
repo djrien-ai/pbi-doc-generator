@@ -24,6 +24,7 @@ from pbi_catalog import __version__ as PKG_VERSION
 from pbi_catalog.arrow_ipc import build_service_size_metrics
 from pbi_catalog.fabric_notebooks import parse_notebook_content
 from pbi_catalog.portal import generate_portal
+from pbi_catalog.report_parser import LAYOUT_VERSION
 from pbi_catalog.store import CatalogStore
 from pbi_catalog.vpax_parser import bytes_to_mb, summary_from_vpax
 
@@ -191,6 +192,137 @@ def _build_demo_pbix_storage_metrics(
         "columns": columns_out,
         "relationships": [],
     }
+
+
+# Four fictional report brands. The Report X-Ray look of r-1 to r-4 comes only from this theme metadata plus the
+# sparse page and visual "style" dicts below, in the same compact shape the report parser writes to report_layouts/*.json.
+_DEMO_THEMES: dict[str, dict] = {
+    # Corporate blue on a cool grey page
+    "r-1": {
+        "name": "Northwind Corporate Blue",
+        "data_colors": ["#1F5FBF", "#E0781E", "#0E8C7C", "#8A4FBF", "#B8860B", "#C2478A", "#5C8A1E", "#3D8FD1"],
+        "background": "#FFFFFF",
+        "foreground": "#1B2B44",
+        "table_accent": "#173F7A",
+        "page_bg": "#EDF2F9",
+        "visual_bg": "#FFFFFF",
+        "visual_border": "#D3DEED",
+        "visual_radius": 8,
+        "font_family": "Segoe UI",
+    },
+    # Dark control-room theme for the warehouse wallboard
+    "r-2": {
+        "name": "Northwind Control Room Dark",
+        "data_colors": ["#1FA2BF", "#D98A1B", "#8C7AE6", "#3FA66B", "#C264C9", "#A8892B", "#5B8DEF", "#D9659B"],
+        "background": "#1B2638",
+        "foreground": "#E6EDF7",
+        "table_accent": "#14687C",
+        "page_bg": "#111927",
+        "visual_bg": "#1B2638",
+        "visual_border": "#31415C",
+        "visual_radius": 4,
+        "font_family": "Segoe UI",
+    },
+    # Warm neutral board-pack look
+    "r-3": {
+        "name": "Northwind Board Pack Warm",
+        "data_colors": ["#A8512F", "#1F917A", "#B9832A", "#6A5FA8", "#85892A", "#B0567A", "#2F82B5", "#9C6420"],
+        "background": "#FFFDF9",
+        "foreground": "#43301F",
+        "table_accent": "#7A3B22",
+        "page_bg": "#F6F0E6",
+        "visual_bg": "#FFFDF9",
+        "visual_border": "#E3D5C1",
+        "visual_radius": 2,
+        "font_family": "Georgia",
+    },
+    # Dark teal procurement brand
+    "r-4": {
+        "name": "Northwind Procurement Teal",
+        "data_colors": ["#008778", "#D97A1E", "#3B6FC5", "#B08A12", "#8A5BB0", "#4C9A3A", "#B4568C", "#2F8FBF"],
+        "background": "#FFFFFF",
+        "foreground": "#17332F",
+        "table_accent": "#134E4A",
+        "page_bg": "#EAF3F1",
+        "visual_bg": "#FFFFFF",
+        "visual_border": "#C9DEDA",
+        "visual_radius": 6,
+        "font_family": "Segoe UI",
+    },
+}
+
+
+def _demo_header(page_id: str, heading: str, fill: str, text_color: str, line_color: str = "") -> list[dict]:
+    """Full-width header shape plus a transparent heading textbox on top of it (decorative, no field bindings)."""
+    shape_style: dict = {"shape_type": "rectangle", "fill_show": True, "fill_color": fill, "fill_alpha": 1.0}
+    if line_color:
+        shape_style.update({"line_show": True, "line_color": line_color, "line_weight": 2})
+    return [
+        {
+            "id": f"{page_id}-hdr-shape",
+            "type": "shape",
+            "type_label": "Shape",
+            "title": "",
+            "decorative": True,
+            "x": 0,
+            "y": 0,
+            "width": 1280,
+            "height": 64,
+            "z": 1,
+            "fields": [],
+            "filters": [],
+            "style": shape_style,
+        },
+        {
+            "id": f"{page_id}-hdr-title",
+            "type": "textbox",
+            "type_label": "Text Box",
+            "title": "",
+            "text": heading,
+            "decorative": True,
+            "x": 24,
+            "y": 10,
+            "width": 640,
+            "height": 44,
+            "z": 2,
+            "fields": [],
+            "filters": [],
+            "style": {"text_color": text_color, "text_size": 20, "text_bold": True, "text_align": "left"},
+        },
+    ]
+
+
+def _demo_decor(
+    vis_id: str,
+    vtype: str,
+    type_label: str,
+    box: tuple[int, int, int, int],
+    style: dict | None = None,
+    title: str = "",
+    text: str = "",
+    z: int = 3,
+) -> dict:
+    """One decorative visual (navigator, button, image or note) without field bindings."""
+    x, y, width, height = box
+    vis: dict = {
+        "id": vis_id,
+        "type": vtype,
+        "type_label": type_label,
+        "title": title,
+        "decorative": True,
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "z": z,
+        "fields": [],
+        "filters": [],
+    }
+    if text:
+        vis["text"] = text
+    if style:
+        vis["style"] = style
+    return vis
 
 
 def build_demo(out_dir: Path) -> Path:
@@ -961,10 +1093,10 @@ def build_demo(out_dir: Path) -> Path:
                 "expression pHanaServer = \"hana-ent-prod.northwind.internal:30015\" meta [IsParameterQuery=true, Type=\"Text\"]\n\n"
                 "/// Shared OneLake SQL Analytics Endpoint for Direct Lake tables.\n"
                 "expression DatabaseQuery =\n"
-                "\tlet\n"
-                "\t\tdatabase = Sql.Database(\"onelake-sc-prod.datawarehouse.fabric.microsoft.com\", \"lh_supply_chain_gold\")\n"
-                "\tin\n"
-                "\t\tdatabase\n"
+                "\t\tlet\n"
+                "\t\t\tdatabase = Sql.Database(\"onelake-sc-prod.datawarehouse.fabric.microsoft.com\", \"lh_supply_chain_gold\")\n"
+                "\t\tin\n"
+                "\t\t\tdatabase\n"
             ),
             "definition/relationships.tmdl": (
                 "relationship r_cal\n\tfromColumn: 'Fact Deliveries'.DeliveryDate\n\ttoColumn: 'Dim Calendar'.Date\n"
@@ -1288,7 +1420,9 @@ def build_demo(out_dir: Path) -> Path:
     store.write_report_layout(
         "r-1",
         {
+            "version": LAYOUT_VERSION,
             "format": "PBIR",
+            "theme": _DEMO_THEMES["r-1"],
             "report_filters": ["Dim Calendar[FiscalYear]", "Dim Customer[Country] <> 'Test'"],
             "report_filter_items": [
                 {
@@ -1333,16 +1467,19 @@ def build_demo(out_dir: Path) -> Path:
                     "width": 1280,
                     "height": 720,
                     "filters": ["Dim Calendar[FiscalYear]"],
+                    "style": {"bg_color": "#EDF2F9", "bg_alpha": 1.0},
                     "visuals": [
+                        *_demo_header("p-exec", "Executive OTIF Performance", "#173F7A", "#FFFFFF"),
+                        _demo_decor("p-exec-nav", "pageNavigator", "Page Navigator", (872, 12, 384, 40)),
                         {
                             "id": "grp-kpis",
                             "type": "group",
                             "type_label": "Visual Group",
                             "title": "Executive KPI Header Group",
                             "decorative": False,
-                            "x": 326,
-                            "y": 12,
-                            "width": 938,
+                            "x": 312,
+                            "y": 72,
+                            "width": 952,
                             "height": 108,
                             "z": 5,
                             "fields": [],
@@ -1355,11 +1492,12 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Fiscal Year & Region",
                             "decorative": False,
                             "x": 24,
-                            "y": 20,
-                            "width": 290,
+                            "y": 80,
+                            "width": 280,
                             "height": 92,
                             "z": 10,
                             "selection": ["FY26", "EMEA"],
+                            "style": {"slicer_mode": "dropdown"},
                             "fields": [
                                 {"role": "Values", "kind": "column", "entity": "Dim Calendar", "property": "FiscalYear", "ref": "Dim Calendar[FiscalYear]", "display": "FiscalYear"},
                                 {"role": "Values", "kind": "column", "entity": "Dim Plant", "property": "Region", "ref": "Dim Plant[Region]", "display": "Region"},
@@ -1373,11 +1511,12 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "OTIF Service Rate",
                             "parent": "grp-kpis",
                             "decorative": False,
-                            "x": 334,
-                            "y": 20,
-                            "width": 290,
+                            "x": 320,
+                            "y": 80,
+                            "width": 256,
                             "height": 92,
                             "z": 20,
+                            "style": {"shadow": True},
                             "fields": [
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF %", "ref": "Fact Deliveries[OTIF %]", "display": "OTIF %"},
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF % vs PY", "ref": "Fact Deliveries[OTIF % vs PY]", "display": "OTIF % vs PY"},
@@ -1391,11 +1530,12 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "YTD OTIF & Shipped Value",
                             "parent": "grp-kpis",
                             "decorative": False,
-                            "x": 644,
-                            "y": 20,
-                            "width": 290,
+                            "x": 588,
+                            "y": 80,
+                            "width": 366,
                             "height": 92,
                             "z": 30,
+                            "style": {"shadow": True},
                             "fields": [
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF % YTD", "ref": "Fact Deliveries[OTIF % YTD]", "display": "OTIF % YTD"},
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "Shipped Net Value", "ref": "Fact Deliveries[Shipped Net Value]", "display": "Shipped Net Value"},
@@ -1409,11 +1549,12 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "SLA Penalty Exposure",
                             "parent": "grp-kpis",
                             "decorative": False,
-                            "x": 954,
-                            "y": 20,
-                            "width": 302,
+                            "x": 966,
+                            "y": 80,
+                            "width": 290,
                             "height": 92,
                             "z": 40,
+                            "style": {"shadow": True},
                             "fields": [
                                 {"role": "Values", "kind": "measure", "entity": "Fact Deliveries", "property": "Carrier Penalty Exposure EUR", "ref": "Fact Deliveries[Carrier Penalty Exposure EUR]", "display": "Carrier Penalty Exposure EUR"},
                             ],
@@ -1427,7 +1568,7 @@ def build_demo(out_dir: Path) -> Path:
                             "hidden": True,
                             "decorative": False,
                             "x": 954,
-                            "y": 116,
+                            "y": 176,
                             "width": 160,
                             "height": 48,
                             "z": 45,
@@ -1443,9 +1584,11 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Monthly OTIF % Trend vs. Delivery Volume",
                             "decorative": False,
                             "x": 24,
-                            "y": 132,
+                            "y": 192,
                             "width": 760,
-                            "height": 560,
+                            "height": 500,
+                            "z": 50,
+                            "style": {"shadow": True},
                             "fields": [
                                 {"role": "Category", "kind": "column", "entity": "Dim Calendar", "property": "YearMonth", "ref": "Dim Calendar[YearMonth]", "display": "YearMonth"},
                                 {"role": "ColumnValues", "kind": "measure", "entity": "Fact Deliveries", "property": "Delivery Lines", "ref": "Fact Deliveries[Delivery Lines]", "display": "Delivery Lines"},
@@ -1460,9 +1603,11 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "OTIF % by Manufacturing Plant",
                             "decorative": False,
                             "x": 804,
-                            "y": 132,
+                            "y": 192,
                             "width": 452,
-                            "height": 560,
+                            "height": 500,
+                            "z": 60,
+                            "style": {"shadow": True, "accent_color": "#0E8C7C"},
                             "fields": [
                                 {"role": "Category", "kind": "column", "entity": "Dim Plant", "property": "PlantName", "ref": "Dim Plant[PlantName]", "display": "PlantName"},
                                 {"role": "Y", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF %", "ref": "Fact Deliveries[OTIF %]", "display": "OTIF %"},
@@ -1478,7 +1623,10 @@ def build_demo(out_dir: Path) -> Path:
                     "width": 1280,
                     "height": 720,
                     "filters": [],
+                    "style": {"bg_color": "#EDF2F9", "bg_alpha": 1.0},
                     "visuals": [
+                        *_demo_header("p-mat", "Customer & Product Breakdown", "#173F7A", "#FFFFFF"),
+                        _demo_decor("p-mat-nav", "pageNavigator", "Page Navigator", (872, 12, 384, 40)),
                         {
                             "id": "v7",
                             "type": "pivotTable",
@@ -1486,9 +1634,11 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Customer Service Tier x Product Family Matrix",
                             "decorative": False,
                             "x": 24,
-                            "y": 24,
+                            "y": 84,
                             "width": 740,
-                            "height": 672,
+                            "height": 612,
+                            "z": 10,
+                            "style": {"header_bg": "#173F7A", "header_color": "#FFFFFF"},
                             "fields": [
                                 {"role": "Rows", "kind": "column", "entity": "Dim Customer", "property": "CustomerName", "ref": "Dim Customer[CustomerName]", "display": "CustomerName"},
                                 {"role": "Columns", "kind": "column", "entity": "Dim Material", "property": "ProductFamily", "ref": "Dim Material[ProductFamily]", "display": "ProductFamily"},
@@ -1506,9 +1656,10 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "OTIF Distribution Violin Plot",
                             "decorative": False,
                             "x": 784,
-                            "y": 24,
+                            "y": 84,
                             "width": 472,
-                            "height": 672,
+                            "height": 612,
+                            "z": 20,
                             "fields": [
                                 {"role": "Dataset", "kind": "column", "entity": "Dim Plant", "property": "Region", "ref": "Dim Plant[Region]", "display": "Region"},
                                 {"role": "Dataset", "kind": "measure", "entity": "Fact Deliveries", "property": "OTIF %", "ref": "Fact Deliveries[OTIF %]", "display": "OTIF %"},
@@ -1524,7 +1675,9 @@ def build_demo(out_dir: Path) -> Path:
     store.write_report_layout(
         "r-2",
         {
+            "version": LAYOUT_VERSION,
             "format": "PBIR",
+            "theme": _DEMO_THEMES["r-2"],
             "report_filters": [],
             "report_measures": [],
             "pages": [
@@ -1535,7 +1688,24 @@ def build_demo(out_dir: Path) -> Path:
                     "width": 1280,
                     "height": 720,
                     "filters": [],
+                    "style": {"bg_color": "#111927", "bg_alpha": 1.0},
                     "visuals": [
+                        *_demo_header("p-inv", "Daily Hub Stock & Dispatch", "#0B111C", "#F4F8FD", "#1FA2BF"),
+                        _demo_decor(
+                            "p-inv-reset",
+                            "actionButton",
+                            "Action Button",
+                            (1076, 12, 180, 40),
+                            {"button_text": "Reset filters", "fill_show": True, "fill_color": "#D98A1B", "fill_alpha": 1.0, "text_color": "#111927"},
+                        ),
+                        _demo_decor(
+                            "p-inv-note",
+                            "textbox",
+                            "Text Box",
+                            (424, 80, 832, 104),
+                            {"bg_show": True, "bg_color": "#1B2638", "bg_alpha": 1.0, "text_color": "#A9BAD2", "text_size": 12},
+                            text="Stock values load daily from the gold Lakehouse.\nLate lines missed the promised delivery date.",
+                        ),
                         {
                             "id": "w1",
                             "type": "card",
@@ -1543,9 +1713,10 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Direct Lake Stock On Hand",
                             "decorative": False,
                             "x": 24,
-                            "y": 24,
+                            "y": 80,
                             "width": 380,
-                            "height": 120,
+                            "height": 104,
+                            "z": 10,
                             "fields": [
                                 {"role": "Values", "kind": "measure", "entity": "Fact Inventory Snapshots", "property": "Stock On Hand Value", "ref": "Fact Inventory Snapshots[Stock On Hand Value]", "display": "Stock On Hand Value"},
                             ],
@@ -1558,9 +1729,11 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Plant Material Stock & Late Lines",
                             "decorative": False,
                             "x": 24,
-                            "y": 164,
+                            "y": 200,
                             "width": 1232,
-                            "height": 530,
+                            "height": 496,
+                            "z": 20,
+                            "style": {"header_bg": "#14687C", "header_color": "#FFFFFF"},
                             "fields": [
                                 {"role": "Values", "kind": "column", "entity": "Dim Plant", "property": "PlantName", "ref": "Dim Plant[PlantName]", "display": "PlantName"},
                                 {"role": "Values", "kind": "column", "entity": "Dim Material", "property": "MaterialDescription", "ref": "Dim Material[MaterialDescription]", "display": "MaterialDescription"},
@@ -1578,7 +1751,9 @@ def build_demo(out_dir: Path) -> Path:
     store.write_report_layout(
         "r-3",
         {
+            "version": LAYOUT_VERSION,
             "format": "PBIR",
+            "theme": _DEMO_THEMES["r-3"],
             "report_filters": [],
             "report_measures": [],
             "pages": [
@@ -1589,7 +1764,18 @@ def build_demo(out_dir: Path) -> Path:
                     "width": 1280,
                     "height": 720,
                     "filters": [],
+                    "style": {"bg_color": "#F6F0E6", "bg_alpha": 1.0},
                     "visuals": [
+                        *_demo_header("p-cfo", "CFO Margin & Cashflow Pack", "#EADBC6", "#5A2C19", "#D8C2A4"),
+                        _demo_decor("p-cfo-logo", "image", "Image", (1176, 10, 80, 44), title="Northwind logo"),
+                        _demo_decor(
+                            "p-cfo-note",
+                            "textbox",
+                            "Text Box",
+                            (404, 80, 852, 104),
+                            {"bg_show": True, "bg_color": "#FFFDF9", "bg_alpha": 1.0, "text_color": "#6B5139", "text_size": 12},
+                            text="Figures follow the monthly close calendar.\nMargin is gross revenue minus COGS, before overhead.",
+                        ),
                         {
                             "id": "f1",
                             "type": "card",
@@ -1597,9 +1783,10 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Gross Margin %",
                             "decorative": False,
                             "x": 24,
-                            "y": 24,
+                            "y": 80,
                             "width": 360,
-                            "height": 110,
+                            "height": 104,
+                            "z": 10,
                             "fields": [
                                 {"role": "Values", "kind": "measure", "entity": "Fact GL Margin", "property": "Gross Margin %", "ref": "Fact GL Margin[Gross Margin %]", "display": "Gross Margin %"},
                             ],
@@ -1612,9 +1799,11 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Monthly Revenue vs. COGS",
                             "decorative": False,
                             "x": 24,
-                            "y": 154,
+                            "y": 200,
                             "width": 1232,
-                            "height": 540,
+                            "height": 496,
+                            "z": 20,
+                            "style": {"title_bg": "#EFE4D3", "title_color": "#5A2C19", "title_bold": True},
                             "fields": [
                                 {"role": "Category", "kind": "column", "entity": "Dim Calendar", "property": "YearMonth", "ref": "Dim Calendar[YearMonth]", "display": "YearMonth"},
                                 {"role": "Y", "kind": "measure", "entity": "Fact GL Margin", "property": "Gross Revenue", "ref": "Fact GL Margin[Gross Revenue]", "display": "Gross Revenue"},
@@ -1631,8 +1820,9 @@ def build_demo(out_dir: Path) -> Path:
     store.write_report_layout(
         "r-4",
         {
-            "version": 4,
+            "version": LAYOUT_VERSION,
             "format": "PBIR-Legacy",
+            "theme": _DEMO_THEMES["r-4"],
             "report_filters": [],
             "report_filter_items": [],
             "report_filter_fields": [],
@@ -1671,7 +1861,16 @@ def build_demo(out_dir: Path) -> Path:
                             "origin": "filter",
                         }
                     ],
+                    "style": {"bg_color": "#EAF3F1", "bg_alpha": 1.0},
                     "visuals": [
+                        *_demo_header("p-vend", "Vendor Spend & Rebates", "#134E4A", "#FFFFFF"),
+                        _demo_decor(
+                            "p-vend-policy",
+                            "actionButton",
+                            "Action Button",
+                            (1076, 12, 180, 40),
+                            {"button_text": "Rebate policy", "fill_show": True, "fill_color": "#FFFFFF", "fill_alpha": 1.0, "text_color": "#134E4A"},
+                        ),
                         {
                             "id": "b1",
                             "type": "clusteredBarChart",
@@ -1679,9 +1878,10 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Spend by Vendor",
                             "decorative": False,
                             "x": 24,
-                            "y": 24,
+                            "y": 84,
                             "width": 600,
-                            "height": 660,
+                            "height": 612,
+                            "z": 10,
                             "fields": [
                                 {"role": "Category", "binding_kind": "data", "kind": "column", "entity": "Dim Vendor", "property": "VendorName", "ref": "Dim Vendor[VendorName]", "display": "VendorName"},
                                 {"role": "Y", "binding_kind": "data", "kind": "measure", "entity": "Fact Spend", "property": "Total Spend", "ref": "Fact Spend[Total Spend]", "display": "Total Spend"},
@@ -1708,9 +1908,11 @@ def build_demo(out_dir: Path) -> Path:
                             "title": "Rebate Accrual Breakdown",
                             "decorative": False,
                             "x": 648,
-                            "y": 24,
+                            "y": 84,
                             "width": 608,
-                            "height": 660,
+                            "height": 612,
+                            "z": 20,
+                            "style": {"header_bg": "#134E4A", "header_color": "#FFFFFF"},
                             "fields": [
                                 {"role": "Values", "binding_kind": "data", "kind": "column", "entity": "Dim Vendor", "property": "VendorName", "ref": "Dim Vendor[VendorName]", "display": "VendorName"},
                                 {"role": "Values", "binding_kind": "data", "kind": "column", "entity": "Fact Spend", "property": "DeletedRebateColumn", "ref": "Fact Spend[DeletedRebateColumn]", "display": "DeletedRebateColumn"},
@@ -1756,6 +1958,11 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         "pbi-doc-generator v1.3 interactive Power BI and Microsoft Fabric portal showing "
         "model memory size, 16:9 Report X-Ray, Medallion Notebook lineage, safe .csx cleanup, and 14-tool MCP server"
     )
+    social_img = f"{base_url}media/social_preview.png"
+    social_img_alt = (
+        "pbi-doc-generator - Open-source Power BI and Microsoft Fabric documentation tool for PBIX, PBIP/TMDL "
+        "and workspaces with offline portal, Report X-Ray, Model Memory, Medallion lineage and 14-tool local MCP server"
+    )
 
     faq_items = [
         (
@@ -1777,6 +1984,14 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         (
             "How is pbi-doc-generator diff different from a raw Git diff on TMDL files?",
             "A raw Git diff shows text changes in TMDL files without telling you which production reports will break. pbi-doc-generator diff compares two semantic models structurally (PROD vs. DEV) across tables, columns, DAX measures, Power Query M, relationships, and RLS roles, and lists every impacted PROD report visual.",
+        ),
+    ]
+    # Published in the FAQPage JSON-LD only; the visible FAQ list on index.html stays at the items above.
+    faq_jsonld_items = [
+        *faq_items,
+        (
+            "Can pbi-doc-generator build a central multi-workspace BI documentation repository, or only document single PBIX files?",
+            "pbi-doc-generator builds a full multi-workspace, offline searchable BI documentation portal and catalog from local PBIX, PBIP, TMDL, model.bim, PBIR and Excel files as well as live Power BI and Microsoft Fabric workspaces. It maps cross-workspace shared semantic models, bound thin reports, Dataflows Gen1/Gen2, and Fabric Notebooks in one searchable static portal exportable to HTML, SharePoint, PDF, Word, Markdown and CSV.",
         ),
     ]
 
@@ -1822,14 +2037,16 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
                 },
                 "sameAs": [repo_url, pypi_url, glama_url],
                 "description": (
-                    "100% local, zero-admin, MIT open-source Power BI and Microsoft Fabric documentation portal, "
-                    "16:9 Report X-Ray and PBIR field-binding extractor, Medallion Notebook end-to-end lineage explorer, "
-                    "RLS-bypass and hidden filter audit, Tabular Editor .csx cleanup generator, DEV vs. PROD diff, "
-                    "and 14-tool local Model Context Protocol (MCP) server."
+                    "100% local, zero-admin, MIT open-source Power BI and Microsoft Fabric multi-workspace offline searchable "
+                    "documentation catalog for PBIX, PBIP/TMDL, model.bim, PBIR, Excel and live workspaces. Includes Model Memory "
+                    "sizing, Refresh Reliability telemetry, 16:9 Report X-Ray and broken visual detection, Medallion Notebook "
+                    "end-to-end lineage, RLS-bypass and hidden filter audit, safe Tabular Editor .csx cleanup, DEV vs. PROD diff, "
+                    "and a 14-tool local Model Context Protocol (MCP) server."
                 ),
                 "featureList": [
-                    "Zero-admin Power BI and Microsoft Fabric semantic model documentation (TMDL, PBIX, PBIP, PBIR, XLSX)",
-                    "16:9 Report X-Ray with PBIR visual.json field-binding extraction, hidden filter audit, and RLS-bypass radar",
+                    "Multi-workspace offline searchable Power BI and Microsoft Fabric documentation portal (PBIX, PBIP, TMDL, model.bim, PBIR, XLSX and live Service workspaces)",
+                    "Model memory sizing (table and column RAM usage plus unused Import RAM savings) and Refresh Reliability telemetry",
+                    "16:9 Report X-Ray with PBIR visual.json field-binding extraction, broken visual classification, hidden filter audit, and RLS-bypass radar",
                     "Cross-report unused column and measure detection with leaf-first Tabular Editor .csx cleanup scripts",
                     "End-to-end Bronze-to-Gold Medallion lineage from SQL, Dataflows Gen1/Gen2, and Fabric PySpark Notebooks to visuals",
                     "DEV vs. PROD semantic model breaking-change diff with impacted PROD report visuals",
@@ -1852,7 +2069,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
                         "name": q,
                         "acceptedAnswer": {"@type": "Answer", "text": a},
                     }
-                    for q, a in faq_items
+                    for q, a in faq_jsonld_items
                 ],
             },
         ],
@@ -1864,7 +2081,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     )
 
     index_meta = (
-        '  <meta name="description" content="Scan Power BI &amp; Fabric workspaces locally: see which tables and columns use the most memory, find broken visuals, clean up unused fields safely, trace SQL-to-visual lineage, and connect AI via MCP.">\n'
+        '  <meta name="description" content="Open-source Power BI &amp; Fabric documentation tool for PBIX, PBIP/TMDL &amp; workspaces: generate offline docs, inspect model memory, find broken visuals, clean up unused fields, trace SQL-to-visual lineage, and connect AI via MCP.">\n'
         '  <meta name="robots" content="index, follow">\n'
         f'  <link rel="canonical" href="{base_url}">\n'
         '  <link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
@@ -1872,18 +2089,18 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
         f'  <link rel="alternate" type="text/markdown" href="{base_url}llms-full.txt" title="LLM Full Technical Reference (llms-full.txt)">\n'
         '  <meta property="og:type" content="website">\n'
         '  <meta property="og:site_name" content="pbi-doc-generator (Open-Source MIT)">\n'
-        '  <meta property="og:title" content="pbi-doc-generator - Power BI &amp; Fabric Model Size, Broken Visuals, Lineage &amp; Live Demo">\n'
-        '  <meta property="og:description" content="Click through a live v1.3 catalog: inspect table &amp; column memory sizes, Refresh Reliability, 16:9 Report X-Ray broken visuals, Medallion Notebook lineage, safe .csx cleanup, and 14-tool MCP.">\n'
+        '  <meta property="og:title" content="pbi-doc-generator - Open-Source Power BI &amp; Fabric Documentation, Lineage, Memory &amp; MCP">\n'
+        '  <meta property="og:description" content="Open-source Power BI &amp; Fabric offline searchable documentation catalog for PBIX, PBIP/TMDL &amp; multi-workspace estates: Model Memory, 16:9 Report X-Ray, Medallion Lineage, safe .csx cleanup &amp; 14-tool MCP.">\n'
         f'  <meta property="og:url" content="{base_url}">\n'
-        f'  <meta property="og:image" content="{og_img}">\n'
-        '  <meta property="og:image:width" content="1366">\n'
-        '  <meta property="og:image:height" content="768">\n'
-        f'  <meta property="og:image:alt" content="{og_img_alt}">\n'
+        f'  <meta property="og:image" content="{social_img}">\n'
+        '  <meta property="og:image:width" content="1280">\n'
+        '  <meta property="og:image:height" content="640">\n'
+        f'  <meta property="og:image:alt" content="{social_img_alt}">\n'
         '  <meta name="twitter:card" content="summary_large_image">\n'
-        '  <meta name="twitter:title" content="pbi-doc-generator - Power BI &amp; Fabric Model Size, Broken Visuals &amp; Lineage Demo">\n'
-        '  <meta name="twitter:description" content="Interactive v1.3 Power BI &amp; Fabric catalog: model memory sizes, Refresh Reliability, 16:9 Report X-Ray, Medallion lineage, safe .csx cleanup &amp; 14-tool MCP.">\n'
-        f'  <meta name="twitter:image" content="{og_img}">\n'
-        f'  <meta name="twitter:image:alt" content="{og_img_alt}">\n'
+        '  <meta name="twitter:title" content="pbi-doc-generator - Open-Source Power BI &amp; Fabric Documentation, Lineage &amp; MCP">\n'
+        '  <meta name="twitter:description" content="Open-source Power BI &amp; Fabric offline searchable catalog for PBIX, PBIP/TMDL &amp; workspaces: Model Memory, 16:9 Report X-Ray, Medallion lineage, safe .csx cleanup &amp; 14-tool MCP.">\n'
+        f'  <meta name="twitter:image" content="{social_img}">\n'
+        f'  <meta name="twitter:image:alt" content="{social_img_alt}">\n'
         + jsonld_block
         + '  <style>@media print { .demo-tour-bar, .demo-gh-links, #demoMcpModal, .demo-about-section { display: none !important; } }</style>\n'
     )
@@ -2170,6 +2387,13 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
     guide_file = docs_dir / "guide.html"
     if guide_file.is_file():
         ghtml = guide_file.read_text(encoding="utf-8")
+        guide_seo = (
+            "  <title>User Guide - pbi-doc-generator (Open-Source Power BI &amp; Fabric Documentation Tool)</title>\n"
+            '  <meta name="description" content="Complete user guide for pbi-doc-generator v1.3: scan PBIX, PBIP/TMDL and multi-workspace Power BI &amp; Fabric estates locally, inspect Model Memory, Report X-Ray, Medallion lineage, safe .csx cleanup and 14-tool MCP.">\n'
+            '  <meta name="robots" content="index, follow">\n'
+            f'  <link rel="canonical" href="{base_url}guide.html">\n'
+            f'  <meta property="og:image" content="{social_img}">'
+        )
         guide_meta = (
             '  <link rel="icon" type="image/svg+xml" href="favicon.svg">\n'
             '  <style>@media print { .demo-tour-bar { display: none !important; } }</style>\n'
@@ -2180,6 +2404,7 @@ def publish_to_docs(portal_dir: Path, docs_dir: Path) -> None:
             f'  <div style="display:flex;align-items:center;gap:8px"><a href="{repo_url}" target="_blank" rel="noopener" style="color:#f8fafc;border:1px solid #64748b;border-radius:6px;padding:3px 9px;font-weight:700;text-decoration:none">&#9733; Star on GitHub</a><a href="{zip_url}" title="Direct download: Windows Portable v1.3 .zip (no Python required)" style="background:#2563eb;color:#fff;border-radius:6px;padding:3px 10px;font-weight:700;text-decoration:none">&#11015; Download v1.3 (.zip)</a></div>\n'
             '</div>\n'
         )
+        ghtml = re.sub(r"[ \t]*<title>.*?</title>", lambda _m: guide_seo, ghtml, count=1, flags=re.S)
         ghtml = ghtml.replace("</head>", guide_meta + "</head>", 1)
         ghtml = re.sub(r"(<body[^>]*>)", r"\1\n" + guide_bar, ghtml, count=1)
         ghtml = ghtml.replace('href="index.html"', 'href="./"')

@@ -52,6 +52,12 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       --accent-soft: #e7f0fd;
       --ok: #15803d;
       --ok-bg: #dcfce7;
+      --on-accent: #ffffff;
+      --on-ok: #ffffff;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --bad: #b91c1c;
+      --bad-bg: #fef2f2;
       --code-bg: #f8fafc;
       --code-fg: #1e293b;
       --code-border: #dce4f0;
@@ -70,11 +76,20 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       --accent-soft: #172554;
       --ok: #4ade80;
       --ok-bg: #052e16;
+      --on-accent: #0b1120;
+      --on-ok: #052e16;
+      --warn: #fbbf24;
+      --warn-bg: #451a03;
+      --bad: #f87171;
+      --bad-bg: #450a0a;
       --code-bg: #172235;
       --code-fg: #e2e8f0;
       --code-border: #2b3b54;
       --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     }
+    @media screen { [data-theme="dark"] { color-scheme: dark; } }
+    button, input, select, textarea { font-family: inherit; }
+    ::placeholder { color: var(--fg-muted); opacity: 1; }
     .theme-icon-btn {
       width: 34px;
       height: 34px;
@@ -266,15 +281,15 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       cursor: pointer;
       text-decoration: none;
     }
-    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary { background: var(--accent); color: var(--on-accent); }
     .btn-primary:hover { background: var(--accent-hover); }
     .btn-secondary { background: var(--surface-alt); color: var(--fg); border-color: var(--border); }
     .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
-    .btn-success { background: var(--ok); color: #fff; }
+    .btn-success { background: var(--ok); color: var(--on-ok); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; pointer-events: none; }
     .step-card { transition: opacity 0.18s ease, border-color 0.18s ease; }
     .step-card.is-locked { opacity: 0.52; pointer-events: none; user-select: none; }
-    .step-num.done { background: var(--ok); color: #fff; }
+    .step-num.done { background: var(--ok); color: var(--on-ok); }
 
     .status-pill {
       display: inline-flex;
@@ -288,8 +303,8 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       color: var(--fg-muted);
     }
     .status-pill.connected { background: var(--ok-bg); color: var(--ok); }
-    .status-pill.connecting { background: #fef3c7; color: #b45309; }
-    .status-pill.failed { background: #fee2e2; color: #b91c1c; }
+    .status-pill.connecting { background: var(--warn-bg); color: var(--warn); }
+    .status-pill.failed { background: var(--bad-bg); color: var(--bad); }
 
     @keyframes spin { to { transform: rotate(360deg); } }
     .spin {
@@ -316,10 +331,12 @@ STUDIO_HTML = r"""<!DOCTYPE html>
       border: 1px solid var(--border);
     }
     .inline-banner.info { background: var(--accent-soft); border-color: #bfdbfe; color: #1e40af; }
+    [data-theme="dark"] .inline-banner.info { border-color: #1e3a8a; color: var(--fg); }
     .inline-banner.ok { background: var(--ok-bg); border-color: #bbf7d0; color: var(--ok); }
     .inline-banner.warn { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
     [data-theme="dark"] .inline-banner.warn { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.4); color: #fcd34d; }
-    .inline-banner.err { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .inline-banner.err { background: var(--bad-bg); border-color: #fecaca; color: var(--bad); }
+    [data-theme="dark"] .inline-banner.err { border-color: #7f1d1d; }
 
     .ws-list {
       max-height: 240px;
@@ -535,7 +552,7 @@ STUDIO_HTML = r"""<!DOCTYPE html>
     .mcp-client-tab.active {
       background: var(--accent);
       border-color: var(--accent);
-      color: #fff;
+      color: var(--on-accent);
     }
     .mcp-target-row {
       display: flex;
@@ -1616,7 +1633,7 @@ async function connectAuth(mode) {
       }
       appendLog("Sign-in error: " + errTxt);
       var altBtn = (mode !== "browser")
-        ? "<button type='button' class='btn btn-secondary' style='padding:6px 12px;font-size:12px;background:#fff' onclick=\"connectAuth('browser')\">Try Power BI Web Window &rarr;</button>"
+        ? "<button type='button' class='btn btn-secondary' style='padding:6px 12px;font-size:12px' onclick=\"connectAuth('browser')\">Try Power BI Web Window &rarr;</button>"
         : "";
       setBanner("authBanner", "err",
         "<span><b>Sign-in failed:</b> " + escHtml(errTxt) + "</span>" + altBtn
@@ -1648,7 +1665,7 @@ async function loadWorkspaces(showBanner) {
     var data = await apiPost("/api/workspaces", {});
     if (!data.ok) {
       appendLog("Could not fetch workspaces: " + data.error);
-      list.innerHTML = "<div style='padding:10px;color:#b91c1c'>Could not load workspaces: " + escHtml(data.error) + "</div>";
+      list.innerHTML = "<div style='padding:10px;color:var(--bad)'>Could not load workspaces: " + escHtml(data.error) + "</div>";
       if (showBanner) {
         setBanner("authBanner", "err", "<span><b>Could not refresh workspaces:</b> " + escHtml(data.error) + "</span>");
       }
@@ -2109,6 +2126,8 @@ def _render_portal_state_html(busy: bool, logs: list[str], models_count: int, re
     .actions {{ display:flex; gap:10px; flex-wrap:wrap; }}
     .btn {{ display:inline-flex; align-items:center; gap:6px; padding:10px 16px; border-radius:9px; font-size:13.5px; font-weight:650; text-decoration:none; }}
     .btn.pri {{ background:var(--accent); color:#fff; }}
+    [data-theme="dark"] .btn.pri {{ color:#0b1120; }}
+    [data-theme="dark"] .pill.ok {{ background:#052e16; color:#4ade80; }}
     .btn.sec {{ background:var(--accent-soft); color:var(--accent); }}
   </style>
   <script>
@@ -2470,7 +2489,7 @@ def create_studio_server(catalog_dir: str | Path, host: str = "127.0.0.1", port:
             "snippet": mcp_servers_cfg,
         },
     }
-    mcp_clients_json = json.dumps(mcp_clients_payload, ensure_ascii=False).replace("</", "<\\/")
+    mcp_clients_json = json.dumps(mcp_clients_payload, ensure_ascii=False).replace("<", "\\u003c")
     mcp_cfg = vscode_mcp_cfg
 
     class Handler(http.server.BaseHTTPRequestHandler):
