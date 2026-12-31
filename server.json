@@ -3,7 +3,7 @@
   "name": "io.github.djrien-ai/pbi-doc-generator",
   "title": "PBI Doc Generator",
   "description": "Local Power BI & Fabric MCP server: lineage, RLS/filter audits, diffs & .csx cleanup",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "websiteUrl": "https://djrien-ai.github.io/pbi-doc-generator/",
   "repository": {
     "url": "https://github.com/djrien-ai/pbi-doc-generator",
@@ -15,7 +15,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "pbi-doc-generator",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

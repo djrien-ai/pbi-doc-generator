@@ -26,6 +26,7 @@
   --tok-fn: #6d28d9;
   --tok-str: #116329;
   --tok-cmt: #64748b;
+  --on-accent: #fff;
   --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
   --radius: 12px;
 }
@@ -57,6 +58,7 @@
   --tok-fn: #c4b5fd;
   --tok-str: #6ee7b7;
   --tok-cmt: #94a3b8;
+  --on-accent: #0b1120;
   --shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
@@ -70,6 +72,9 @@ body {
   line-height: 1.58;
   font-size: 14px;
 }
+button, input, select, textarea { font-family: inherit; }
+::placeholder { color: var(--fg-muted); opacity: 1; }
+@media screen { [data-theme="dark"] { color-scheme: dark; } }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code, pre {
@@ -980,7 +985,7 @@ code, pre {
 }
 .chip-btn.active, .chip-btn:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 .model-grid {
@@ -1151,7 +1156,7 @@ th.sortable-th:hover { color: var(--accent); }
 /* Tables */
 .table-scroll {
   width: 100%;
-  overflow-x: hidden;
+  overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -1160,6 +1165,7 @@ th.sortable-th:hover { color: var(--accent); }
   max-height: 460px;
   overflow-y: auto;
 }
+.table-scroll.sticky-table-scroll { overflow-x: auto; }
 .sticky-table-scroll table.data-table thead th {
   position: sticky;
   top: 0;
@@ -1238,15 +1244,27 @@ table.data-table td.col-table b {
 table.data-table td.col-table {
   min-width: 118px;
 }
-table.data-table td.col-endpoint {
-  min-width: 175px;
-  overflow-wrap: break-word;
-  word-break: normal;
-}
+/* Eleven columns must fit a 1280px window: the text columns keep a readable
+   minimum width, and only words longer than that minimum may break. */
+table.tables-summary-table { font-size: 12px; }
 table.tables-summary-table th,
 table.tables-summary-table td {
-  padding: 8px 9px;
+  padding: 7px 6px;
 }
+table.tables-summary-table th.col-num { white-space: normal; }
+table.tables-summary-table th.col-share { min-width: 62px; }
+table.tables-summary-table td.col-table,
+table.tables-summary-table td.col-table a,
+table.tables-summary-table td.col-table b,
+table.tables-summary-table td.col-endpoint,
+table.tables-summary-table td.col-desc {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+table.tables-summary-table td.col-table { min-width: 112px; }
+table.tables-summary-table td.col-connector { min-width: 78px; }
+table.tables-summary-table td.col-endpoint { min-width: 128px; }
+table.tables-summary-table td.col-desc { min-width: 145px; }
 
 /* Visual Power Query Pipeline Ribbon */
 .pq-pipeline {
@@ -1452,7 +1470,7 @@ details.table-blueprint[open] > summary {
 .lineage-app.is-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 9985;
+  z-index: 9400; /* below the X-Ray drawer (9500) */
   height: 100vh;
   border-radius: 0;
 }
@@ -1492,7 +1510,7 @@ body.lin-fullscreen-lock { overflow: hidden; }
   font-weight: 600;
   cursor: pointer;
 }
-.lin-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.lin-pill.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .lin-nav-list {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -1647,7 +1665,7 @@ body.lin-fullscreen-lock { overflow: hidden; }
   cursor: pointer;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   transition: filter 0.12s ease, transform 0.1s ease;
 }
 .publish-top-btn:hover { filter: brightness(1.08); }
@@ -2063,7 +2081,7 @@ details.section-accordion[open] > summary {
 }
 .xray-broken-stepper button {
   border: none;
-  background: rgba(185, 28, 28, 0.12);
+  background: var(--surface);
   color: var(--bad);
   border-radius: 999px;
   padding: 1px 7px;
@@ -2156,7 +2174,7 @@ details.section-accordion[open] > summary {
 }
 .pbi-scope-seg button.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .publish-grid {
   display: grid;
@@ -2242,6 +2260,15 @@ details.section-accordion[open] > summary {
 /* Clean A4 / Letter Print & PDF Stylesheet */
 @media print {
   @page { margin: 12mm 10mm; }
+  /* Always light ink, also when the dark theme is on */
+  :root, [data-theme="dark"] {
+    color-scheme: light;
+    --bg: #fff; --surface: #fff; --surface-alt: #eef3f9; --fg: #0f172a; --fg-muted: #526077; --border: #dce3ee; --accent: #0b63ce; --accent-soft: #e7f0fd; --on-accent: #fff;
+    --fact: #0b63ce; --fact-soft: #e8f1fd; --dim: #0f766e; --dim-soft: #e6f6f4; --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7; --bad: #b91c1c; --bad-bg: #fee2e2;
+    --code-bg: #f8fafc; --code-fg: #1e293b; --code-border: #dce4f0; --code-accent-bar: #93c5fd; --tok-kw: #0550ae; --tok-fn: #6d28d9; --tok-str: #116329; --tok-cmt: #64748b; --shadow: none;
+  }
+  /* A running colour transition would put the dark colours on paper */
+  *, *::before, *::after { transition: none !important; animation: none !important; }
   html, body {
     background: #ffffff !important;
     color: #0f172a !important;
@@ -2266,6 +2293,7 @@ details.section-accordion[open] > summary {
   table.data-table:has(#boundReportsBody) {
     table-layout: auto !important;
   }
+  .lineage-app.is-fullscreen { position: static !important; }
   .lineage-app {
     display: block !important;
     height: auto !important;
@@ -2340,6 +2368,31 @@ details.section-accordion[open] > summary {
   #daxCardsContainer {
     display: block !important;
   }
+  /* The Executive Summary lists the measures; the Full Technical Blueprint prints every DAX card */
+  html[data-print-preset="exec"] #daxListContainer {
+    display: block !important;
+  }
+  html[data-print-preset="exec"] #daxCardsContainer {
+    display: none !important;
+  }
+  /* A table wider than the paper makes the browser shrink the whole PDF, so these must fit on A4 */
+  .doc-main table.data-table { font-size: 10.5px !important; }
+  .doc-main table.tables-summary-table { font-size: 10px !important; width: 100% !important; }
+  .doc-main table.tables-summary-table th, .doc-main table.tables-summary-table td {
+    min-width: 0 !important; padding: 4px 5px !important; white-space: normal !important; overflow-wrap: break-word !important;
+  }
+  .doc-main table.tables-summary-table td.col-endpoint { overflow-wrap: anywhere !important; min-width: 104px !important; }
+  .doc-main table.tables-summary-table td.col-num, .doc-main table.tables-summary-table td.col-size, .doc-main table.tables-summary-table td.col-share { white-space: nowrap !important; }
+  .doc-main table.tables-summary-table td.col-table { min-width: 84px !important; }
+  .doc-main table.tables-summary-table td.col-table, .doc-main table.tables-summary-table td.col-table :is(a, b) { overflow-wrap: anywhere !important; }
+  .doc-main table.tables-summary-table td:nth-child(6) { min-width: 86px !important; overflow-wrap: anywhere !important; }
+  .doc-main table.data-table:not(.tables-summary-table) :is(td, td b, td code, td a) { overflow-wrap: anywhere !important; }
+  .doc-main .table-blueprint table.data-table td:nth-child(2) :is(code, b, a), .doc-main .table-blueprint table.data-table td:nth-child(2) { overflow-wrap: normal !important; }
+  table.data-table .badge { white-space: normal !important; overflow-wrap: break-word !important; max-width: 100%; }
+  table.fixed-table td { padding-left: 5px !important; padding-right: 5px !important; }
+  table.fixed-table .badge { font-size: 9px !important; padding: 2px 5px !important; }
+  .doc-main #daxListContainer table.data-table :is(th, td) { padding: 4px 5px !important; font-size: 10px !important; }
+  .doc-main #daxListContainer table.data-table td :is(a, b, code) { font-size: 9.5px !important; overflow-wrap: anywhere !important; }
   .measure-card .code-block pre {
     max-height: none !important;
     overflow: visible !important;
@@ -2399,7 +2452,7 @@ details.section-accordion[open] > summary {
 .star-shell.is-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 9990;
+  z-index: 9400; /* below the X-Ray drawer (9500) */
   border-radius: 0;
   margin: 0;
   display: flex;
@@ -2442,8 +2495,9 @@ body.star-fullscreen-lock { overflow: hidden; }
 .star-pill.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
+.star-pill:hover span, .star-pill.active span { opacity: 1 !important; }
 .star-actions {
   display: flex;
   align-items: center;
@@ -2634,7 +2688,7 @@ details.dax-folder-details > summary:hover { background: var(--surface-alt); }
   width: 100%;
   max-height: 380px;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -2698,7 +2752,7 @@ details.principals-details > summary::-webkit-details-marker { display: none; }
 }
 .xray-trigger-btn:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   text-decoration: none;
 }
 .dep-chip.xray-chip {
@@ -2802,6 +2856,8 @@ body.xray-open-lock {
 }
 .xray-explorer {
   display: grid;
+  /* Never let the scrolling drawer body squeeze tall pages or the stacked narrow layout */
+  flex-shrink: 0;
   grid-template-columns: 205px minmax(0, 1fr) 280px;
   min-height: 410px;
   background: var(--surface);
@@ -2874,6 +2930,7 @@ body.xray-open-lock {
   flex-direction: column;
   justify-content: center;
   min-width: 0;
+  container: xray-canvas / inline-size;
 }
 .xray-canvas-caption {
   display: flex;
@@ -2884,6 +2941,45 @@ body.xray-open-lock {
   font-size: 11.5px;
   color: var(--fg-muted);
   margin-bottom: 8px;
+}
+.xray-canvas-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+@container xray-canvas (max-width: 640px) {
+  .xray-canvas-hint { display: none; }
+}
+.xray-mode-toggle {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+}
+.xray-mode-toggle button {
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 9px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.xray-mode-toggle button:hover { color: var(--fg); }
+.xray-mode-toggle button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+}
+.xray-mode-toggle button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .xray-svg-wrap {
   width: 100%;
@@ -2904,6 +3000,9 @@ body.xray-open-lock {
   stroke: var(--accent) !important;
   stroke-width: 3px !important;
 }
+.xray-look-svg .xray-vis-group:hover rect.vis-box { stroke: var(--accent); stroke-width: 1.6px; }
+.xray-look-svg .xray-vis-group.is-selected rect.vis-box { stroke-width: 2px !important; }
+.xray-look-broken.is-pulse { animation: xrayPulseRed 1.1s ease-out 2; }
 .xray-inspector-pane {
   border-left: 1px solid var(--border);
   padding: 13px 14px;

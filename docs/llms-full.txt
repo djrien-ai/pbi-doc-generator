@@ -1,6 +1,6 @@
 # Power BI & Microsoft Fabric Doc Generator (pbi-doc-generator) - Full Technical Reference
 
-> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric multi-workspace offline searchable documentation tool (PBIX, PBIP/TMDL, model.bim, PBIR, Excel & live workspaces) with Model Memory, Broken Visuals, 16:9 Report X-Ray, Refresh Reliability, End-to-End Medallion Lineage, Safe Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.3.0).
+> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric multi-workspace offline searchable documentation tool (PBIX, PBIP/TMDL, model.bim, PBIR, Excel & live workspaces) with Model Memory, Broken Visuals, 16:9 Report X-Ray (Metadata-Based Report Look), Refresh Reliability, End-to-End Medallion Lineage, Safe Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.3.1).
 
 - Canonical Package / MCP Server Key: `pbi-doc-generator`
 - Official MCP Registry Name: `io.github.djrien-ai/pbi-doc-generator`
