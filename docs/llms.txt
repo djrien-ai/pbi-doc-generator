@@ -1,6 +1,6 @@
 # Power BI & Microsoft Fabric Doc Generator (pbi-doc-generator)
 
-> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric Model Memory, Broken Visuals, 16:9 Report X-Ray, Refresh Reliability, End-to-End Medallion Lineage, Safe Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.3.0).
+> 100% local, zero-admin, MIT open-source Power BI & Microsoft Fabric documentation tool (PBIX, PBIP/TMDL, Excel & multi-workspace) with Model Memory, Broken Visuals, 16:9 Report X-Ray, Refresh Reliability, End-to-End Medallion Lineage, Safe Tabular Editor .csx Cleanup, DEV vs. PROD Diff, and 14-Tool Local MCP Server (v1.3.0).
 
 `pbi-doc-generator` scans local files (`.pbix`, `.pbip`, `TMDL`, `PBIR`, Excel `.xlsx`, Fabric Git folders) and multi-workspace Power BI / Microsoft Fabric estates completely locally and read-only (`PowerBiReadOnlyClient`, zero telemetry, zero Tenant Admin permissions). Install via `pip install pbi-doc-generator` or download the zero-Python Windows Portable `.zip`.
 

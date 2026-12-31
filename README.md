@@ -1,4 +1,4 @@
-# Power BI & Fabric Model Memory, Broken Visuals, Lineage & Offline Docs
+# pbi-doc-generator: Open-Source Power BI & Fabric Documentation, Lineage, Memory & MCP Tool
 
 [![PyPI version](https://img.shields.io/pypi/v/pbi-doc-generator?color=025DA4&label=PyPI)](https://pypi.org/project/pbi-doc-generator/)
 [![CI](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/djrien-ai/pbi-doc-generator/actions/workflows/ci.yml)
@@ -9,7 +9,7 @@
 
 [**Live Interactive Demo**](https://djrien-ai.github.io/pbi-doc-generator/) &bull; [**Download Windows `.zip` (No Python)**](https://github.com/djrien-ai/pbi-doc-generator/releases/latest/download/PBI_Doc_Generator_Windows_Portable.zip) &bull; [**Quick Start (`pip install`)**](#quick-start) &bull; [**Ask AI (Copilot / Claude MCP)**](#talk-to-your-power-bi-estate-local-mcp-server) &bull; [**Compare**](#how-it-compares) &bull; [**FAQ**](#frequently-asked-questions) &bull; [**Security**](https://github.com/djrien-ai/pbi-doc-generator/blob/main/SECURITY.md) &bull; [**Roadmap**](https://github.com/djrien-ai/pbi-doc-generator/blob/main/ROADMAP.md)
 
-**Audit entire Power BI & Microsoft Fabric workspaces locally in minutes.** See which tables and columns use the most memory without opening another tool, pinpoint broken report visuals and active broken filters, clean up unused fields safely with Tabular Editor `.csx`, track refresh reliability, trace SQL/Dataflow/Fabric Notebook lineage to exact visuals, diff `DEV` vs. `PROD` in CI, and query your estate through a **14-tool local MCP server** (`Copilot`, `Claude`, `Cursor`). Zero Tenant Admin, zero cloud upload, MIT open source.
+**Free, open-source Power BI & Microsoft Fabric documentation and audit tool for `.pbix`, `.pbip`/`TMDL`, `.xlsx` and live workspaces.** Generate an offline interactive documentation portal (tables, columns, relationships, DAX, Power Query M, RLS, Star Schemas, Word/PDF/Markdown exports), see which tables and columns use the most memory, pinpoint broken report visuals and active broken filters, clean up unused fields safely with Tabular Editor `.csx`, track refresh reliability, trace SQL/Dataflow/Fabric Notebook lineage to exact visuals, diff `DEV` vs. `PROD` in CI, and query your estate through a **14-tool local MCP server** (`Copilot`, `Claude`, `Cursor`). Zero Tenant Admin, zero cloud upload, MIT open source.
 
 <p align="center">
   <a href="https://djrien-ai.github.io/pbi-doc-generator/">
