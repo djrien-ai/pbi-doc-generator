@@ -5,6 +5,7 @@ Ensures API keys, tokens, SAS signatures, and passwords never leak into HTML pag
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 
@@ -36,6 +37,20 @@ def slugify(value: str) -> str:
     """Turn a model, table, or measure name into a clean URL/HTML anchor slug."""
     cleaned = re.sub(r"[^a-z0-9]+", "-", (value or "").lower()).strip("-")
     return cleaned or "item"
+
+
+def anchor_id(prefix: str, *parts: str) -> str:
+    """HTML id for a table or measure. Names that lose characters in the slug ('Sales %') get a short hash, so 'Sales' keeps its own id."""
+    base = prefix + slugify("-".join(p or "" for p in parts))
+    if any(slugify(p).replace("-", " ") != (p or "").lower() for p in parts):
+        base += "-" + hashlib.sha1("\x1f".join(p or "" for p in parts).lower().encode("utf-8")).hexdigest()[:6]
+    return base
+
+
+def old_anchor_attr(prefix: str, *parts: str) -> str:
+    """` data-old-id="..."` with the id used before v1.3.1 when that was different, so saved links keep working."""
+    old = prefix + slugify("-".join(p or "" for p in parts))
+    return "" if old == anchor_id(prefix, *parts) else f' data-old-id="{old}"'
 
 
 def safe_filename(value: str) -> str:

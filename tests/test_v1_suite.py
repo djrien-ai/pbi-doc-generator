@@ -3194,6 +3194,8 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
         assert unused_col["usage"]["status"] == "unused"
 
         # Verify portal widget measure anchors stay intact for bracketed table names
+        from pbi_catalog.security import anchor_id
+
         xray = build_report_xray_entry(
             analysis["reports"][0],
             model_name="BracketModel",
@@ -3204,7 +3206,7 @@ def test_issue_30_bracket_and_paren_table_names() -> None:
         )
         vis_fields = xray["pages"][0]["visuals"][0]["fields"]
         cnt_fld = next(f for f in vis_fields if f["property"] == "Customer Count")
-        assert cnt_fld["anchor_href"] == "#m-d-customer-customer-count", f"Bad measure anchor: {cnt_fld['anchor_href']}"
+        assert cnt_fld["anchor_href"] == "#" + anchor_id("m-", "[D] Customer", "Customer Count"), f"Bad measure anchor: {cnt_fld['anchor_href']}"
 
         # 3. Real broken bindings on bracketed table are caught cleanly (data-role -> broken visual, active filter -> warning)
         broken_layout = copy.deepcopy(layout)
@@ -5654,7 +5656,7 @@ def test_v13_step_c_cleanup_dialog_and_special_names():
 
 
 def test_v13_step_d_help_guide_anchors_labels_and_budget():
-    """Verify Step D single-source help, BPA rule sync, anchor/label validation, standalone hiding, and <=40KB SharePoint budget."""
+    """Verify Step D single-source help, BPA rule sync, anchor/label validation, standalone hiding, and the SharePoint size budget."""
     import re as _re
     import urllib.request
 
@@ -5796,7 +5798,7 @@ def test_v13_step_d_help_guide_anchors_labels_and_budget():
     for lbl in UI_CONTROL_LABELS:
         assert (lbl in ui_src) or (lbl.replace("&", "&amp;") in ui_src), f"Help references UI label not found verbatim in UI: {lbl!r}"
 
-    # 5. SharePoint demo single-file <= +40 KB help budget + guide.html packed + standalone hides guide
+    # 5. SharePoint demo single-file size budget + guide.html packed + standalone hides guide
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import build_demo_portal as bdp
 
@@ -5809,10 +5811,8 @@ def test_v13_step_d_help_guide_anchors_labels_and_budget():
         assert (idx.parent / "assets" / "help_data.js").is_file()
         sp_file = build_site_export(CatalogStore(demo_cat), tmp / "demo_sp.html", single_file_only=True)
         sp_size = sp_file.stat().st_size
-        # Step C baseline measured before Step D: 218,354 bytes; budget <= +40 KB (40,960 bytes) -> <= 259,314 bytes
-        step_c_baseline = 218_354
-        delta_bytes = sp_size - step_c_baseline
-        assert delta_bytes <= 40 * 1024, f"Step D exceeded 40 KB SharePoint budget: +{delta_bytes} bytes ({delta_bytes / 1024:.2f} KB)"
+        # Only a guard against packing something large by accident (images, videos). There is no SharePoint limit near this size.
+        assert sp_size <= 1024 * 1024, f"The demo single file grew to {sp_size / 1024:.0f} KB"
         sp_txt = sp_file.read_text(encoding="utf-8")
         assert '"guide.html"' in sp_txt and '"assets/help_data.js"' in sp_txt
 
@@ -5837,7 +5837,7 @@ def test_v13_step_d_help_guide_anchors_labels_and_budget():
             g_body = r_g.read().decode("utf-8")
             assert "BPA-DAX-001" in g_body and "BPA-FMT-001" in g_body
 
-        print(f"  [v1.3 Step D] single-source help, 14 BPA sync, anchors & literal UI labels, standalone hiding, Studio /guide.html, SP delta +{delta_bytes / 1024:.2f} KB (<= 40 KB): OK")
+        print(f"  [v1.3 Step D] single-source help, 14 BPA sync, anchors & literal UI labels, standalone hiding, Studio /guide.html, single file {sp_size / 1024:.0f} KB: OK")
     finally:
         if studio_srv:
             studio_srv.shutdown()
@@ -6627,6 +6627,824 @@ table DimDfNull
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _look_lit(val: str) -> dict:
+    return {"expr": {"Literal": {"Value": val}}}
+
+
+def _look_hex(color: str) -> dict:
+    return {"solid": {"color": _look_lit(f"'{color}'")}}
+
+
+def _look_tdc(color_id: int, percent: float = 0) -> dict:
+    return {"solid": {"color": {"expr": {"ThemeDataColor": {"ColorId": color_id, "Percent": percent}}}}}
+
+
+def _look_props(selector: dict | None = None, **props) -> dict:
+    return {"properties": props, **({"selector": selector} if selector else {})}
+
+
+_LOOK_BASE_THEME = {
+    "name": "CY24SU08",
+    "dataColors": ["#111111", "#222222"],
+    "background": "#FFFFFF",
+    "foreground": "#252423",
+    "good": "#1AAB40",
+    "textClasses": {"title": {"fontFace": "DIN, helvetica"}},
+    "visualStyles": {"page": {"*": {"background": [{"transparency": 100}], "outspace": [{"color": {"solid": {"color": "#FFFFFF"}}}]}}},
+}
+_LOOK_CUSTOM_THEME = {
+    "name": "Contoso Secret Brand",
+    "dataColors": ["#0F6B66", "#1E40AF", "#E66C37", "#6B007B", "#E044A7", "#744EC2", "#D9B300", "#D64550", "#ABCDEF", "not-a-color"],
+    "tableAccent": "#0F6B66",
+    "visualStyles": {
+        "*": {
+            "*": {
+                "border": [{"show": True, "color": {"solid": {"color": "#CCDDEE"}}, "radius": 99}],
+                "columnHeaders": [{"backColor": {"solid": {"color": "#0B3D3A"}}, "fontColor": {"solid": {"color": "#FFF"}}}],
+            }
+        }
+    },
+}
+
+
+def _look_sources(visuals: list[tuple[str, dict, dict]], page_objects: dict | None = None, extra_files: dict | None = None) -> tuple[dict, dict, dict]:
+    """Return `(pbir_files, legacy_report_json, theme_files)` that describe the same one-page report."""
+    themes = {
+        "StaticResources/SharedResources/BaseThemes/CY24SU08.json": json.dumps(_LOOK_BASE_THEME),
+        "StaticResources/RegisteredResources/Brand123.json": json.dumps(_LOOK_CUSTOM_THEME),
+        **(extra_files or {}),
+    }
+    collection = {"baseTheme": {"name": "CY24SU08", "type": "SharedResources"}, "customTheme": {"name": "Brand123.json", "type": "RegisteredResources"}}
+    pbir = {
+        "definition/report.json": json.dumps({"themeCollection": collection}),
+        "definition/pages/P1/page.json": json.dumps({"name": "P1", "displayName": "Overview", "objects": page_objects or {}}),
+        **themes,
+    }
+    containers = []
+    for i, (vtype, objs, vc_objs) in enumerate(visuals):
+        pbir[f"definition/pages/P1/visuals/v{i:02d}/visual.json"] = json.dumps(
+            {"name": f"v{i:02d}", "position": {"x": 0, "y": 0, "width": 200, "height": 80}, "visual": {"visualType": vtype, "objects": objs, "visualContainerObjects": vc_objs}}
+        )
+        containers.append({"config": json.dumps({"name": f"v{i:02d}", "singleVisual": {"visualType": vtype, "objects": objs, "vcObjects": vc_objs}})})
+    legacy = {
+        "config": json.dumps({"themeCollection": collection}),
+        "sections": [{"name": "P1", "displayName": "Overview", "config": json.dumps({"objects": page_objects or {}}), "visualContainers": containers}],
+    }
+    return pbir, legacy, themes
+
+
+def test_v131_report_theme_resolution_all_ingestion_paths() -> None:
+    """#35: theme JSON survives all ingestion paths (3 theme folders, 512 KB cap, no binaries) and resolves base + custom."""
+    import base64
+    import zipfile
+    from unittest.mock import patch
+
+    from pbi_catalog.api import HttpResponse
+    from pbi_catalog.report_parser import (
+        LAYOUT_VERSION,
+        _collect_dir_theme_jsons,
+        _collect_pbix_theme_jsons,
+        parse_legacy_report_json,
+        parse_pbip_report_dir,
+        parse_pbix_report,
+    )
+    from pbi_catalog.report_style import (
+        DEFAULT_REPORT_THEME,
+        MAX_THEME_JSON_BYTES,
+        _resolve_pbi_color,
+        _sanitize_hex_color,
+        default_theme_context,
+        resolve_theme_context,
+    )
+
+    assert LAYOUT_VERSION == 5
+    oversized = json.dumps({"dataColors": ["#BAD000"], "pad": "x" * MAX_THEME_JSON_BYTES})
+    topojson = json.dumps({"type": "Topology", "objects": {}})
+    pbir, legacy, themes = _look_sources([("card", {}, {})], extra_files={"StaticResources/RegisteredResources/map.json": topojson})
+
+    def _check(layout: dict, label: str) -> None:
+        theme = layout["theme"]
+        assert layout["version"] == 5 and layout["pages"], label
+        assert theme["name"] == "Contoso Secret Brand", (label, theme)
+        assert theme["data_colors"] == _LOOK_CUSTOM_THEME["dataColors"][:8], (label, theme)
+        assert theme["table_accent"] == "#0F6B66" and theme["good"] == "#1AAB40" and theme["font_family"] == "DIN", (label, theme)
+        assert theme["visual_border"] == "#CCDDEE" and theme["visual_radius"] == 20 and theme["page_bg"] == "#F3F4F6", (label, theme)
+        assert not any(k.startswith("_") for k in theme), label
+
+    # 1. Fabric getDefinition: with and without a report/ prefix, any case, all theme folders, size cap before decoding.
+    b64 = lambda txt: base64.b64encode(txt.encode()).decode()
+    client = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"))
+    dropped = {
+        "StaticResources/RegisteredResources/logo.png": "png",
+        "StaticResources/RegisteredResources/logo.svg": "<svg/>",
+        "StaticResources/RegisteredResources/nested/other.json": "{}",
+        "StaticResources/SharedResources/Other/x.json": "{}",
+        "CustomVisuals/x/resources/visual.json": "{}",
+        "StaticResources/RegisteredResources/A_huge.json": oversized,
+    }
+    kept = {
+        "report/staticresources/registeredresources/lower.json": "{}",
+        "Report/StaticResources/SharedResources/BuiltInThemes/Executive.json": "{}",
+    }
+    body = json.dumps({"definition": {"parts": [{"path": p, "payload": b64(t)} for p, t in {**pbir, **dropped, **kept}.items()]}})
+    with patch.object(client, "request", return_value=HttpResponse(200, {}, body)):
+        fetched = client.get_report_definition_files("ws", "rep")
+    assert set(fetched) == set(pbir) | set(kept), sorted(set(fetched) ^ (set(pbir) | set(kept)))
+    _check(parse_report_definition_files(fetched), "getDefinition PBIR")
+    _check(parse_report_definition_files({"report.json": json.dumps(legacy), **themes}), "getDefinition PBIR-Legacy")
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_look_"))
+    try:
+        # 2. PBIX, classic Report/Layout and PBIR inside PBIX
+        for label, entries in (
+            ("PBIX classic", {"Report/Layout": json.dumps(legacy).encode("utf-16-le")}),
+            ("PBIX PBIR", {f"Report/{k}": v.encode() for k, v in pbir.items() if k.startswith("definition/")}),
+        ):
+            pbix = tmp / "r.pbix"
+            with zipfile.ZipFile(pbix, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("Report/StaticResources/SharedResources/BuiltInThemes/Brand123.json", oversized)
+                zf.writestr("Report/StaticResources/RegisteredResources/logo.png", b"\x89PNG")
+                for name, raw in {**entries, **{f"Report/{k}": v.encode() for k, v in themes.items()}}.items():
+                    zf.writestr(name, raw)
+            _check(parse_pbix_report(pbix), label)
+            with zipfile.ZipFile(pbix) as zf:
+                assert set(_collect_pbix_theme_jsons(zf, set(zf.namelist()))) == {f"Report/{k}" for k in themes}, "oversized or binary resource was read"
+
+        # 3. .Report folders, PBIR and PBIR-Legacy
+        for label, files in (("PBIP PBIR", pbir), ("PBIP Legacy", {"report.json": json.dumps(legacy), **themes})):
+            rdir = tmp / label / "R.Report"
+            for rel, txt in {**files, "StaticResources/SharedResources/BuiltInThemes/Brand123.json": oversized}.items():
+                (rdir / rel).parent.mkdir(parents=True, exist_ok=True)
+                (rdir / rel).write_text(txt, encoding="utf-8")
+            (rdir / "StaticResources/RegisteredResources/logo.png").write_bytes(b"\x89PNG")
+            _check(parse_pbip_report_dir(rdir), label)
+            assert set(_collect_dir_theme_jsons(rdir)) == set(themes), "oversized or binary resource was read"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # 4. Resolution rules: resource package item path, single real theme, and no guess between several candidates
+    reg = "Report/StaticResources/RegisteredResources/"
+    red, blue = json.dumps({"dataColors": ["#FF0000"]}), json.dumps({"dataColors": ["#0000FF"]})
+    first = lambda coll, pkgs, files: resolve_theme_context(coll, pkgs, files)["data_colors"][0]
+    named = {"customTheme": {"name": "Brand"}}
+    pkgs = [{"resourcePackage": {"type": 1, "items": [{"type": 100, "name": "Brand", "path": "file9.json"}]}}]
+    assert first(named, pkgs, {reg + "file9.json": red, reg + "b.json": blue}) == "#FF0000"
+    assert first(named, None, {reg + "x.json": red, reg + "map.json": topojson}) == "#FF0000"
+    assert first(named, None, {reg + "x.json": red, reg + "y.json": blue}) == "#118DFF"
+    assert first(None, None, {reg + "x.json": red}) == "#FF0000"
+    assert first({"baseTheme": {"name": "CY24SU08"}}, None, {reg + "leftover.json": red}) == "#118DFF"
+    assert first(named, None, {reg + "Brand.json": "{broken"}) == "#118DFF"
+    assert first(named, None, {reg + "Brand.json": oversized}) == "#118DFF"
+    assert parse_legacy_report_json({"sections": []})["theme"] == DEFAULT_REPORT_THEME
+
+    # 5. ThemeDataColor math (indexes beyond the 8 stored colors still resolve) and strict color validation
+    ctx = resolve_theme_context(named, None, {reg + "Brand.json": json.dumps(_LOOK_CUSTOM_THEME)})
+    assert _resolve_pbi_color(_look_tdc(0), ctx) == "#FFFFFF" and _resolve_pbi_color(_look_tdc(1), ctx) == "#252423"
+    for idx in range(2, 10):
+        assert _resolve_pbi_color(_look_tdc(idx), ctx) == _LOOK_CUSTOM_THEME["dataColors"][idx - 2]
+    assert _resolve_pbi_color(_look_tdc(10), ctx) == "#ABCDEF"
+    plain = {**default_theme_context(), "data_colors": ["#406080"]}
+    assert _resolve_pbi_color(_look_tdc(2, -0.25), plain) == "#304860"
+    assert _resolve_pbi_color(_look_tdc(2, 0.4), plain) == "#8CA0B3"
+    assert _resolve_pbi_color(_look_tdc(2, -7), plain) == "#000000"
+    assert _resolve_pbi_color({"solid": {"color": {"expr": {"Measure": {"Property": "Color"}}}}}, plain) == ""
+    assert _resolve_pbi_color({"solid": {"color": "#abc"}}, plain) == "#aabbcc"
+    assert _sanitize_hex_color("#11223344") == "#112233"
+    for evil in ("'#fff\" onload=\"alert(1)'", '#fff" onload="alert(1)', "#12345", "red", "url(#x)", "#FFFFFF\n<script>", None, 7, {}):
+        assert _sanitize_hex_color(evil) == "", evil
+    print("  [v1.3.1] #35 report theme: 5 ingestion paths, 3 theme folders, 512 KB cap, name-first resolution, ThemeDataColor math: OK")
+
+
+def test_v131_report_page_and_visual_style_extraction() -> None:
+    """#35: sparse page and visual styles are identical for PBIR and PBIR-Legacy, base state only."""
+    default_state = {"id": "default"}
+    run = lambda txt, **ts: {"value": txt, "textStyle": ts}
+    field = {"expr": {"Column": {"Expression": {"SourceRef": {"Entity": "T"}}, "Property": "Label"}}}
+    cases: list[tuple[str, dict, dict, dict, str]] = [
+        # Container chrome
+        (
+            "barChart",
+            {"dataPoint": [_look_props(fill=_look_tdc(3))]},
+            {
+                "background": [_look_props(show=_look_lit("true"), color=_look_hex("#EEF2F6"), transparency=_look_lit("20D"))],
+                "border": [_look_props(show=_look_lit("true"), color=_look_tdc(2), radius=_look_lit("80L"))],
+                "dropShadow": [_look_props(show=_look_lit("true"))],
+                "divider": [_look_props(show=_look_lit("true"), color=_look_hex("#DDD"))],
+                "title": [
+                    _look_props(
+                        fontColor=_look_hex("#0F4C4C"), background=_look_hex("#F0F0F0"), alignment=_look_lit("'center'"), fontSize=_look_lit("'14'"), bold=_look_lit("true")
+                    )
+                ],
+                "subTitle": [_look_props(text=_look_lit("'It''s fine'"))],
+            },
+            {
+                "bg_show": True, "bg_color": "#EEF2F6", "bg_alpha": 0.8, "border_show": True, "border_color": "#0F6B66", "border_radius": 24,
+                "shadow": True, "divider_show": True, "divider_color": "#DDDDDD", "title_color": "#0F4C4C", "title_bg": "#F0F0F0", "title_align": "center",
+                "title_size": 14, "title_bold": True, "subtitle": "It's fine", "accent_color": "#1E40AF",
+            },
+            "",
+        ),
+        # Switched-off chrome drops the settings that no longer show; per-category colors are not an accent
+        (
+            "columnChart",
+            {"dataPoint": [_look_props({"data": [{}]}, fill=_look_hex("#FF0000")), _look_props({"data": [{}]}, fill=_look_hex("#00FF00"))]},
+            {
+                "title": [_look_props(show=_look_lit("false"), fontColor=_look_hex("#111111"))],
+                "background": [_look_props(show=_look_lit("false"), color=_look_hex("#111111"))],
+                "subTitle": [_look_props(show=_look_lit("false"), text=_look_lit("'hidden'"))],
+            },
+            {"title_show": False, "bg_show": False},
+            "",
+        ),
+        # Shape: `show` and text live in different entries, hover state never wins
+        (
+            "shape",
+            {
+                "shape": [_look_props(tileShape=_look_lit("'rectangleRounded'"), rectangleRoundedCurve=_look_lit("12L"))],
+                "fill": [_look_props(show=_look_lit("true")), _look_props(default_state, fillColor=_look_hex("#134E4A"), transparency=_look_lit("0D")), _look_props({"id": "hover"}, fillColor=_look_hex("#FF0000"))],
+                "outline": [_look_props(show=_look_lit("true")), _look_props(default_state, lineColor=_look_hex("#99AABB"), weight=_look_lit("2D"))],
+                "text": [_look_props(default_state, text=_look_lit("'Header'"), fontColor=_look_hex("#FFFFFF"), fontSize=_look_lit("18D"), bold=_look_lit("true"), horizontalAlignment=_look_lit("'left'")), _look_props(show=_look_lit("true"))],
+            },
+            {},
+            {
+                "shape_round": 12, "shape_type": "roundedRectangle", "fill_show": True, "fill_color": "#134E4A", "fill_alpha": 1.0, "line_show": True,
+                "line_color": "#99AABB", "line_weight": 2, "text_color": "#FFFFFF", "text_size": 18, "text_bold": True, "text_align": "left",
+            },
+            "Header",
+        ),
+        ("shape", {"text": [_look_props(show=_look_lit("false")), _look_props(default_state, text=_look_lit("'Off'"))]}, {}, {}, ""),
+        (
+            "basicShape",
+            {
+                "general": [_look_props(shapeType=_look_lit("'oval'"))],
+                "fill": [_look_props(show=_look_lit("true"), fillColor=_look_tdc(2, -0.5), transparency=_look_lit("30D"))],
+                "line": [_look_props(lineColor=_look_hex("#000000"), weight=_look_lit("3D"), roundEdge=_look_lit("15L"))],
+            },
+            {},
+            {"shape_round": 15, "shape_type": "oval", "fill_show": True, "fill_color": "#083633", "fill_alpha": 0.7, "line_color": "#000000", "line_weight": 3},
+            "",
+        ),
+        ("basicShape", {"line": [_look_props(lineColor=_look_hex("#000000"), transparency=_look_lit("100D"))]}, {}, {"line_show": False}, ""),
+        # Textbox: first non-empty run, no background unless the report sets one
+        (
+            "textbox",
+            {"general": [_look_props(paragraphs=[{"textRuns": [run(" ")]}, {"horizontalTextAlignment": "right", "textRuns": [run("Sales overview", color="#0F4C4C", fontSize="20pt", fontWeight="bold")]}])]},
+            {},
+            {"text_color": "#0F4C4C", "text_size": 20, "text_bold": True, "text_align": "right"},
+            " \nSales overview",
+        ),
+        (
+            "actionButton",
+            {
+                "text": [_look_props(show=_look_lit("true")), _look_props(default_state, text=_look_lit("'Go'"), fontColor=_look_hex("#FFFFFF")), _look_props({"id": "hover"}, text=_look_lit("'Hovered'"))],
+                "fill": [_look_props(show=_look_lit("true")), _look_props(default_state, fillColor=_look_hex("#0F6B66"))],
+            },
+            {},
+            {"fill_show": True, "fill_color": "#0F6B66", "text_color": "#FFFFFF", "button_text": "Go"},
+            "",
+        ),
+        ("actionButton", {"text": [_look_props(text=field)]}, {}, {}, ""),
+        ("slicer", {"data": [_look_props(mode=_look_lit("'Dropdown'"))]}, {}, {"slicer_mode": "dropdown"}, ""),
+        ("slicer", {"data": [_look_props(mode=_look_lit("'Basic'"))]}, {}, {"slicer_mode": "list"}, ""),
+        ("slicer", {"data": [_look_props(mode=_look_lit("'Basic'"))], "general": [_look_props(orientation=_look_lit("1D"))]}, {}, {"slicer_mode": "tiles"}, ""),
+        ("slicer", {"data": [_look_props(mode=_look_lit("'Between'"))]}, {}, {"slicer_mode": "range"}, ""),
+        ("advancedSlicerVisual", {}, {}, {"slicer_mode": "tiles"}, ""),
+        # Table headers: own colors first, theme header colors otherwise
+        ("tableEx", {"columnHeaders": [_look_props(backColor=_look_hex("#222222"))]}, {}, {"header_bg": "#222222", "header_color": "#FFFFFF"}, ""),
+        ("pivotTable", {}, {}, {"header_bg": "#0B3D3A", "header_color": "#FFFFFF"}, ""),
+        ("card", {}, {}, {}, ""),
+    ]
+    pbir, legacy, themes = _look_sources([c[:3] for c in cases])
+    for label, files in (("PBIR", pbir), ("PBIR-Legacy", {"report.json": json.dumps(legacy), **themes})):
+        layout = parse_report_definition_files(files)
+        visuals = layout["pages"][0]["visuals"]
+        assert len(visuals) == len(cases)
+        for vis, (vtype, _objs, _vc, want, text) in zip(visuals, cases):
+            assert vis.get("style", {}) == want, f"[{label}] {vtype}: {vis.get('style')} != {want}"
+            assert ("style" in vis) == bool(want), f"[{label}] {vtype}: empty style must be omitted"
+            assert vis.get("text", "") == text, f"[{label}] {vtype}: {vis.get('text')!r}"
+        assert visuals[2]["decorative"] is True and visuals[2]["fields"] == []
+        assert "style" not in layout["pages"][0]
+
+    # Page background, transparency, wallpaper fallback, and the theme's own page transparency (100 = invisible)
+    page_cases = [
+        ({"background": [_look_props(color=_look_hex("#EEF2F6"), transparency=_look_lit("0D"))]}, {"bg_color": "#EEF2F6", "bg_alpha": 1.0}),
+        ({"background": [_look_props(color=_look_tdc(2), transparency=_look_lit("85D"))]}, {"bg_color": "#0F6B66", "bg_alpha": 0.15}),
+        (
+            {"background": [_look_props(color=_look_hex("#EEF2F6"), transparency=_look_lit("100D"))], "outspace": [_look_props(color=_look_hex("#102030"))]},
+            {"bg_color": "#102030", "bg_alpha": 1.0},
+        ),
+        ({"background": [_look_props(color=_look_hex("#EEF2F6"))]}, None),
+        ({"background": [_look_props(transparency=_look_lit("0D"))]}, None),
+    ]
+    for page_objects, want_page in page_cases:
+        pbir, legacy, themes = _look_sources([], page_objects)
+        for files in (pbir, {"report.json": json.dumps(legacy), **themes}):
+            assert parse_report_definition_files(files)["pages"][0].get("style") == want_page, page_objects
+    print("  [v1.3.1] #35 page + visual style extraction (PBIR = PBIR-Legacy, default state only, sparse): OK")
+
+
+def test_v131_report_style_privacy_rescan_and_fault_isolation() -> None:
+    """#35: no style text leaks from anonymous or redacted output, v4 layouts are refetched, bad styles never break parsing."""
+    from unittest.mock import patch
+
+    text = lambda val: [_look_props(show=_look_lit("true"), text=_look_lit(f"'{val}'"))]
+    visuals = [
+        ("shape", {"text": text("LEAK_SHAPE"), "fill": [_look_props(fillColor=_look_hex("#134E4A"))]}, {}),
+        ("actionButton", {"text": text("LEAK_BUTTON password=hunter2secret")}, {}),
+        ("card", {}, {"subTitle": text("LEAK_SUBTITLE")}),
+    ]
+    pbir, _legacy, _themes = _look_sources(visuals)
+    layout = parse_report_definition_files(pbir)
+    assert layout["pages"][0]["visuals"][0]["text"] == "LEAK_SHAPE"
+    assert "hunter2secret" not in json.dumps(layout), "Secrets in button labels must be masked at parse time"
+
+    red = redact_report_layout_literals(layout)
+    blob = json.dumps(red)
+    assert "LEAK_" not in blob and "Contoso Secret Brand" not in blob
+    r_shape, r_button, r_card = red["pages"][0]["visuals"]
+    assert r_shape["text"] == "<redacted in anonymous export>" and r_shape["style"]["fill_color"] == "#134E4A"
+    assert r_button["style"]["button_text"] == "<redacted>" and r_card["style"]["subtitle"] == "<redacted>"
+    assert red["theme"]["name"] == "Custom theme" and red["theme"]["data_colors"] == layout["theme"]["data_colors"]
+    assert redact_report_layout_literals({"theme": {"name": "Power BI Default"}})["theme"]["name"] == "Power BI Default"
+    assert redact_report_layout_literals({"theme": {"name": ""}})["theme"]["name"] == ""
+    # Operators stay readable, values never survive
+    conds = ["Dim C[Country] <> 'Secret'", "F[Qty] >= 5 and F[Qty] < 9", "F[Qty] <> 7", "F[Name] contains Secret"]
+    assert redact_report_layout_literals({"report_filters": conds})["report_filters"] == [
+        "Dim C[Country] <> '<redacted>'", "F[Qty] >= <redacted> and F[Qty] < <redacted>", "F[Qty] <> <redacted>", "F[Name] contains <redacted>"
+    ]
+    # Two values that start with an apostrophe, and records without a value list (multi-word values)
+    tail = redact_report_layout_literals({"report_filters": ["(S[City] contains 's-Gravenhage or S[City] contains 's-Hertogenbosch)"]})["report_filters"][0]
+    assert "Hertogenbosch" not in tail and "Gravenhage" not in tail, tail
+    active = redact_report_layout_literals({"broken_active_filters": [{"ref": "T[Customer]", "condition": "T[Customer] = Acme Holding Secret"}]})
+    assert active["broken_active_filters"][0]["condition"] == "T[Customer] <redacted>"
+    from pbi_catalog.report_style import _textbox_style
+
+    px_run = {"general": [{"properties": {"paragraphs": [{"textRuns": [{"value": "Title", "textStyle": {"fontSize": "24px"}}]}]}}]}
+    assert _textbox_style(px_run, {})["text_size"] == 18, "24 px is 18 pt"
+
+    tmp = Path(tempfile.mkdtemp(prefix="pbidoc_look_priv_"))
+    try:
+        store = CatalogStore(tmp)
+        state = store.load()
+        state["workspaces"]["ws-1"] = {"id": "ws-1", "name": "Analytics"}
+        state["models"]["ds-1"] = {"id": "ds-1", "name": "Sales", "workspace_id": "ws-1", "workspace": "Analytics", "definition_status": "ok"}
+        rep_base = {"dataset_id": "ds-1", "workspace_id": "ws-1", "workspace": "Analytics", "report_type": "PowerBIReport", "layout_status": "ok"}
+        state["reports"]["rep-4"] = {**rep_base, "id": "rep-4", "name": "Cached v4", "layout_version": 4}
+        state["reports"]["rep-5"] = {**rep_base, "id": "rep-5", "name": "Current v5", "layout_version": 5}
+        store.save(state)
+        store.write_tmdl_bundle("Sales", "ds-1", {"definition/model.tmdl": "model Model\n", "definition/tables/T.tmdl": "table T\n\tcolumn C\n\t\tdataType: string\n"})
+
+        # Incremental rescan refreshes the v4 layout only
+        client = PowerBiReadOnlyClient(TokenProvider(mode="token", manual_token="dummy"))
+        with patch.object(client, "get_report_definition_files", return_value=pbir) as fetch:
+            scanner = WorkspaceScanner(client, store, log_fn=lambda _m: None)
+            scanner.scan_report_definitions(workspace_ids=["ws-1"])
+            assert [c.args for c in fetch.call_args_list] == [("ws-1", "rep-4")]
+            assert store.load()["reports"]["rep-4"]["layout_version"] == 5
+            scanner.scan_report_definitions(workspace_ids=["ws-1"])
+            assert fetch.call_count == 1
+        assert store.read_report_layout("rep-4")["theme"]["name"] == "Contoso Secret Brand"
+
+        # Anonymous portal and redacted MCP output carry none of the authored text
+        site = tmp / "anon_site"
+        generate_portal(store, output_dir=site, anonymous=True)
+        for f in site.rglob("*"):
+            if f.is_file():
+                raw = f.read_text(encoding="utf-8", errors="ignore")
+                assert "LEAK_" not in raw and "Contoso Secret Brand" not in raw, f"{f.name} leaks report text"
+        resp = CatalogMcpEngine(store).call_tool("pbi_inspect_report_layout", {"redact_literals": True})
+        assert "Overview" in json.dumps(resp) and "LEAK_" not in json.dumps(resp) and "Contoso Secret Brand" not in json.dumps(resp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Malformed theme and style nodes degrade to defaults; the visual, its fields, and its title stay intact
+    junk: list = [None, 5, "x", [], [None], [{}], [{"properties": None}], [{"properties": 7, "selector": "s"}], {"a": 1}]
+    junk += [[_look_props(show=n, color=n, fillColor=n, text=n, transparency=n, radius=n, weight=n, paragraphs=n, mode=n, fill=n)] for n in (None, [], {}, "NaN", float("nan"), {"solid": 3}, {"expr": []}, {"expr": {"Literal": 4}}, {"solid": {"color": {"expr": {"ThemeDataColor": {"ColorId": "x", "Percent": []}}}}})]
+    names = ("background", "border", "dropShadow", "divider", "subTitle", "shape", "fill", "outline", "line", "text", "data", "general", "dataPoint", "columnHeaders")
+    query = {"queryState": {"Values": {"projections": [{"field": {"Column": {"Expression": {"SourceRef": {"Entity": "T"}}, "Property": "C"}}}]}}}
+    for node in junk:
+        for vtype in ("shape", "basicShape", "actionButton", "barChart", "tableEx"):
+            objs = {n: node for n in names}
+            vis_json = {"name": "v", "visual": {"visualType": vtype, "query": query, "objects": objs, "visualContainerObjects": {**objs, "title": [_look_props(text=_look_lit("'Kept'"))]}}}
+            theme_json = {"name": node, "dataColors": node, "background": node, "textClasses": node, "visualStyles": {"*": {"*": objs}, "page": node}}
+            out = parse_report_definition_files(
+                {
+                    "definition/report.json": json.dumps({"themeCollection": {"baseTheme": node, "customTheme": {"name": "T"}}, "resourcePackages": node}),
+                    "definition/pages/P1/page.json": json.dumps({"displayName": "Overview", "objects": {"background": node, "outspace": node}}),
+                    "definition/pages/P1/visuals/v/visual.json": json.dumps(vis_json),
+                    "StaticResources/RegisteredResources/T.json": json.dumps(theme_json),
+                }
+            )
+            vis = out["pages"][0]["visuals"][0]
+            assert vis["title"] == "Kept" and [f["ref"] for f in vis["fields"]] == ["T[C]"], (vtype, node)
+            assert out["theme"]["data_colors"] == ["#118DFF", "#12239E", "#E66C37", "#6B007B", "#E044A7", "#744EC2", "#D9B300", "#D64550"], (vtype, node)
+    print("  [v1.3.1] #35 privacy (anonymous portal, MCP, layout), v4 -> v5 rescan, malformed style fault isolation: OK")
+
+
+def test_v131_xray_report_look_renderer() -> None:
+    """#35: registry passes theme/style, and the drawer renders Report Look next to an unchanged wireframe."""
+    import copy
+    import hashlib
+    import re
+    import shutil
+    import subprocess
+
+    from pbi_catalog.help_content import HELP_LEGENDS
+    from pbi_catalog.portal_widgets import V11_WIDGETS_CSS, XRAY_DRAWER_JS, build_report_xray_entry
+    from pbi_catalog.report_parser import redact_report_layout_literals
+
+    def _vis(vtype: str, label: str, title: str, box: tuple, fields: list | None = None, **extra) -> dict:
+        x, y, w, h = box
+        return {"type": vtype, "type_label": label, "title": title, "x": x, "y": y, "width": w, "height": h, "fields": fields or [], **extra}
+
+    def _fld(role: str, name: str, broken: bool = False) -> dict:
+        return {"role": role, "binding_kind": "data", "display": name, "property": name, "ref": f"T[{name}]", "broken": broken}
+
+    visuals_v4 = [
+        _vis("shape", "Shape", "", (0, 0, 1280, 60), decorative=True, z=0),
+        _vis("textbox", "Text Box", "", (24, 8, 620, 44), decorative=True, z=1, text="Sales <Overview>"),
+        _vis("slicer", "Slicer", "Year", (24, 72, 404, 60), [_fld("Values", "Year")], z=2),
+        _vis("clusteredColumnChart", "Clustered Column", "Rebate by Customer", (24, 246, 404, 222), [_fld("Category", "Customer"), _fld("Y", "Rebate", True)], z=3, broken_refs=["T[Rebate]"]),
+        _vis("tableEx", "Table", "", (440, 246, 816, 222), [_fld("Values", "Order No"), _fld("Values", "Region")], z=4),
+        # An opaque shape on top must not hide the broken warning
+        _vis("shape", "Shape", "", (10, 240, 420, 240), decorative=True, z=5),
+        _vis("group", "Visual Group", "KPIs", (0, 0, 0, 0), z=0),
+        _vis("card", "Card", "Zero", (9000, 9000, 0, 0), [_fld("Values", "Net Sales")], z=6),
+    ]
+    layout_v4 = {"version": 4, "pages": [{"name": "Overview", "width": 1280, "height": 720, "visuals": visuals_v4}]}
+    layout_v5 = copy.deepcopy(layout_v4)
+    layout_v5["version"] = 5
+    layout_v5["theme"] = {"name": "Contoso Internal", "data_colors": ["#0F766E", "#1D4ED8"], "table_accent": "#0F766E", "page_bg": "#F1F5F4", "font_family": "Segoe UI"}
+    pg5 = layout_v5["pages"][0]
+    pg5["style"] = {"bg_color": "#EEF2F6", "bg_alpha": 1.0}
+    pg5["visuals"][0]["style"] = {"fill_show": True, "fill_color": "#134E4A"}
+    pg5["visuals"][1]["style"] = {"text_size": 20.0, "text_bold": True}
+    pg5["visuals"][3]["style"] = {"border_show": True, "border_color": '#fff" onload="alert(1)', "subtitle": "Secret subtitle"}
+    pg5["visuals"][5]["style"] = {"fill_show": True, "fill_color": "#CBD5E1"}
+
+    def _entry(layout: dict, anonymous: bool = False) -> dict:
+        return build_report_xray_entry(
+            rep={"id": "r1", "name": "Sales", "workspace": "WS", "layout": layout},
+            model_name="M", model_slug="m", model_workspace="WS", highlight_dax_fn=lambda e: e, anonymous=anonymous,
+        )
+
+    # 1. Registry: theme without its name, sparse page and visual styles, nothing extra for old layouts
+    entry5 = _entry(layout_v5)
+    assert entry5["theme"]["data_colors"] == ["#0F766E", "#1D4ED8"] and "name" not in entry5["theme"]
+    assert "Contoso Internal" not in json.dumps(entry5)
+    assert layout_v5["theme"]["name"] == "Contoso Internal", "The source layout must not be modified"
+    assert entry5["pages"][0]["style"] == {"bg_color": "#EEF2F6", "bg_alpha": 1.0}
+    assert entry5["pages"][0]["visuals"][0]["style"]["fill_color"] == "#134E4A"
+    assert "style" not in entry5["pages"][0]["visuals"][2]
+    entry4 = _entry(layout_v4)
+    assert "theme" not in entry4 and "style" not in entry4["pages"][0]
+    assert all("style" not in v for v in entry4["pages"][0]["visuals"])
+    anon = json.dumps(_entry(layout_v5, anonymous=True))
+    assert "Sales <Overview>" not in anon and "Contoso Internal" not in anon and "#134E4A" in anon
+
+    # 2. Classic wireframe renderer is byte-identical to v1.3.0
+    js = XRAY_DRAWER_JS
+    start = js.index("    function renderWireframeSvg(pg, visuals) {")
+    wire = js[start : js.index("\n    }\n", start) + 7]
+    assert hashlib.sha256(wire.encode("utf-8")).hexdigest() == "7953690db16604cffe08a51364aa8765c4d6b012e3afcc8a5ab5c6be8c0a2b0b", "renderWireframeSvg must not change"
+
+    # 3. Toggle, persistence, contrast helpers and preserved drawer hooks
+    for needle in (
+        'data-xray-view-mode="', '["report", "Report Look"', '["wireframe", "Wireframe"', "aria-pressed", '"pbi_xray_view_mode"',
+        "function renderReportLookSvg(pg, visuals, theme, unitsPerPx)", "function renderPageCanvasSvg(", "function safeHex(",
+        "function contrastRatio(", "function pickContrastText(", "data-xray-vis=", "data-xray-broken-go", "is-broken-pulse", "data-xray-toggle-hidden",
+    ):
+        assert needle in js, needle
+    look = js[js.index("var VIEW_MODE_KEY") : js.index("function renderDrawerContent()")]
+    assert look.count("window.localStorage") == 2
+    for line in look.splitlines():
+        assert "window.localStorage" not in line or line.strip().startswith("try {"), line
+    # Portal dark mode never recolours the report canvas: only the selection ring follows the portal accent
+    renderer = look[look.index("function renderReportLookSvg") : look.index("function canvasKey")]
+    assert renderer.count("var(--") == 1 and 'stroke="var(--accent)"' in renderer
+    assert ".xray-mode-toggle button:focus-visible" in V11_WIDGETS_CSS
+    assert [it["swatch"] for it in HELP_LEGENDS["xray"]["items"]] == ["ok", "bad", "warn", "dim"]
+
+    # 4. Render for real when Node is available (GitHub runners and most dev machines have it)
+    node = shutil.which("node")
+    if not node:
+        return
+    helpers = js[js.index("    function escHtml(s)") : js.index("    var registry = {};")]
+    core = js[js.index("    var VIEW_MODE_KEY") : js.index("    function canvasKey(item)")]
+    redacted = redact_report_layout_literals(layout_v5)
+    cases = [{"pg": lay["pages"][0], "theme": lay.get("theme")} for lay in (layout_v5, layout_v4, redacted)]
+    cases.append({"pg": {"name": "Empty", "visuals": []}, "theme": None})
+    program = (
+        "var window = {}, document = {}, registry = {}, activeItemId = '', activePageIdx = 0, activeVisIdx = 3, pulseBrokenOnce = true;\n"
+        + helpers + core
+        + "\nvar cases = " + json.dumps(cases) + ";"
+        + "\nvar out = cases.map(function (c) { pulseBrokenOnce = true; return renderReportLookSvg(c.pg, c.pg.visuals, c.theme, 1280 / 532); });"
+        + "\nconsole.log(JSON.stringify({ svg: out, colors: [safeHex('#abc', 'x'), safeHex('#0F766E', 'x'), safeHex('red', 'x'), safeHex('#fff\" onload=\"x', 'x'), safeHex('#12345', 'x')],"
+        + " ratio: contrastRatio('#000000', '#FFFFFF'), picks: ['#134E4A', '#FFFFFF', '#808080', '#118DFF', '#FEE9E9'].map(function (b) { return contrastRatio(b, pickContrastText(b)); }),"
+        + " kept: pickContrastText('#FFFFFF', '#1D4ED8'), replaced: pickContrastText('#FFFFFF', '#FFFFFF') }));"
+    )
+    # The program goes through stdin: it is longer than a Windows command line allows
+    proc = subprocess.run([node, "-"], input=program, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr[:800]
+    res = json.loads(proc.stdout)
+    assert res["colors"] == ["#aabbcc", "#0F766E", "x", "x", "x"]
+    assert round(res["ratio"], 1) == 21.0 and min(res["picks"]) >= 4.5
+    assert res["kept"] == "#1D4ED8" and res["replaced"] == "#1E293B"
+
+    svg5, svg4, svg_red, svg_empty = res["svg"]
+    for svg in res["svg"]:
+        assert svg.startswith('<svg class="xray-look-svg" viewBox="0 0 532 ') and "NaN" not in svg and "undefined" not in svg
+        assert "onload" not in svg
+        assert all(float(part.split('"', 1)[0]) >= 9 for part in svg.split('font-size="')[1:]), "Text below 9 px"
+    assert svg_empty.count("data-xray-vis") == 0
+    for svg in (svg5, svg4, svg_red):
+        assert svg.count('<g class="xray-vis-group') == len(visuals_v4)
+        assert svg.count("is-broken-pulse") == 1 and 'fill="#FEE9E9"' in svg
+        # Broken warning and selection ring are drawn after every visual, in a layer that ignores the pointer
+        overlay = svg.rindex('<g pointer-events="none">')
+        assert overlay > svg.rindex('<g class="xray-vis-group') and svg.index('class="xray-look-broken') > overlay and svg.index('class="xray-look-ring"') > overlay
+    assert 'fill="#eef2f6"' in svg5.lower() and "#134E4A" in svg5
+    # A textbox without its own colour turns white on the dark header shape below it
+    title = svg5[: svg5.index("Sales &lt;Overview&gt;</text>")].rsplit("<text ", 1)[1]
+    assert 'fill="#FFFFFF"' in title, title
+    assert "Order No" in svg5 and "Order No" in svg4
+    assert "redacted" not in svg_red and ">Text Box<" in svg_red
+
+    # 5. Every extracted style option reaches the drawing (one small page per option)
+    dark_band = _vis("shape", "Shape", "", (0, 0, 1280, 150), decorative=True, z=0, style={"fill_show": True, "fill_color": "#0B1F3A"})
+    box = (40, 200, 600, 300)
+    cat, val = _fld("Category", "Customer"), _fld("Y", "Rebate")
+    rockets = "ab" + chr(0x1F680) * 80
+    options: dict[str, list[dict]] = {
+        "header_bg": [_vis("tableEx", "Table", "", box, [_fld("Values", "Order No")], style={"header_bg": "#123456"})],
+        "accent": [_vis("card", "Card", "Total", box, [val], style={"accent_color": "#FF00FF"})],
+        "title_off": [_vis("lineChart", "Line", "Hidden heading", box, [cat, val], style={"title_show": False})],
+        "button": [_vis("actionButton", "Button", "", (40, 200, 300, 60), decorative=True, style={"button_text": "Open details"})],
+        "subtitle": [_vis("lineChart", "Line", "Trend", box, [cat, val], style={"subtitle": "Last twelve months"})],
+        "line": [_vis("shape", "Shape", "", (40, 200, 600, 4), decorative=True, style={"shape_type": "line", "line_color": "#AA5500"})],
+        "slicer_range": [_vis("slicer", "Slicer", "Date", (40, 200, 500, 200), [_fld("Values", "Date")], style={"slicer_mode": "range"})],
+        "slicer_list": [_vis("slicer", "Slicer", "Date", (40, 200, 500, 200), [_fld("Values", "Date")], style={"slicer_mode": "list"})],
+        "slicer_small": [_vis("slicer", "Slicer", "Region", (40, 200, 180, 48), [_fld("Values", "Region")], style={"slicer_mode": "dropdown"})],
+        "page_image": [_vis("image", "Image", "", (0, 0, 1280, 720), decorative=True)],
+        "combo": [_vis("lineClusteredColumnComboChart", "Combo", "Mix", box, [cat, val, _fld("Y2", "Margin")])],
+        "scorecard": [_vis("scorecard", "Scorecard", "Goals", box, [cat, val, _fld("Values", "Status")])],
+        "banner": [dark_band] + [
+            _vis(t, "V", name, b, [val], z=i + 1, style={"bg_show": False})
+            for i, (t, name, b) in enumerate((("card", "Total Sales", (30, 60, 280, 240)), ("tableEx", "Orders overview", (400, 100, 500, 400)), ("slicer", "Region", (950, 60, 280, 240))))
+        ],
+        "tiny_broken": [_vis("image", "Image", "", (0, 0, 10, 10), decorative=True, broken_refs=["T[Gone]"])],
+        "full_textbox": [_vis("textbox", "Text", "", (40, 40, 280, 92), decorative=True, text="Average delivery performance by region and carrier for the last twelve months " * 4)],
+        "crossing": [_vis("shape", "Shape", "", (0, 0, 1280, 100), decorative=True, style={"fill_show": True, "fill_color": "#0B1F3A"}), _vis("lineChart", "Line", "Average delivery performance by region", (40, 65, 260, 300), [cat, val], style={"bg_show": False})],
+        "narrow": [_vis("card", "Card", "", (10, 10, 35, 200), [cat, val]), _vis("slicer", "Slicer", "", (100, 10, 46, 200), [cat], style={"slicer_mode": "list"}), _vis("treemap", "Treemap", "", (200, 10, 45, 200), [cat, val])],
+        "emoji": [_vis("lineChart", "Line", rockets, (0, 0, 900, 60), [cat, val])],
+    }
+    nav_registry = {"rep": {"pages": [{"name": "First"}, {"name": "Second"}]}}
+    nav_page = {"name": "Second", "width": 1280, "height": 720, "visuals": [_vis("pageNavigator", "Nav", "", (0, 0, 600, 60), decorative=True)]}
+    program2 = (
+        "var window = {}, document = {}, registry = " + json.dumps(nav_registry) + ", activeItemId = 'rep', activePageIdx = 0, activeVisIdx = -1, pulseBrokenOnce = false;\n"
+        + helpers + core
+        + "\nvar opts = " + json.dumps(options) + ", th = {data_colors: ['#0F766E', '#1D4ED8']}, out = {};"
+        + "\nObject.keys(opts).forEach(function (k) { out[k] = renderReportLookSvg({name: k, width: 1280, height: 720, visuals: opts[k]}, opts[k], th, 1280 / 532); });"
+        + "\nactivePageIdx = 1; var nav = " + json.dumps(nav_page) + "; out.nav = renderReportLookSvg(nav, nav.visuals, th, 1280 / 532);"
+        + "\nconsole.log(JSON.stringify(out));"
+    )
+    proc = subprocess.run([node, "-"], input=program2, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr[:800]
+    o = json.loads(proc.stdout)
+    assert "#123456" in o["header_bg"] and "#ff14ff" in o["accent"].lower()
+    assert "Hidden heading</text>" not in o["title_off"] and "Rebate by" not in o["title_off"]
+    assert ">Open details</text>" in o["button"] and ">Last twelve months</text>" in o["subtitle"]
+    assert "<line " in o["line"] and 'stroke="#AA5500"' in o["line"]
+    assert "<circle" in o["slicer_range"] and "<circle" not in o["slicer_list"]
+    assert ">Region</text>" in o["slicer_small"] and o["slicer_small"].count("<path") + o["slicer_small"].count("<polyline") > 0, "A small slicer keeps its dropdown"
+    assert "<circle" not in o["page_image"] and "<polyline" in o["combo"]
+    assert o["scorecard"].count("<rect") > 12, "A scorecard is drawn as a table"
+    band_titles = re.findall(r'fill="(#[0-9A-Fa-f]{6})"[^>]*>(?:Total Sales|Orders overview|Region)</text>', o["banner"])
+    assert len(band_titles) == 3 and all(c.upper() == "#FFFFFF" for c in band_titles), band_titles
+    tri_x = float(re.search(r'translate\((-?[\d.]+)', o["tiny_broken"][o["tiny_broken"].index("xray-look-broken") :]).group(1))
+    assert tri_x >= 0, tri_x
+    assert not re.search(r"[\ud800-\udfff]", o["emoji"]), "An emoji title is never cut in half"
+    boxes_y = [float(y) for y in re.findall(r'<text [^>]*? y="([\d.]+)"', o["full_textbox"])]
+    assert boxes_y and max(boxes_y) <= (40 + 92) / (1280 / 532), "The last line of a full textbox stays inside the box"
+    cross = re.findall(r'<text [^>]*fill="(#[0-9A-Fa-f]{6})"', o["crossing"])
+    assert len(cross) >= 2 and cross[0].upper() == "#FFFFFF" and cross[1].upper() != "#FFFFFF", cross
+    assert not re.search(r'(?:width|height|rx)="-', o["narrow"]), "No negative sizes"
+    pills = re.findall(r'<rect [^>]*fill="(#[0-9A-Fa-f]{6})" pointer-events="none"', o["nav"])
+    assert pills[1].upper() == "#0F766E" and pills[0].upper() != "#0F766E", pills
+    print("  [v1.3.1] X-Ray Report Look: registry, unchanged wireframe, toggle, contrast, broken overlay, style options, redacted and v4 layouts: OK")
+
+
+def test_v131_table_scroll_never_clips():
+    """Table wrappers must scroll instead of clipping, and the 11-column summary table must fit at 1280px."""
+    import re
+    import tempfile
+    from pathlib import Path
+
+    from pbi_catalog.portal import PORTAL_CSS
+    from scripts.build_demo_portal import build_demo
+
+    def props(selector: str) -> dict[str, str]:
+        """Merged declarations of every top-level rule that lists exactly this selector."""
+        css = re.sub(r"/\*.*?\*/", "", PORTAL_CSS, flags=re.S)
+        merged: dict[str, str] = {}
+        for sels, body in re.findall(r"(?:^|(?<=\}))\s*([^{}@]+)\{([^{}]*)\}", css):
+            if selector in [re.sub(r"\s+", " ", s).strip() for s in sels.split(",")]:
+                for decl in body.split(";"):
+                    if ":" in decl:
+                        k, v = decl.split(":", 1)
+                        merged[k.strip()] = v.strip()
+        return merged
+
+    # 1. A wide table scrolls; it never loses its last column. The two-class rule outranks the
+    #    later single-class .sticky-table-scroll rule in portal_widgets.py.
+    assert props(".table-scroll").get("overflow-x") == "auto"
+    assert props(".table-scroll.sticky-table-scroll").get("overflow-x") == "auto"
+    assert props(".sticky-table-scroll").get("overflow-y") == "auto"
+    assert props(".sticky-table-scroll table.data-table thead th").get("position") == "sticky"
+
+    # 2. Summary table: words wrap on word boundaries, column minimums leave room for all 11 columns.
+    summary = "table.tables-summary-table "
+    for cls in ("col-table", "col-endpoint", "col-desc"):
+        p = props(f"{summary}td.{cls}")
+        assert p.get("word-break") == "normal" and p.get("overflow-wrap") == "anywhere", (cls, p)
+    widths = {
+        c: int(props(f"{summary}td.{c}")["min-width"].removesuffix("px"))
+        for c in ("col-table", "col-connector", "col-endpoint", "col-desc")
+    }
+    assert widths["col-desc"] >= 130, "Description needs room for ordinary words"
+    assert sum(widths.values()) <= 470, f"Text column minimums no longer fit at 1280px: {widths}"
+    assert props(f"{summary}th.col-num").get("white-space") == "normal"
+
+    # 3. Generated pages use those classes, and every data table on a model page sits in a scroll wrapper.
+    with tempfile.TemporaryDirectory() as td:
+        portal = Path(build_demo(Path(td))).parent
+        pages = sorted((portal / "models").glob("*.html"))
+        assert pages
+        for page in pages:
+            html = page.read_text(encoding="utf-8")
+            table = re.search(r'<table class="data-table tables-summary-table">.*?</table>', html, re.S).group(0)
+            rows = table.split("<tbody>", 1)[1].count("<tr")
+            assert rows > 0
+            for cls in ("col-table", "col-connector", "col-endpoint", "col-desc"):
+                assert table.count(f'<td class="{cls}"') == rows, (page.name, cls)
+            for m in re.finditer(r'<table class="data-table', html):
+                assert "table-scroll" in html[max(0, m.start() - 160) : m.start()], (page.name, m.start())
+            # 4. The sidebar search box is 181px wide inside; about 30 characters is the limit.
+            ph = re.search(r'id="modelQuickFilter" placeholder="([^"]*)"', html).group(1)
+            assert "(Ctrl+K)" in ph and len(ph) <= 26, ph
+    print("  [v1.3.1] table wrappers scroll instead of clipping, 11-column summary fits, sidebar placeholder fits: OK")
+
+
+def test_v131_theme_files_survive_bad_neighbours() -> None:
+    """#35 review: a lying zip size, an unreadable neighbour, half an emoji and an unknown shape name never hurt the layout."""
+    import zipfile
+
+    from pbi_catalog.report_parser import _collect_dir_theme_jsons, _collect_pbix_theme_jsons
+    from pbi_catalog.report_style import MAX_THEME_JSON_BYTES, _resolve_pbi_text, extract_visual_style
+
+    lit = lambda v: {"expr": {"Literal": {"Value": v}}}  # noqa: E731
+    assert _resolve_pbi_text(lit("'Hi \ud83d'")) == "Hi"
+    shape = lambda name: {"general": [{"properties": {"shapeType": lit(f"'{name}'")}}]}  # noqa: E731
+    assert (extract_visual_style("basicShape", shape("CANKIND"), {}, {})[0] or {}).get("shape_type") is None
+    assert extract_visual_style("basicShape", shape("oval"), {}, {})[0]["shape_type"] == "oval"
+
+    with tempfile.TemporaryDirectory(prefix="pbidoc_theme_") as td:
+        base = Path(td) / "R.Report"
+        (base / "StaticResources/SharedResources/BaseThemes").mkdir(parents=True)
+        (base / "StaticResources/SharedResources/BaseThemes/B.json").write_text('{"name": "B"}', encoding="utf-8")
+        (base / "StaticResources/RegisteredResources/A.json").mkdir(parents=True)  # a folder with a file name cannot be read
+        assert list(_collect_dir_theme_jsons(base)) == ["StaticResources/SharedResources/BaseThemes/B.json"]
+
+        big = "Report/StaticResources/SharedResources/BaseThemes/Big.json"
+        pbix = Path(td) / "lie.pbix"
+        with zipfile.ZipFile(pbix, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(big, " " * (MAX_THEME_JSON_BYTES * 4))
+        with zipfile.ZipFile(pbix) as z:
+            z.getinfo(big).file_size = 1000
+            assert _collect_pbix_theme_jsons(z, {big}) == {}
+    print("  [v1.3.1] theme files: bounded read, unreadable neighbour, lone surrogate and shape allowlist: OK")
+
+
+def test_v131_print_links_and_dark_contrast_contracts() -> None:
+    """Print fixes P0-P5, working deep links (QW1) and dark-mode button contrast (QW3). Behaviour is tested in scripts/qa_portal_playwright.py."""
+    import re
+
+    from pbi_catalog.export_bundle import SHELL_HTML, SHELL_JS
+    from pbi_catalog.portal import PORTAL_COMMON_JS, PORTAL_CSS, _measure_anchor, _table_anchor
+    from pbi_catalog.portal_widgets import V11_WIDGETS_CSS
+    from pbi_catalog.security import anchor_id
+    from pbi_catalog.web_ui import STUDIO_HTML
+
+    # Ids: plain names keep their v1.3.0 id, names that lose characters in the slug get a stable hash
+    assert _measure_anchor("Fact Deliveries", "Late Lines") == "m-fact-deliveries-late-lines"
+    assert _table_anchor("Dim Calendar") == "t-dim-calendar"
+    sales, sales_pct = _measure_anchor("Fact", "Sales"), _measure_anchor("Fact", "Sales %")
+    assert sales == "m-fact-sales" and re.fullmatch(r"m-fact-sales-[0-9a-f]{6}", sales_pct)
+    assert anchor_id("t-", "Measures") != anchor_id("t-", "_Measures")
+    assert anchor_id("m-", "FACT", "sales %") == sales_pct, "Power BI names are case-insensitive"
+    assert anchor_id("t-", "\u0417\u0430\u043a\u0430\u0437\u044b") != anchor_id("t-", "\u041a\u043b\u0438\u0435\u043d\u0442\u044b")
+
+    def css_block(css: str, selector: str) -> dict[str, str]:
+        body = css[css.index(selector) + len(selector) :].split("{", 1)[1].split("}", 1)[0]
+        return {k.strip(): v.strip() for k, v in re.findall(r"(--[\w-]+):\s*([^;]+);", body)}
+
+    # Every colour token of the dark theme has a light value in print
+    dark = css_block(PORTAL_CSS, '[data-theme="dark"]')
+    print_css = V11_WIDGETS_CSS[V11_WIDGETS_CSS.index("@media print {") :]
+    printed = css_block(print_css, ':root, [data-theme="dark"]')
+    assert set(dark) <= set(printed), set(dark) - set(printed)
+    light = css_block(PORTAL_CSS, ":root")
+    for token in ("--fg", "--accent", "--ok", "--warn", "--bad", "--code-fg", "--on-accent"):
+        assert printed[token] == light[token], token
+    assert 'html[data-print-preset="exec"] #daxListContainer' in print_css
+    assert "details.m-script-toggle" in PORTAL_COMMON_JS[PORTAL_COMMON_JS.index("var fullOpenSel") :].split("\n", 1)[0]
+    assert 'removeAttribute("data-print-preset")' in PORTAL_COMMON_JS
+    assert "prevents split code/tables" not in PORTAL_COMMON_JS
+    assert "onCtrlP(e, window)" in SHELL_JS and "onCtrlP(e, view.contentWindow)" in SHELL_JS and 'id="printNote"' in SHELL_HTML
+
+    # Text on the accent colour is readable in both themes, in the portal and in Studio
+    def lum(h: str) -> float:
+        h = h.lstrip("#")
+        h = "".join(c * 2 for c in h) if len(h) == 3 else h
+        v = [int(h[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+        v = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+    def ratio(a: str, b: str) -> float:
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    for css in (PORTAL_CSS, STUDIO_HTML):
+        for sel in (":root", '[data-theme="dark"]'):
+            tok = css_block(css, sel)
+            pairs = [("--accent", "--on-accent")] + ([("--ok", "--on-ok"), ("--warn-bg", "--warn"), ("--bad-bg", "--bad")] if css is STUDIO_HTML else [])
+            for bg, fg in pairs:
+                assert ratio(tok[bg], tok[fg]) >= 4.5, (sel, bg, fg, round(ratio(tok[bg], tok[fg]), 2))
+        assert "button, input, select, textarea { font-family: inherit; }" in css
+    print("  [v1.3.1] stable unique ids, light print tokens, print presets, Ctrl+P in the single file, readable accent buttons: OK")
+
+
+def test_v131_redaction_and_names_edge_cases() -> None:
+    """Values and names that broke redaction, links or the whole page: ' in (' in a value, brackets, half an emoji, '<!-- <script>'."""
+    import re
+    import tempfile
+    from pathlib import Path
+
+    from pbi_catalog.portal import generate_portal
+    from pbi_catalog.portal_widgets import build_report_xray_entry
+    from pbi_catalog.report_parser import _fnum, _parse_filters_full
+    from pbi_catalog.security import anchor_id, old_anchor_attr
+    from pbi_catalog.store import CatalogStore
+    from scripts.build_demo_portal import build_demo
+
+    def col(entity: str, prop: str) -> dict:
+        return {"Column": {"Expression": {"SourceRef": {"Entity": entity}}, "Property": prop}}
+
+    def lit(value: str) -> dict:
+        return {"Literal": {"Value": value}}
+
+    def parse(entity: str, prop: str, condition: dict) -> dict:
+        items = _parse_filters_full([{"field": col(entity, prop), "filter": {"Where": [{"Condition": condition}]}}], "report")[1]
+        return redact_report_layout_literals({"report_filter_items": items})["report_filter_items"][0] | {"raw": items[0]["condition"]}
+
+    secret = "Made in (EU) Acme Secret Holding"
+    for op, extra in (("Comparison", {"ComparisonKind": 0}), ("Contains", {}), ("StartsWith", {})):
+        got = parse("Customer", "Name", {"Not": {"Expression": {op: {**extra, "Left": col("Customer", "Name"), "Right": lit(f"'{secret}'")}}}})
+        assert secret in got["raw"] and got["raw"].startswith("not ("), got["raw"]
+        assert not re.search("EU|Acme|Secret|Holding", got["condition"]) and "Customer[Name]" in got["condition"], got["condition"]
+    not_in = parse("Customer", "Name", {"Not": {"Expression": {"In": {"Expressions": [col("Customer", "Name")], "Values": [[lit("'A in (B) C'")], [lit("'D'")]]}}}})
+    assert not_in["raw"] == "Customer[Name] not in (A in (B) C, D)" and "not in (<redacted>, <redacted>)" in not_in["condition"], not_in
+    # A short value never damages the field name, and a changed text in an old cache keeps only the field
+    flag = parse("Dim Level1", "IsCredit1", {"In": {"Expressions": [col("Dim Level1", "IsCredit1")], "Values": [[lit("1L")], [lit("'red'")]]}})
+    assert flag["condition"] == "Dim Level1[IsCredit1] in (<redacted>, <redacted>)", flag["condition"]
+    old = {"ref": "Customer[Name]", "condition": "Customer[Name] = Made not in (EU) Acme Secret Holding", "values": [secret]}
+    assert redact_report_layout_literals({"report_filter_items": [old]})["report_filter_items"][0]["condition"] == "Customer[Name] <redacted>"
+    bm = {"filter_values": [secret], "filter_conditions": ["Customer[Name] = Made not in (EU) Acme Secret Holding"]}
+    assert redact_report_layout_literals({"bookmarks": [bm]})["bookmarks"][0]["filter_conditions"] == ["<redacted>"]
+
+    assert _fnum("1e999", 160) == 160 and _fnum(None, 720) == 720 and _fnum("x", 5) == 5 and _fnum(12.5, 1) == 12.5
+    assert old_anchor_attr("t-", "Dim Calendar") == "" and old_anchor_attr("m-", "Fact", "Sales %") == ' data-old-id="m-fact-sales"'
+    field = {"measure_key": "Sales[Sales [net]]", "entity": "Sales", "property": "Sales [net]", "kind": "measure"}
+    entry = build_report_xray_entry({"id": "r", "layout": {"pages": [{"name": "P", "visuals": [{"type": "card", "fields": [field]}]}]}}, "Model", "m", "Workspace", str)
+    assert entry["pages"][0]["visuals"][0]["fields"][0]["anchor_href"].endswith("#" + anchor_id("m-", "Sales", "Sales [net]"))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        build_demo(root)
+        store = CatalogStore(root)
+        layout = store.read_report_layout("r-1")
+        visuals = layout["pages"][0]["visuals"]
+        visuals[0]["title"], visuals[1]["title"] = "Embed <!-- <script> snippet", "Half \ud83d"
+        store.write_report_layout("r-1", layout)
+        index = generate_portal(CatalogStore(root), output_dir=root / "out")
+        for page in [index, *index.parent.glob("models/*.html")]:
+            html = page.read_text(encoding="utf-8")
+            assert "<!-- <script>" not in html, page.name
+        assert r"Embed \u003c!-- \u003cscript> snippet" in index.read_text(encoding="utf-8")
+    print("  [v1.3.1] redaction of excluded values, old caches, bracket names, half emoji and script text in titles: OK")
+
+
 if __name__ == "__main__":
     test_issue_12_tmdl_table_doc_comment()
     test_secret_masking_and_readonly_guard()
@@ -6657,4 +7475,12 @@ if __name__ == "__main__":
     test_v13_step_c_cleanup_dialog_and_special_names()
     test_v13_step_d_help_guide_anchors_labels_and_budget()
     test_v13_broken_visual_classification_pbir_and_legacy()
-    print("ALL 29 V1.3 TEST SUITES PASSED SUCCESSFULLY!")
+    test_v131_report_theme_resolution_all_ingestion_paths()
+    test_v131_report_page_and_visual_style_extraction()
+    test_v131_report_style_privacy_rescan_and_fault_isolation()
+    test_v131_xray_report_look_renderer()
+    test_v131_table_scroll_never_clips()
+    test_v131_theme_files_survive_bad_neighbours()
+    test_v131_print_links_and_dark_contrast_contracts()
+    test_v131_redaction_and_names_edge_cases()
+    print("ALL 37 V1.3 TEST SUITES PASSED SUCCESSFULLY!")

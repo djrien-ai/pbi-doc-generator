@@ -1,6 +1,14 @@
 # Roadmap
 
-## Delivered in `v1.3.0` (Latest Stable)
+## Delivered in `v1.3.1` (Latest Stable)
+
+- **Report X-Ray Metadata-Based Report Look ([#35](https://github.com/djrien-ai/pbi-doc-generator/issues/35)):** Renders Power BI report pages from metadata using real theme colors (`BaseThemes` / `RegisteredResources` + `ThemeDataColor`), page canvas backgrounds, header shapes, textbox titles, navigator pills, and table column headers (zero live data), with a 1-click `Report Look` | `Wireframe` toggle and a top diagnostic overlay layer for broken visuals.
+- **Print / A4 PDF & Privacy Hardening:** Strips local `file://` paths from printed PDFs, fixes Dark Mode printing, fits wide tables cleanly on A4, fixes `Ctrl+P` inside Single-File SharePoint HTML exports, opens Power Query scripts in Full Technical Blueprint prints, compacts Executive Summary measure lists, and closes two literal-redaction leaks in anonymous exports and MCP (`"is not"` filters containing `" in ("` and multi-word broken active filters).
+- **Table Fit, Anchor Stability & Dark-Mode Contrast:** Fixes `.table-scroll` clipping on 11-column summary tables at `1280px`, adds collision-safe `anchor_id()` with backward-compatible links, layers X-Ray cleanly above fullscreen lineage, and improves dark-mode accent contrast across Portal and Studio.
+
+---
+
+## Delivered in `v1.3.0`
 
 - **Model Memory Size from Power BI Service (`--model-size` & Studio opt-in):** Automatic parallel collection of table and column memory sizes via read-only `INFO.STORAGETABLECOLUMNS()` / `INFO.STORAGETABLECOLUMNSEGMENTS()` metadata queries (pure-stdlib Apache Arrow IPC + LZ4 reader, zero extra dependencies), showing table share, column memory, and potential Import/Dual RAM savings (`up to X MB`) for unused columns while never claiming RAM savings for Direct Lake or DirectQuery. Local `.pbix` imports show `"Estimated from .pbix storage"`. Tested on dedicated capacity; not yet verified on Pro or PPU workspaces.
 - **Refresh Reliability & Schedule Telemetry (`#sec-refresh`):** Tracks up to 20 recent refresh runs per model with Failure Rate, Median duration, p95 duration (once >= 10 completed runs exist), scheduled slots, upstream Dataflow timing-clash warnings, and graceful HTTP 403 (`Not available with your role`) handling.
@@ -65,7 +73,6 @@
 
 ## Exploring for Upcoming Releases
 
-- **Report X-Ray Metadata-Based Report Look ([#35](https://github.com/djrien-ai/pbi-doc-generator/issues/35)):** Render theme colors, page canvas background, header shapes, real textbox titles, and larger visual labels straight from report metadata (no live data).
 - **Workspace-Filtered Cross-Workspace Lineage & Broken Badges on Lineage Nodes:** Filter the Cross-workspace Lineage view by active workspace scope while keeping connected upstream sources visible, and highlight broken downstream nodes directly on the lineage graph.
 - **Fabric Data Pipeline & Copy Activity Lineage:** Trace Fabric Data Factory pipeline Copy/Notebook activities into the Medallion graph alongside Notebooks and Dataflows Gen2.
 - **Pro & PPU Workspace Verification for Model Memory Size ([#27](https://github.com/djrien-ai/pbi-doc-generator/issues/27)):** Verify and refine `executeDaxQueries` model-size extraction across Power BI Pro and Premium Per User (PPU) workspaces.

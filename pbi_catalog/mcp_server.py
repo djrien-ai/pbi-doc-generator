@@ -1336,7 +1336,8 @@ class CatalogMcpEngine:
                     ]
                     entry["broken_visuals_count"] = int(enr.get("broken_visuals_count") or 0)
                     entry["broken_refs"] = enr.get("broken_refs") or []
-                    entry["broken_active_filters"] = enr.get("broken_active_filters") or []
+                    active_flts = enr.get("broken_active_filters") or []
+                    entry["broken_active_filters"] = redact_report_layout_literals({"broken_active_filters": active_flts})["broken_active_filters"] if redact_lit else active_flts
                     entry["broken_report_dax"] = enr.get("broken_report_dax") or []
                     entry["leftover_refs"] = enr.get("leftover_refs") or []
                     if include_vis:

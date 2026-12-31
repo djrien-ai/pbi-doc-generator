@@ -315,7 +315,7 @@ class CatalogStore:
 
     def write_report_layout(self, report_id: str, layout: dict) -> Path:
         out_path = self.report_layout_path(report_id)
-        out_path.write_text(json.dumps(layout, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        out_path.write_text(json.dumps(layout, ensure_ascii=False, separators=(",", ":")), encoding="utf-8", errors="replace")
         return out_path
 
     def read_report_layout(self, report_id: str) -> dict | None:

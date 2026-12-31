@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .auth import TokenProvider
+from .report_style import MAX_THEME_JSON_BYTES, is_theme_resource_path
 
 PBI_BASE = "https://api.powerbi.com/v1.0/myorg/"
 FABRIC_BASE = "https://api.fabric.microsoft.com/v1/"
@@ -685,6 +686,8 @@ class PowerBiReadOnlyClient:
         for part in sorted(definition.get("parts") or [], key=lambda p: p.get("path", "")):
             path = part.get("path") or ""
             payload = part.get("payload") or ""
+            if is_theme_resource_path(path) and len(payload) * 3 // 4 - payload[-2:].count("=") > MAX_THEME_JSON_BYTES:
+                continue
             if path and payload and (keep is None or keep(path)):
                 files[path] = base64.b64decode(payload).decode("utf-8", errors="replace")
         return files
@@ -695,12 +698,12 @@ class PowerBiReadOnlyClient:
         return self._fetch_fabric_definition_parts(url)
 
     def get_report_definition_files(self, workspace_id: str, report_id: str) -> dict[str, str]:
-        """Fetch Power BI report layout/PBIR definition via Fabric REST API (drops binary static resources)."""
+        """Fetch Power BI report layout/PBIR definition via Fabric REST API (static resources: theme JSON only)."""
         url = f"{FABRIC_BASE}workspaces/{workspace_id}/reports/{report_id}/getDefinition"
 
         def _keep_json(p: str) -> bool:
             low = p.lower()
-            return low.endswith((".json", ".pbir")) and "resources/" not in low
+            return low.endswith((".json", ".pbir")) and ("resources/" not in low or is_theme_resource_path(p))
 
         return self._fetch_fabric_definition_parts(url, keep=_keep_json)
 

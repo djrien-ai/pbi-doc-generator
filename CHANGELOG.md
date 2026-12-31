@@ -3,6 +3,30 @@
 All notable changes to `pbi-doc-generator` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-31
+
+### Added
+- **Report X-Ray Metadata-Based Report Look (#35):** Renders Power BI report pages using their actual theme colors (`BaseThemes`, `BuiltInThemes`, and `RegisteredResources` custom themes with full `ThemeDataColor(ColorId, Percent)` resolution across PBIR, PBIR-Legacy, `.pbix`, `.pbip`, and Fabric `getDefinition`), page canvas background, header shapes, textbox titles, action buttons, page navigators, and table column headers (pure metadata, zero live report data). Includes a 1-click **`Report Look` | `Wireframe`** toggle persisted in `localStorage`, automatic per-line WCAG contrast selection, and a dedicated top overlay layer so broken visual borders and clickable warning triangles are never hidden behind covering shapes. Bumps `LAYOUT_VERSION` from `4` to `5` (fully backward-compatible with cached v4 layouts).
+- **Multi-Viewport Browser QA Suite (`scripts/qa_portal_playwright.py`):** Repeatable Chromium Playwright verification suite covering 4 viewports (`1280x720`, `1366x768`, `1440x900`, `1920x1080`), Light and Dark themes, interactive buttons/drawers/modals, Single-File SharePoint HTML, anonymous exports, and PDF print output.
+
+### Security
+- **Fixed Two Literal Redaction Leaks in Anonymous Exports & MCP (`redact_report_layout_literals`, also affects v1.3.0):**
+  - `"is not"` filters whose value contains `" in ("` (for example `Made in (EU) Acme`) previously left part of the literal value unredacted.
+  - Broken active filter conditions with multi-word values were previously only partially redacted in anonymous portals and redacted MCP responses.
+  - *Recommendation: Anyone who previously shared an anonymous export containing such filters should regenerate it with `v1.3.1`.*
+- **Stripped Local `file://` Paths in Printed PDFs:** `beforeprint` now temporarily removes relative links when printing from local disk or localhost so exported catalog PDFs no longer embed local filesystem paths or Windows account names.
+- **Hardened Embedded Script Escaping & UTF-8 Safety:** Replaced `.replace("</", "<\\/")` with `.replace("<", "\\u003c")` across embedded JSON blocks (preventing `<!-- <script>` comment escapes from breaking page JS), stripped lone UTF-16 surrogates (half emojis) in report titles/text, and added finite-number coordinate guards plus a 512 KB bounded read cap on theme JSON resources.
+
+### Fixed
+- **Sources & Tables Summary Table Clipping (`#sec-tables`, `.table-scroll`):** Switched `.table-scroll` from `overflow-x: hidden` to `overflow-x: auto` so wide tables never silently amputate columns, tuned column widths and wrapping so all 11 columns including `Share of model` fit cleanly at `1280px` without horizontal scrollbars or mid-word breaks in `Description`, and shortened the sidebar search placeholder to `Filter model (Ctrl+K)`.
+- **Print & A4 PDF Export Fixes:**
+  - Dark Mode now prints cleanly in light ink (`@media print` resets theme CSS tokens and disables color transitions).
+  - Wide summary and dictionary tables now fit cleanly within A4 width without shrinking the entire PDF.
+  - `Ctrl+P` inside Single-File SharePoint HTML exports now prints the framed portal document instead of only the outer viewport, and printing a model from the catalog view now prints reliably.
+  - `Print Full Technical Blueprint` now opens all Power Query M scripts (`details.m-script-toggle`).
+  - `Executive Summary PDF` now renders a compact measure summary table instead of expanding every full DAX card, and fullscreen lineage no longer repeats across printed pages.
+- **Deep Links, Fullscreen Layering & Dark Mode Contrast:** Added collision-safe `anchor_id()` (with `data-old-id` compatibility for saved `v1.3.0` links), raised Report X-Ray above fullscreen lineage (`z-index`), unified button/input fonts, and raised dark-mode accent button text contrast to >= 4.5:1 across both Portal and Studio.
+
 ## [1.3.0] - 2026-12-30
 
 ### Added

@@ -424,13 +424,24 @@
         triggerDownload("PBI_Governance_Remediation_Backlog.csv", "text/csv;charset=utf-8", "\uFEFF" + rows.join("\r\n"));
     }
 
-    var _ctrlPOpened = [];
+    var _ctrlPOpened = [], _printLinks = [];
     window.addEventListener("beforeprint", function () {
+        // A PDF stores relative links as full local paths (C:/Users/<account>/...), so leave them out of the print
+        var inFrame = location.protocol === "about:";
+        if (inFrame || location.protocol === "file:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+            document.querySelectorAll("a[href]").forEach(function (a) {
+                var h = a.getAttribute("href");
+                if (/^[a-z][a-z0-9+.-]*:/i.test(h) || (!inFrame && h.charAt(0) === "#")) return;
+                _printLinks.push([a, h]);
+                a.removeAttribute("href");
+            });
+        }
         document.querySelectorAll("details.dax-folder-details, details.dax-table-group, details.principals-details, #tab-workspaces.active details.section-accordion").forEach(function (d) {
             if (!d.open) { d.open = true; _ctrlPOpened.push(d); }
         });
     });
     window.addEventListener("afterprint", function () {
+        while (_printLinks.length) { var l = _printLinks.pop(); l[0].setAttribute("href", l[1]); }
         while (_ctrlPOpened.length) {
             var d = _ctrlPOpened.pop();
             try { d.open = false; } catch (e) {}
@@ -440,6 +451,7 @@
     function runCleanPrint(preset) {
         var prevTheme = document.documentElement.getAttribute("data-theme");
         document.documentElement.setAttribute("data-theme", "light");
+        document.documentElement.setAttribute("data-print-preset", preset);
         var openedDetails = [];
         var unhiddenEls = [];
         var hiddenScopeNotes = [];
@@ -456,7 +468,7 @@
             });
         }
         var alwaysOpenSel = "details.dax-folder-details, details.dax-table-group, details.principals-details, #tab-workspaces.active details.section-accordion";
-        var fullOpenSel = "details.table-blueprint, details.dax-folder-details, details.dax-table-group, details.section-accordion, details.principals-details";
+        var fullOpenSel = "details.table-blueprint, details.dax-folder-details, details.dax-table-group, details.section-accordion, details.principals-details, details.m-script-toggle";
         document.querySelectorAll(preset === "full" ? fullOpenSel : alwaysOpenSel).forEach(function (d) {
             if (!d.open) { d.open = true; openedDetails.push(d); }
         });
@@ -467,6 +479,7 @@
         function restoreAfterPrint() {
             if (restored) return;
             restored = true;
+            document.documentElement.removeAttribute("data-print-preset");
             if (prevTheme) document.documentElement.setAttribute("data-theme", prevTheme);
             else document.documentElement.removeAttribute("data-theme");
             openedDetails.forEach(function (d) { d.open = false; });
@@ -597,7 +610,7 @@
                       '<div class="publish-card">' +
                         '<h4>1. Print or Save as Clean PDF</h4>' +
                         '<p>' + (scope === "model"
-                          ? "A4 print-optimized layout (hides navigation chrome, switches to crisp light ink, prevents split code/tables)."
+                          ? "A4 print layout in light ink, without navigation. The Executive Summary lists the measures; the Full Technical Blueprint adds all tables, DAX and Power Query code."
                           : "Prints the active catalog view cleanly as an executive PDF inventory.") + '</p>' +
                         chaptersHtml +
                         (studio && anonChecked
@@ -829,10 +842,10 @@
             });
         }
         try {
-            var params = new URLSearchParams(location.search || "");
+            var params = new URLSearchParams(location.search || (window.PBIDOC_SHELL && window.PBIDOC_SHELL.query) || "");
             var ap = params.get("autoprint");
             if (ap === "exec" || ap === "full") {
-                if (window.history && typeof window.history.replaceState === "function") {
+                if (!window.PBIDOC_SHELL && window.history && typeof window.history.replaceState === "function") {
                     params.delete("autoprint");
                     var cleanQs = params.toString();
                     window.history.replaceState({}, document.title, location.pathname + (cleanQs ? ("?" + cleanQs) : "") + location.hash);
@@ -1665,6 +1678,11 @@
         }
     });
 
+    // A jump to a table or measure must not end behind a fullscreen diagram
+    window.PbiExitFullscreen = function (starOnly) {
+        document.querySelectorAll(".star-shell.is-fullscreen button[data-star-fs]" + (starOnly ? "" : ", .lineage-app.is-fullscreen .lin-toggle-fs")).forEach(function (b) { b.click(); });
+    };
+
     window.PbiApplyModelFilters = function () {
         var input = document.getElementById("modelQuickFilter");
         var q = input ? (input.value || "").toLowerCase().trim() : "";
@@ -1876,8 +1894,21 @@
                 return;
             }
             var targetEl = document.getElementById(ph.base);
+            if (!targetEl && /^[mt]-/.test(ph.base)) {
+                // Links saved before v1.3.1 have no hash at the end of the id
+                targetEl = document.querySelector('[data-old-id="' + ph.base.replace(/[^a-z0-9-]/g, "") + '"]');
+            }
             if (targetEl) {
-                pinActiveToc(ph.base);
+                var cardsBtn = /^m-/.test(ph.base) && document.querySelector('[data-dax-view="cards"]');
+                if (cardsBtn && !cardsBtn.classList.contains("active")) cardsBtn.click();
+                var quick = document.getElementById("modelQuickFilter");
+                if (quick && quick.value && targetEl.closest('[style*="display: none"], [style*="display:none"]')) {
+                    quick.value = "";
+                    if (window.PbiApplyModelFilters) window.PbiApplyModelFilters();
+                }
+                for (var d = targetEl; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
+                var host = targetEl.closest('section[id^="sec-"]');
+                pinActiveToc(host ? host.id : ph.base);
                 setTimeout(function () { targetEl.scrollIntoView({ behavior: "auto", block: "start" }); }, 40);
             }
         }
@@ -1998,6 +2029,7 @@
             root.querySelectorAll("details").forEach(function (d) { d.open = shouldOpen; });
             return;
         }
+        if (e.target.closest('.is-fullscreen a[href^="#m-"], .is-fullscreen a[href^="#t-"]')) window.PbiExitFullscreen();
         var measureJump = e.target.closest('a[href^="#m-"], a[href^="#measure-"]');
         if (measureJump) {
             var cardsBtn = document.querySelector('[data-dax-view="cards"]');
@@ -2080,6 +2112,9 @@
             if (search) { e.preventDefault(); search.focus(); search.select(); }
         }
         if (e.key === "Escape") {
+            if (document.querySelector(".xray-drawer.is-open")) return;
+            var starFs = document.querySelector(".star-shell.is-fullscreen button[data-star-fs]");
+            if (starFs) starFs.click();
             document.querySelectorAll(".lineage-app.is-fullscreen").forEach(function (el) {
                 el.classList.remove("is-fullscreen");
                 document.body.classList.remove("lin-fullscreen-lock");
