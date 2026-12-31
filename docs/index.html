@@ -138,6 +138,14 @@
             "@type": "Answer",
             "text": "A raw Git diff shows text changes in TMDL files without telling you which production reports will break. pbi-doc-generator diff compares two semantic models structurally (PROD vs. DEV) across tables, columns, DAX measures, Power Query M, relationships, and RLS roles, and lists every impacted PROD report visual."
           }
+        },
+        {
+          "@type": "Question",
+          "name": "Can pbi-doc-generator build a central multi-workspace BI documentation repository, or only document single PBIX files?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "pbi-doc-generator builds a full multi-workspace, offline searchable BI documentation portal and catalog from local PBIX, PBIP, TMDL, model.bim, PBIR and Excel files as well as live Power BI and Microsoft Fabric workspaces. It maps cross-workspace shared semantic models, bound thin reports, Dataflows Gen1/Gen2, and Fabric Notebooks in one searchable static portal exportable to HTML, SharePoint, PDF, Word, Markdown and CSV."
+          }
         }
       ]
     }
